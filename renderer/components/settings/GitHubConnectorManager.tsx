@@ -192,7 +192,7 @@ export function GitHubConnectorManager() {
     }
   };
 
-  const canAddMore = connectors.length + forms.length < 5;
+  const canAddMore = connectors.length + forms.length < 1;
 
   if (loading) {
     return (
@@ -328,9 +328,7 @@ export function GitHubConnectorManager() {
                   </svg>
                 </div>
                 <h3 className="text-lg font-semibold text-gray-100">
-                  {connectors.length > 0
-                    ? `GitHub Repository #${connectors.length + index + 1}`
-                    : "Connect GitHub Repository"}
+                  Connect GitHub Repository
                 </h3>
               </div>
               {forms.length > 1 && (
@@ -581,38 +579,8 @@ export function GitHubConnectorManager() {
               </svg>
             }
           >
-            Add Another Repository ({connectors.length + forms.length}/5)
+            Add GitHub Repository (1/1)
           </Button>
-        </div>
-      )}
-
-      {/* Limit Reached Message */}
-      {!canAddMore && (
-        <div className="max-w-4xl p-6 bg-yellow-900/20 border border-yellow-800/30 rounded-2xl">
-          <div className="flex items-start space-x-3">
-            <svg
-              className="w-6 h-6 text-yellow-400 flex-shrink-0 mt-0.5"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z"
-              />
-            </svg>
-            <div>
-              <h3 className="text-lg font-semibold text-yellow-300 mb-1">
-                Maximum Repositories Reached
-              </h3>
-              <p className="text-sm text-yellow-400/80">
-                You've reached the maximum limit of 5 repositories. Remove an
-                existing repository to add a new one.
-              </p>
-            </div>
-          </div>
         </div>
       )}
     </div>
