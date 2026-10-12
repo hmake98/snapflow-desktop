@@ -6,7 +6,7 @@ Desk research, gathered 2026-10-09. Sources are vendor blogs, review sites, foru
 
 ## Purpose
 
-Record what people struggle with in the workflow SnapFlow sits in (capture a bug, report it, get it fixed) so product decisions, including the background-agents plan (`docs/plans/background-agents.md`), can be checked against evidence.
+Record what people struggle with in the workflow SnapFlow sits in (capture a bug, report it, get it fixed) so product decisions can be checked against evidence. The background-agents idea was evaluated against this research and dropped (see `docs/plans/pain-point-resolution.md`).
 
 ## 1. Bug reports are incomplete, and that costs days
 
@@ -56,7 +56,7 @@ Record what people struggle with in the workflow SnapFlow sits in (capture a bug
 - Routing a bug to the right repo is a known problem and a few tools attempt it (for example [Kaizen Bug Router](https://mcpmarket.com/tools/skills/kaizen-bug-router)).
 - No survey or review data found on how much it hurts or whether users would pay to fix it.
 
-**Status:** unproven demand. Do not build the triage phases of the background-agents plan on this alone.
+**Status:** unproven demand. Not planned.
 
 ## Implications
 
