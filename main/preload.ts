@@ -127,6 +127,14 @@ const api = {
     ipcRenderer.invoke("issue:update", { issueId, updates }),
   deleteIssue: (issueId: string) =>
     ipcRenderer.invoke("issue:delete", { issueId }),
+  deleteFromTracker: (
+    links: {
+      platform: string;
+      externalId: string;
+      url?: string;
+      connectorId?: string;
+    }[]
+  ) => ipcRenderer.invoke("issue:delete-from-tracker", { links }),
 
   // Capture methods - Core functions
   captureFullScreen: () => ipcRenderer.invoke("capture:full-screen"),

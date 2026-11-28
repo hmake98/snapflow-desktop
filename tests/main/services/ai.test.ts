@@ -1,0 +1,73 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AiService, type Provider } from "../../../main/services/ai";
+
+const saved = vi.hoisted(() => new Map<string, unknown>());
+const create = vi.hoisted(() => vi.fn());
+
+vi.mock("electron-store", () => ({
+  default: class {
+    get(key: string) {
+      return saved.get(key);
+    }
+    set(key: string, value: unknown) {
+      saved.set(key, value);
+    }
+  },
+}));
+
+vi.mock("openai", () => ({
+  default: class {
+    chat = { completions: { create } };
+  },
+}));
+
+vi.mock("fs", () => ({
+  default: { readFileSync: () => Buffer.from("image") },
+}));
+
+const session = {
+  screenshotPaths: ["1.png", "2.png", "3.png", "4.png", "5.png"],
+  typedTexts: [],
+  shortcuts: [],
+  clickCount: 0,
+  durationMs: 1000,
+};
+
+async function requestFor(provider: Provider) {
+  const service = new AiService();
+  service.setApiKey(provider, "test-key");
+  service.setActiveProvider(provider);
+  await service.generateSessionDescription(session);
+  return create.mock.calls[0][0];
+}
+
+const imageCount = (request: any) =>
+  request.messages[0].content.filter((part: any) => part.type === "image_url")
+    .length;
+
+describe("AiService session descriptions", () => {
+  beforeEach(() => {
+    saved.clear();
+    create.mockReset();
+    create.mockResolvedValue({
+      choices: [{ message: { content: '{"title":"Bug"}' } }],
+    });
+  });
+
+  it("asks Groq for a current vision model within its image limit", async () => {
+    const request = await requestFor("groq");
+
+    expect(request.model).toBe("qwen/qwen3.8-27b");
+    expect(request.reasoning_effort).toBe("none");
+    expect(imageCount(request)).toBe(3);
+  });
+
+  it("asks Gemini for a current model with room to think and answer", async () => {
+    const request = await requestFor("gemini");
+
+    expect(request.model).toBe("gemini-3.8-flash");
+    expect(request.reasoning_effort).toBe("low");
+    expect(request.max_tokens).toBeGreaterThan(600);
+    expect(imageCount(request)).toBe(5);
+  });
+});

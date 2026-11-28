@@ -99,6 +99,7 @@
 
 - `issue:create`
 - `issue:delete`
+- `issue:delete-from-tracker`
 - `issue:list`
 - `issue:update`
 

@@ -13,6 +13,7 @@ import { captureOverlayService } from "./services/capture-overlays";
 import { shortcutService, SHORTCUTS } from "./services/shortcuts";
 import { PendingCapture } from "./utils/pending-capture";
 import { connectorService } from "./services/connectors";
+import { snapDeletionService } from "./services/snap-deletion";
 import { updaterService } from "./services/updater";
 import { syncService } from "./services/sync";
 import { tenantService } from "./services/tenant";
@@ -2506,7 +2507,9 @@ function setupIPCHandlers() {
 
   ipcMain.handle("issue:update", async (_event, { issueId, updates }) => {
     try {
+      const previous = issueService.getIssueById(issueId);
       const issue = await issueService.updateIssue(issueId, updates);
+      let warnings: string[] = [];
 
       // Propagate updates to external platforms if title/description/tags changed
       const hasMetadataUpdates =
@@ -2521,58 +2524,19 @@ function setupIPCHandlers() {
         });
       }
 
-      if (hasMetadataUpdates && issue.syncedTo && issue.syncedTo.length > 0) {
-        // Update GitHub issues
-        const githubSync = issue.syncedTo.find((s) => s.platform === "github");
-        if (githubSync) {
-          try {
-            const connector = await connectorService.getConnectorById(
-              githubSync.connectorId || ""
-            );
-            if (connector && connector.enabled) {
-              await connectorService.syncToGitHub(connector, {
-                title: issue.title,
-                description: issue.description,
-                filePath: issue.filePath,
-                cloudFileUrl: issue.cloudFileUrl,
-                syncedTo: issue.syncedTo,
-                tags: issue.tags,
-                sessionData: (issue as any).sessionData,
-              });
-            }
-          } catch (error) {
-            log.warn(
-              "[Update] Failed to update GitHub issue:",
-              error instanceof Error ? error.message : String(error)
-            );
-          }
+      if (hasMetadataUpdates && issue.syncedTo?.length) {
+        const result = await connectorService.pushEditToTrackers(
+          issue,
+          previous
+        );
+        for (const { platform, fingerprint } of result.updates) {
+          await issueService.recordTrackerFingerprint(
+            issueId,
+            platform,
+            fingerprint
+          );
         }
-
-        // Update Zoho bugs
-        const zohoSync = issue.syncedTo.find((s) => s.platform === "zoho");
-        if (zohoSync) {
-          try {
-            const connector = await connectorService.getConnectorById(
-              zohoSync.connectorId || ""
-            );
-            if (connector && connector.enabled) {
-              await connectorService.updateZohoBug(
-                connector,
-                zohoSync.externalId,
-                {
-                  title: updates.title,
-                  description: updates.description,
-                  tags: updates.tags,
-                }
-              );
-            }
-          } catch (error) {
-            log.warn(
-              "[Update] Failed to update Zoho bug:",
-              error instanceof Error ? error.message : String(error)
-            );
-          }
-        }
+        warnings = result.warnings;
       }
 
       // Trigger auto-sync to cloud (fire-and-forget)
@@ -2594,7 +2558,11 @@ function setupIPCHandlers() {
           log.warn("[AutoSync] Background cloud sync failed:", err.message)
         );
 
-      return { success: true, data: issue };
+      return {
+        success: true,
+        data: issue,
+        warnings: warnings.length > 0 ? warnings : undefined,
+      };
     } catch (error) {
       const errorMessage =
         error instanceof Error ? error.message : "An unexpected error occurred";
@@ -2610,66 +2578,35 @@ function setupIPCHandlers() {
         throw new Error("User not authenticated");
       }
 
-      // Get the issue to check if it's synced to any platforms
-      const issue = issueService.getIssueById(issueId);
-      if (!issue) {
-        throw new Error("Issue not found");
-      }
-
-      // Delete from external platforms
-      const platformWarnings: string[] = [];
-      if (issue.syncedTo && issue.syncedTo.length > 0) {
-        for (const sync of issue.syncedTo) {
-          try {
-            if (sync.platform === "github") {
-              // Get GitHub connector
-              const connector = await connectorService.getConnectorById(
-                sync.connectorId || ""
-              );
-              if (connector && connector.enabled) {
-                const issueNumber = parseInt(sync.externalId, 10);
-                await connectorService.closeGitHubIssue(connector, issueNumber);
-              }
-            } else if (sync.platform === "zoho") {
-              // Get Zoho connector
-              const connector = await connectorService.getConnectorById(
-                sync.connectorId || ""
-              );
-              if (connector && connector.enabled) {
-                await connectorService.deleteZohoBug(
-                  connector,
-                  sync.externalId
-                );
-              }
-            }
-          } catch (platformError) {
-            // Local deletion still proceeds; surface the partial failure
-            // to the caller instead of silently dropping it.
-            const message =
-              platformError instanceof Error
-                ? platformError.message
-                : String(platformError);
-            log.warn(
-              `[Delete] Failed to delete from ${sync.platform}:`,
-              message
-            );
-            platformWarnings.push(`${sync.platform}: ${message}`);
-          }
-        }
-      }
-
-      // Delete locally first, so a sync that is uploading this snap sees it is
-      // gone and removes what it uploaded.
-      await issueService.deleteIssue(issueId);
-
-      // Delete from cloud storage and database
-      platformWarnings.push(
-        ...(await syncService.deleteFromCloud(user.id, issue))
+      const { trackerLinks, warnings } = await snapDeletionService.deleteSnap(
+        user.id,
+        issueId
       );
 
       return {
         success: true,
-        warnings: platformWarnings.length > 0 ? platformWarnings : undefined,
+        data: { trackerLinks },
+        warnings: warnings.length > 0 ? warnings : undefined,
+      };
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : "An unexpected error occurred";
+      log.error("IPC Handler error:", error);
+      return { success: false, error: errorMessage };
+    }
+  });
+
+  ipcMain.handle("issue:delete-from-tracker", async (_event, { links }) => {
+    try {
+      if (!sessionManager.getUser()) {
+        throw new Error("User not authenticated");
+      }
+
+      const warnings = await connectorService.removeFromTrackers(links);
+
+      return {
+        success: true,
+        warnings: warnings.length > 0 ? warnings : undefined,
       };
     } catch (error) {
       const errorMessage =
@@ -3181,6 +3118,7 @@ function setupIPCHandlers() {
         externalId: result.issueNumber.toString(),
         url: result.url,
         connectorId: connectorId,
+        fingerprint: result.fingerprint,
       });
 
       return {
@@ -3239,6 +3177,7 @@ function setupIPCHandlers() {
           externalId: result.bugId,
           url: result.url,
           connectorId,
+          fingerprint: result.fingerprint,
         });
 
         return {
@@ -3246,7 +3185,7 @@ function setupIPCHandlers() {
           data: {
             ...result,
             message: result.isUpdate
-              ? "Zoho bug already exists"
+              ? "Zoho bug updated successfully"
               : "Zoho bug created successfully",
           },
         };

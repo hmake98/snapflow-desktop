@@ -120,6 +120,10 @@ export default function HomePage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [issueToDelete, setIssueToDelete] = useState<string | null>(null);
+  // Tracker records left behind by a deleted snap, awaiting their own confirmation
+  const [trackerLinks, setTrackerLinks] = useState<
+    NonNullable<Issue["syncedTo"]>
+  >([]);
   const [previewDialogOpen, setPreviewDialogOpen] = useState(false);
   const [previewIssue, setPreviewIssue] = useState<Issue | null>(null);
   const [tagsFilter, setTagsFilter] = useState<string[]>([]);
@@ -432,6 +436,7 @@ export default function HomePage() {
         deleteIssue(issueToDelete);
         setDeleteDialogOpen(false);
         setIssueToDelete(null);
+        setTrackerLinks(result.data?.trackerLinks ?? []);
         if (result.warnings?.length) {
           window.api.showNotification(
             "Deleted with warnings",
@@ -452,11 +457,38 @@ export default function HomePage() {
     }
   };
 
+  const handleRemoveFromTracker = async () => {
+    const links = trackerLinks;
+    setTrackerLinks([]);
+
+    try {
+      const result = await window.api.deleteFromTracker(links);
+      const problems = result.success
+        ? result.warnings?.join(", ")
+        : result.error || "Could not update the tracker";
+      if (problems) {
+        window.api.showNotification("Tracker Update Failed", problems);
+      }
+    } catch {
+      window.api.showNotification(
+        "Tracker Update Failed",
+        "An error occurred while updating the tracker"
+      );
+    }
+  };
+
+  const notifyTrackerWarnings = (warnings?: string[]) => {
+    if (warnings?.length) {
+      window.api.showNotification("Saved in SnapFlow", warnings.join(". "));
+    }
+  };
+
   const handleUpdateTags = async (issueId: string, tags: string[]) => {
     try {
       const result = await window.api.updateIssue(issueId, { tags });
       if (result.success) {
         updateIssue(issueId, { tags });
+        notifyTrackerWarnings(result.warnings);
         if (previewIssue && previewIssue.id === issueId) {
           setPreviewIssue({ ...previewIssue, tags });
         }
@@ -482,6 +514,7 @@ export default function HomePage() {
       const result = await window.api.updateIssue(issueId, { description });
       if (result.success) {
         updateIssue(issueId, { description });
+        notifyTrackerWarnings(result.warnings);
         if (previewIssue && previewIssue.id === issueId) {
           setPreviewIssue({ ...previewIssue, description });
         }
@@ -520,6 +553,7 @@ export default function HomePage() {
       const result = await window.api.updateIssue(issueId, { title });
       if (result.success) {
         updateIssue(issueId, { title });
+        notifyTrackerWarnings(result.warnings);
         if (previewIssue && previewIssue.id === issueId) {
           setPreviewIssue({ ...previewIssue, title });
         }
@@ -1962,8 +1996,9 @@ export default function HomePage() {
             <DialogHeader>
               <DialogTitle>Delete Issue</DialogTitle>
               <DialogDescription>
-                Are you sure you want to delete this issue? This action cannot
-                be undone.
+                Are you sure you want to delete this issue from SnapFlow? This
+                action cannot be undone. Anything synced to GitHub or Zoho is
+                not changed.
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
@@ -1975,6 +2010,43 @@ export default function HomePage() {
               </Button>
               <Button variant="danger" onClick={handleDeleteIssue}>
                 Delete
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Tracker removal is confirmed separately from deleting the snap */}
+        <Dialog
+          open={trackerLinks.length > 0}
+          onOpenChange={(open) => {
+            if (!open) setTrackerLinks([]);
+          }}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Also remove it from your tracker?</DialogTitle>
+              <DialogDescription>
+                The snap was deleted from SnapFlow. You can keep what was synced
+                or remove it too:
+              </DialogDescription>
+            </DialogHeader>
+            <ul className="list-disc pl-5 text-sm text-gray-300 space-y-1">
+              {trackerLinks.map((link) => (
+                <li key={`${link.platform}-${link.externalId}`}>
+                  {link.platform === "zoho"
+                    ? "Permanently delete the Zoho bug. This cannot be undone."
+                    : `Close GitHub issue #${link.externalId}. It can be reopened.`}
+                </li>
+              ))}
+            </ul>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setTrackerLinks([])}>
+                Keep in tracker
+              </Button>
+              <Button variant="danger" onClick={handleRemoveFromTracker}>
+                {trackerLinks.some((link) => link.platform === "zoho")
+                  ? "Remove and delete permanently"
+                  : "Close issue"}
               </Button>
             </DialogFooter>
           </DialogContent>
