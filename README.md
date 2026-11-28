@@ -41,7 +41,7 @@ Electron is pinned to `^43.x` (not latest 44) — Electron 44 removed the synchr
 
 ## Prerequisites
 
-- Node.js 20 (matches CI)
+- Node.js 24 (matches CI, see `.nvmrc`); 22.22.1+ on the 22 line and 26+ also work
 - The [Supabase CLI](https://supabase.com/docs/guides/cli) and a [Supabase](https://supabase.com) project (free tier works)
 - (Optional) GitHub OAuth app and/or Zoho API credentials for integrations
 
@@ -105,6 +105,8 @@ npm run lint:fix        # ESLint with auto-fix
 npm run format           # Prettier (write)
 npm run format:check     # Prettier (check only)
 npm run type-check       # TypeScript (no emit)
+npm test                 # unit tests (Vitest)
+npm run test:watch       # unit tests, re-run on change
 
 npm run version:patch   # bump patch version in package.json (local only, doesn't trigger CI)
 npm run version:minor   # bump minor version
