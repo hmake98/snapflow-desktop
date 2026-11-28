@@ -1,7 +1,7 @@
 /**
  * Debug Collector — Event Tracker
  *
- * Registers global mouse-click and keypress listeners via uiohook-napi.
+ * Registers global mouse, scroll and action-key listeners via uiohook-napi.
  * Emits normalized DebugEvent objects to registered handlers.
  * Also maintains a rolling in-memory buffer for snapshot mode (last N seconds).
  */
@@ -9,6 +9,7 @@
 import { EventEmitter } from "events";
 import { randomUUID } from "crypto";
 import log from "electron-log";
+import { RECORDABLE_KEYS } from "./recorded-activity";
 import type { DebugEvent } from "./types";
 
 // Rolling buffer window in milliseconds (for snapshot "recent_events")
@@ -23,8 +24,12 @@ export class EventTracker extends EventEmitter {
   // module failed to build (e.g. on first install before electron-rebuild).
 
   private uiohook: any = null;
+  private hookListeners: Array<[string, (e: any) => void]> = [];
 
-  constructor() {
+  constructor(
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    private loadHook: () => any = () => require("uiohook-napi")
+  ) {
     super();
   }
 
@@ -37,8 +42,7 @@ export class EventTracker extends EventEmitter {
     if (this.active) return;
 
     try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const { uIOhook, UiohookKey } = require("uiohook-napi");
+      const { uIOhook, UiohookKey } = this.loadHook();
       if (!uIOhook) {
         log.warn(
           "[EventTracker] uiohook-napi loaded but uIOhook is undefined — native module may need rebuilding (run: npx electron-rebuild -f -w uiohook-napi)"
@@ -47,38 +51,32 @@ export class EventTracker extends EventEmitter {
       }
       this.uiohook = uIOhook;
 
-      uIOhook.on("mousedown", (e: { x: number; y: number; button: number }) => {
-        // Track left (1), right (2), and middle (3) clicks
-        if (e.button < 1 || e.button > 3) return;
-        this.handleEvent({
-          id: randomUUID(),
-          type: "click",
-          timestamp: Date.now(),
-          data: { x: e.x, y: e.y, button: e.button },
-        });
-      });
-
-      uIOhook.on(
-        "keydown",
-        (e: {
-          keycode: number;
-          shiftKey: boolean;
-          ctrlKey: boolean;
-          altKey: boolean;
-          metaKey: boolean;
-        }) => {
-          const keyName = this.resolveKeyName(e.keycode, UiohookKey);
-          if (!keyName) return;
+      this.listen(
+        "mousedown",
+        (e: { x: number; y: number; button: number }) => {
+          // Track left (1), right (2), and middle (3) clicks
+          if (e.button < 1 || e.button > 3) return;
           this.handleEvent({
             id: randomUUID(),
-            type: "keypress",
+            type: "click",
             timestamp: Date.now(),
-            data: { key: keyName },
+            data: { x: e.x, y: e.y, button: e.button },
           });
         }
       );
 
-      uIOhook.on(
+      this.listen("keydown", (e: { keycode: number }) => {
+        const key = this.resolveKeyName(e.keycode, UiohookKey);
+        if (!key) return;
+        this.handleEvent({
+          id: randomUUID(),
+          type: "keypress",
+          timestamp: Date.now(),
+          data: { key },
+        });
+      });
+
+      this.listen(
         "wheel",
         (e: { x: number; y: number; rotation: number; direction: number }) => {
           // direction: 3 = down, 4 = up (uiohook-napi convention)
@@ -109,6 +107,7 @@ export class EventTracker extends EventEmitter {
       uIOhook.start();
       this.active = true;
     } catch (err) {
+      this.removeListeners();
       log.error("[EventTracker] Failed to start uiohook-napi:", err);
     }
   }
@@ -121,6 +120,8 @@ export class EventTracker extends EventEmitter {
     } catch (err) {
       log.warn("[EventTracker] Error stopping uiohook:", err);
     }
+    this.removeListeners();
+    this.buffer = [];
     this.uiohook = null;
     this.active = false;
   }
@@ -152,6 +153,19 @@ export class EventTracker extends EventEmitter {
   // Private helpers
   // ---------------------------------------------------------------------------
 
+  private listen(name: string, listener: (e: any) => void): void {
+    this.uiohook.on(name, listener);
+    this.hookListeners.push([name, listener]);
+  }
+
+  // The hook is a process-wide singleton, so listeners outlive stop().
+  private removeListeners(): void {
+    for (const [name, listener] of this.hookListeners) {
+      this.uiohook?.removeListener(name, listener);
+    }
+    this.hookListeners = [];
+  }
+
   private handleEvent(event: DebugEvent): void {
     // Add to rolling buffer
     this.buffer.push(event);
@@ -163,20 +177,11 @@ export class EventTracker extends EventEmitter {
     this.emit("event", event);
   }
 
-  /**
-   * Map uiohook numeric keycode to a human-readable key name.
-   * Falls back to the raw keycode string if not found in the UiohookKey map.
-   */
-
+  /** Name of a key that may be recorded, or null for every other key. */
   private resolveKeyName(keycode: number, UiohookKey: any): string | null {
-    if (!UiohookKey) return `key_${keycode}`;
-
-    // UiohookKey is a name→code map; invert it to code→name
-    for (const [name, code] of Object.entries(UiohookKey)) {
-      if (code === keycode) return name as string;
-    }
-
-    return `key_${keycode}`;
+    const name = RECORDABLE_KEYS.find((key) => UiohookKey?.[key] === keycode);
+    if (!name) return null;
+    return name === "NumpadEnter" ? "Enter" : name;
   }
 }
 

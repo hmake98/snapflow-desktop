@@ -15,7 +15,7 @@ export interface EventData {
   /** Screen coordinate for click/scroll events */
   x?: number;
   y?: number;
-  /** Key name for keypress events (e.g. "Enter", "a", "Backspace") */
+  /** Key name for keypress events; action keys only (e.g. "Enter", "F5") */
   key?: string;
   /** Mouse button: 1=left, 2=right, 3=middle */
   button?: number;

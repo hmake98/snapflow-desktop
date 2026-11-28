@@ -348,64 +348,91 @@ export class SyncService {
   }
 
   /**
-   * Delete a snap from cloud storage and Supabase database
+   * Delete a snap from cloud storage and Supabase database.
+   * Returns a description of anything that could not be removed.
    */
-  async deleteFromCloud(userId: string, issueId: string): Promise<void> {
+  async deleteFromCloud(
+    userId: string,
+    snap: Snap,
+    workspaceId?: string
+  ): Promise<string[]> {
     const supabase = getSupabase();
     if (!supabase) {
       log.error("[Sync] Supabase client not initialized");
-      return;
+      return [];
     }
 
+    const warnings: string[] = [];
+    const warn = (what: string, error: unknown) => {
+      const message = (error as { message?: string })?.message ?? String(error);
+      log.warn(`[Sync] Failed to delete ${what}:`, message);
+      warnings.push(`${what}: ${message}`);
+    };
+
     try {
-      // Get workspace ID
-      const wsId = await this.getWorkspaceIdForUser(userId);
-      if (!wsId) {
-        log.warn("[Sync] No workspace found, skipping cloud delete");
-        return;
+      const wsId = workspaceId || (await this.getWorkspaceIdForUser(userId));
+      if (wsId) {
+        const { error } = await supabase
+          .from("snaps")
+          .delete()
+          .eq("id", snap.id)
+          .eq("workspace_id", wsId);
+        if (error) {
+          warn("cloud record", error);
+        }
+      } else {
+        log.warn("[Sync] No workspace found, skipping cloud record delete");
       }
+    } catch (error) {
+      warn("cloud record", error);
+    }
 
-      // Delete from Supabase database
-      const { error: dbError } = await supabase
-        .from("snaps")
-        .delete()
-        .eq("id", issueId)
-        .eq("workspace_id", wsId);
+    // Files are removed even when the record could not be.
+    try {
+      for (const folder of this.getStorageFolders(snap)) {
+        const { data: files, error: listError } = await supabase.storage
+          .from(BUCKET_NAME)
+          .list(folder);
+        if (listError) {
+          warn("cloud files", listError);
+          break;
+        }
 
-      if (dbError) {
-        log.error("[Sync] Failed to delete from database:", dbError);
-      }
-
-      // Delete from Supabase storage
-      const storagePath = `${userId}/${issueId}`;
-
-      // List all files under this path
-      const { data: files, error: listError } = await supabase.storage
-        .from(BUCKET_NAME)
-        .list(storagePath);
-
-      if (listError) {
-        log.warn("[Sync] Failed to list storage files:", listError);
-      } else if (files && files.length > 0) {
-        // Build full paths for deletion
-        const filePaths = files
+        const filePaths = (files ?? [])
           .filter((f) => f.name !== ".emptyFolderPlaceholder") // Skip placeholder files
-          .map((f) => `${storagePath}/${f.name}`);
+          .map((f) => `${folder}/${f.name}`);
+        if (filePaths.length === 0) continue;
 
-        if (filePaths.length > 0) {
-          const { error: deleteError } = await supabase.storage
-            .from(BUCKET_NAME)
-            .remove(filePaths);
-
-          if (deleteError) {
-            log.warn("[Sync] Failed to delete from storage:", deleteError);
-          }
+        const { error: removeError } = await supabase.storage
+          .from(BUCKET_NAME)
+          .remove(filePaths);
+        if (removeError) {
+          warn("cloud files", removeError);
+          break;
         }
       }
     } catch (error) {
-      log.error("[Sync] Error deleting from cloud:", error);
-      // Fail gracefully - log the error but don't throw
+      warn("cloud files", error);
     }
+
+    return warnings;
+  }
+
+  /** Every storage folder syncAllToCloud uploads a snap's files to. */
+  private getStorageFolders(snap: Snap): string[] {
+    const sessionData = snap.sessionData;
+    const screenshotCount = Math.max(
+      sessionData?.screenshotPaths?.length ?? 0,
+      sessionData?.cloudScreenshotUrls?.length ?? 0
+    );
+    return [
+      snap.id,
+      `${snap.id}_thumbnail`,
+      ...Array.from(
+        { length: screenshotCount },
+        (_, i) => `${snap.id}_screenshot_${i}`
+      ),
+    ].map((name) => `${snap.userId}/${name}`);
   }
 
   /**
@@ -484,6 +511,9 @@ export class SyncService {
       // Upload each issue to Supabase
       for (const issue of localIssues) {
         try {
+          // The list was read before earlier uploads; skip anything since deleted.
+          if (!issueService.getIssueById(issue.id)) continue;
+
           // Upload file to storage and get public URL
           let cloudFileUrl: string | null = null;
           let cloudThumbnailUrl: string | null = null;
@@ -647,6 +677,11 @@ export class SyncService {
           await issueService.updateIssue(issue.id, localUpdateData);
           result.syncedCount++;
         } catch (error) {
+          // Deleted while uploading: take the new cloud copy down again.
+          if (!issueService.getIssueById(issue.id)) {
+            await this.deleteFromCloud(userId, issue, resolvedWorkspaceId);
+            continue;
+          }
           result.failedCount++;
           result.errors.push(
             `Failed to sync issue ${issue.id}: ${

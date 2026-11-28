@@ -310,7 +310,6 @@ const api = {
   // AI: session description generation
   aiGenerateDescription: (params: {
     screenshotPaths: string[];
-    typedTexts: string[];
     shortcuts: string[];
     clickCount: number;
     durationMs: number;
