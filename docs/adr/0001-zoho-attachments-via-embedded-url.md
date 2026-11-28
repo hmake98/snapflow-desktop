@@ -22,7 +22,7 @@ Keep the URL-embed approach for Zoho for now, rather than guess at an untested a
 ## Consequences
 
 - Zoho bug pages show the screenshot inline via Zoho's HTML description rendering — works today, but depends on the Supabase-hosted URL staying reachable.
-- If the Supabase storage object is deleted or the workspace's cloud sync is disabled, previously-created Zoho bugs are left with a broken image link. GitHub's committed-file attachments don't have this failure mode.
+- If the Supabase storage object is deleted or the workspace's cloud sync is disabled, previously-created Zoho bugs are left with a broken image link. GitHub issues share this failure mode when their body links the cloud URLs, which it does whenever they exist; a screenshot committed to the repository is not affected.
 - The two connectors are visibly asymmetric to a user comparing a GitHub issue vs. a Zoho bug for the same Snap.
 
 ## Revisit when

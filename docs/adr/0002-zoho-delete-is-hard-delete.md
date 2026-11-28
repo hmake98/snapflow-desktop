@@ -23,6 +23,7 @@ Keep Zoho tracker removal as a permanent delete for now. Do not attempt a specul
 
 - Confirming tracker removal for a Snap synced to both connectors is recoverable on GitHub (reopen the closed issue) but **not** recoverable on Zoho — the bug is gone for good.
 - The tracker removal dialog (`renderer/pages/home.tsx`) says that a Zoho bug is permanently deleted while a GitHub issue can be reopened.
+- Deleting a Snap removes its files from SnapFlow cloud storage, so screenshots that a tracker record embeds from those files stop loading and cannot be restored, even if the record is kept (see ADR-0001). Both dialogs in `renderer/pages/home.tsx` say so.
 
 ## Revisit when
 

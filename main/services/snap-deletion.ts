@@ -4,9 +4,9 @@ import type { TrackerLink } from "./connectors";
 
 export class SnapDeletionService {
   /**
-   * Delete a snap from SnapFlow only. Its tracker records are left untouched
-   * and returned, so removing them can be confirmed separately. The warnings
-   * describe anything that could not be removed from the cloud.
+   * Delete a snap from SnapFlow only. Its tracker records are not edited or
+   * removed, and are returned so removing them can be confirmed separately.
+   * The warnings describe anything that could not be removed from the cloud.
    */
   async deleteSnap(
     userId: string,

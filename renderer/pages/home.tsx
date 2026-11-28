@@ -80,6 +80,9 @@ function formatBugReportMarkdown(report: BugReport): string {
 // Module-level so it survives page navigation remounts.
 const syncedWorkspaces = new Set<string>();
 
+const DELETED_FILES_WARNING =
+  "Deleting a snap removes its files from SnapFlow cloud storage, so screenshots embedded in GitHub or Zoho items from those files will stop loading and cannot be restored, even if the tracker item is kept.";
+
 // ─── Home Page ─────────────────────────────────────────────────────────────────
 
 export default function HomePage() {
@@ -1996,8 +1999,7 @@ export default function HomePage() {
               <DialogTitle>Delete Issue</DialogTitle>
               <DialogDescription>
                 Are you sure you want to delete this issue from SnapFlow? This
-                action cannot be undone. Anything synced to GitHub or Zoho is
-                not changed.
+                action cannot be undone. {DELETED_FILES_WARNING}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
@@ -2025,8 +2027,8 @@ export default function HomePage() {
             <DialogHeader>
               <DialogTitle>Also remove it from your tracker?</DialogTitle>
               <DialogDescription>
-                The snap was deleted from SnapFlow. You can keep what was synced
-                or remove it too:
+                The snap was deleted from SnapFlow. {DELETED_FILES_WARNING} You
+                can keep what was synced or remove it too:
               </DialogDescription>
             </DialogHeader>
             <ul className="list-disc pl-5 text-sm text-gray-300 space-y-1">
