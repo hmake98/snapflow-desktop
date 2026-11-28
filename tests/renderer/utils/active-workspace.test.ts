@@ -1,15 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useStore } from "../../../renderer/store/useStore";
 import type { WorkspaceWithRole } from "../../../renderer/types";
-import { resolveActiveWorkspace } from "../../../renderer/utils/active-workspace";
+import { activateWorkspace } from "../../../renderer/utils/active-workspace";
 
-const list = [{ id: "ws-first" }, { id: "ws-saved" }] as WorkspaceWithRole[];
+const list = [
+  { id: "ws-first", name: "First", role: "member" },
+  { id: "ws-saved", name: "Saved", role: "admin" },
+] as WorkspaceWithRole[];
 
-describe("resolveActiveWorkspace", () => {
+const loaded = { success: true, data: list };
+const failed = { success: false };
+
+describe("activateWorkspace", () => {
   const getActiveWorkspaceId = vi.fn();
   const setActiveWorkspace = vi.fn();
 
+  const opened = () => ({
+    workspace: useStore.getState().activeWorkspace,
+    role: useStore.getState().currentUserRole,
+  });
+
   beforeEach(() => {
     vi.resetAllMocks();
+    useStore.getState().resetStore();
     getActiveWorkspaceId.mockResolvedValue({ success: true, data: "ws-saved" });
     vi.stubGlobal("window", {
       api: { getActiveWorkspaceId, setActiveWorkspace },
@@ -18,37 +31,46 @@ describe("resolveActiveWorkspace", () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it("opens the saved workspace when the list cannot be loaded", async () => {
-    const workspace = await resolveActiveWorkspace({ success: false });
+  it("opens the saved workspace without a role if the list fails", async () => {
+    await activateWorkspace(failed);
 
-    expect(workspace?.id).toBe("ws-saved");
+    expect(opened()).toEqual({ workspace: { id: "ws-saved" }, role: null });
   });
 
-  it("opens nothing when there is no list and nothing saved", async () => {
+  it("replaces it, with its role, once the list loads", async () => {
+    await activateWorkspace(failed);
+
+    await activateWorkspace(loaded);
+
+    expect(opened()).toEqual({ workspace: list[1], role: "admin" });
+  });
+
+  it("keeps an open workspace and role if a later list fails", async () => {
+    await activateWorkspace(loaded);
+
+    await activateWorkspace(failed);
+
+    expect(opened()).toEqual({ workspace: list[1], role: "admin" });
+  });
+
+  it("opens and saves the first workspace if none is saved", async () => {
     getActiveWorkspaceId.mockResolvedValue({ success: true, data: null });
 
-    expect(await resolveActiveWorkspace({ success: false })).toBeNull();
-    expect(setActiveWorkspace).not.toHaveBeenCalled();
+    await activateWorkspace(loaded);
+
+    expect(opened()).toEqual({ workspace: list[0], role: "member" });
+    expect(setActiveWorkspace).toHaveBeenCalledWith("ws-first");
   });
 
   it.each([
-    ["the saved workspace", "ws-saved", "ws-saved"],
-    ["the first workspace if none is saved", null, "ws-first"],
-  ])("opens and saves %s", async (_, saved, expected) => {
-    getActiveWorkspaceId.mockResolvedValue({ success: true, data: saved });
+    ["there is no list and nothing saved", failed],
+    ["the account has no workspaces", { success: true, data: [] }],
+  ])("opens nothing when %s", async (_, result) => {
+    getActiveWorkspaceId.mockResolvedValue({ success: true, data: null });
 
-    const workspace = await resolveActiveWorkspace({
-      success: true,
-      data: list,
-    });
+    await activateWorkspace(result);
 
-    expect(workspace?.id).toBe(expected);
-    expect(setActiveWorkspace).toHaveBeenCalledWith(expected);
-  });
-
-  it("opens nothing for an account without workspaces", async () => {
-    expect(
-      await resolveActiveWorkspace({ success: true, data: [] })
-    ).toBeNull();
+    expect(opened()).toEqual({ workspace: null, role: null });
+    expect(setActiveWorkspace).not.toHaveBeenCalled();
   });
 });

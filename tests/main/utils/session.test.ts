@@ -117,6 +117,14 @@ function serverRejectsSession() {
   );
 }
 
+/** A server that leaves requests open until the client gives up on them. */
+const noAnswer = (_url: string, init?: RequestInit) =>
+  new Promise<Response>((_resolve, reject) =>
+    init?.signal?.addEventListener("abort", () =>
+      reject(Object.assign(new Error("aborted"), { name: "AbortError" }))
+    )
+  );
+
 async function load() {
   const { sessionManager } = await import("../../../main/utils/session");
   const supabase = await import("../../../main/utils/supabase");
@@ -188,38 +196,111 @@ describe("session across launches", () => {
     expect(sessionManager.getUserId()).toBe(remoteUser.id);
   });
 
+  it("runs a server check only after a slow restore finishes", async () => {
+    seedSession(nowSeconds() - 2 * HOUR);
+    serverOnline();
+    const answer = network.fetch.getMockImplementation()!;
+    network.fetch.mockImplementation(
+      (url: string) =>
+        new Promise((resolve) => setTimeout(() => resolve(answer(url)), 3_000))
+    );
+    const { sessionManager } = await load();
+    void sessionManager.initialize();
+    await vi.advanceTimersByTimeAsync(2_100);
+    expect(sessionManager.isInitialized()).toBe(true);
+
+    const check = sessionManager.afterRestore(async (userId) => ({
+      userId,
+      session: storedSession(),
+    }));
+
+    await expect(settle(check, 5_000)).resolves.toEqual({
+      userId: remoteUser.id,
+      session: expect.stringContaining("new-refresh"),
+    });
+  });
+
   it.each([
-    [
-      "does not answer",
-      (_url: string, init?: RequestInit) =>
-        new Promise((_resolve, reject) =>
-          init?.signal?.addEventListener("abort", () =>
-            reject(Object.assign(new Error("aborted"), { name: "AbortError" }))
-          )
-        ),
-    ],
+    ["does not answer", noAnswer],
     [
       "cannot be connected to",
       () => Promise.reject(new Error("net::ERR_NAME_NOT_RESOLVED")),
     ],
   ])(
-    "reports the server unreachable while it %s, until it answers",
+    "gives up on a check, still signed in, when an expired token meets a server that %s",
     async (_, fetch) => {
       seedSession(nowSeconds() - 2 * HOUR);
       network.fetch.mockImplementation(fetch);
       const { sessionManager } = await load();
-
       void sessionManager.initialize();
       await vi.advanceTimersByTimeAsync(2_100);
-      expect(sessionManager.isServerReachable()).toBe(false);
+      const check = vi.fn(async () => {
+        throw new Error("query failed");
+      });
 
-      serverOnline();
-      await vi.advanceTimersByTimeAsync(3 * 60_000);
+      const outcome = expect(
+        sessionManager.afterRestore(check)
+      ).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(8_000);
 
-      expect(sessionManager.isServerReachable()).toBe(true);
+      await outcome;
       expect(sessionManager.getUserId()).toBe(remoteUser.id);
     }
   );
+
+  it.each([
+    ["answers 503", async () => reply({}, 503)],
+    ["does not answer", noAnswer],
+  ])(
+    "gives up on a check, still signed in, when a valid token meets a server that %s",
+    async (_, fetch) => {
+      seedSession(nowSeconds() + HOUR);
+      network.fetch.mockImplementation(fetch);
+      const { sessionManager, getSupabase } = await load();
+      void sessionManager.initialize();
+      await vi.advanceTimersByTimeAsync(2_100);
+
+      const outcome = expect(
+        sessionManager.afterRestore(async () => {
+          const { error } = await getSupabase()!.from("workspaces").select();
+          if (error) throw new Error(error.message);
+        })
+      ).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(8_000);
+
+      await outcome;
+      expect(sessionManager.getUserId()).toBe(remoteUser.id);
+    }
+  );
+
+  it("does not hold a check while offline", async () => {
+    seedSession(nowSeconds() - 2 * HOUR);
+    serverUnreachable();
+    const { sessionManager } = await load();
+    void sessionManager.initialize();
+    await vi.advanceTimersByTimeAsync(10);
+    const check = vi.fn();
+
+    await expect(sessionManager.afterRestore(check)).rejects.toThrow("offline");
+
+    expect(check).not.toHaveBeenCalled();
+  });
+
+  it("does not run a check for a session rejected during restore", async () => {
+    seedSession(nowSeconds() - 2 * HOUR);
+    serverRejectsSession();
+    const { sessionManager } = await load();
+    const startup = sessionManager.initialize();
+    const check = vi.fn();
+
+    const outcome = expect(sessionManager.afterRestore(check)).rejects.toThrow(
+      "not authenticated"
+    );
+    await settle(startup, 100);
+
+    await outcome;
+    expect(check).not.toHaveBeenCalled();
+  });
 
   it("is ready immediately when signed out", async () => {
     const { sessionManager } = await load();

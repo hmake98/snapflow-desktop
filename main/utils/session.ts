@@ -42,6 +42,8 @@ const sessionStore = new Store<SessionCache>({
 
 // How long startup waits for the network before using the cached user.
 const STARTUP_WAIT_MS = 2_000;
+// How long a server check may take, including any wait for startup restore.
+const SERVER_CHECK_LIMIT_MS = 8_000;
 
 // ─── SessionManager ───────────────────────────────────────────────────────────
 
@@ -50,7 +52,7 @@ class SessionManager {
   private listenerAttached = false;
   private isClearing = false;
   private initializationComplete = false;
-  private serverUnavailable = false;
+  private restored: Promise<unknown> = Promise.resolve();
   // Bumped on sign-in and sign-out so a slow startup restore cannot undo them.
   private accountVersion = 0;
   private sessionEndedHandler: (() => void) | null = null;
@@ -84,6 +86,7 @@ class SessionManager {
       const restored = this.restore(supabase, version)
         .catch((err) => log.error("[Session] Error restoring session:", err))
         .then(() => "restored" as const);
+      this.restored = restored;
       const waited = new Promise<"waiting">((resolve) => {
         timer = setTimeout(
           () => resolve("waiting"),
@@ -95,7 +98,6 @@ class SessionManager {
         (await Promise.race([restored, waited])) === "waiting" &&
         version === this.accountVersion
       ) {
-        this.serverUnavailable = true;
         await this.restoreFromCache();
       }
     } finally {
@@ -114,10 +116,7 @@ class SessionManager {
       result = await supabase.auth.getSession();
     } catch (err) {
       log.warn("[Session] getSession threw, going offline:", err);
-      if (version === this.accountVersion) {
-        this.serverUnavailable = true;
-        await this.restoreFromCache();
-      }
+      if (version === this.accountVersion) await this.restoreFromCache();
       return;
     }
     if (version !== this.accountVersion) return;
@@ -125,7 +124,6 @@ class SessionManager {
     const { data, error } = result;
     if (error && isAuthRetryableFetchError(error)) {
       log.warn("[Session] Network unreachable at startup, going offline");
-      this.serverUnavailable = true;
       await this.restoreFromCache();
       return;
     }
@@ -140,7 +138,6 @@ class SessionManager {
 
     let user = await authService.getCurrentUser();
     if (version !== this.accountVersion) return;
-    this.serverUnavailable = false;
 
     if (!user) {
       // The server may have rejected the session, which removes it.
@@ -207,7 +204,6 @@ class SessionManager {
         case "TOKEN_REFRESHED":
           // Tokens are already written back to electron-store by the SDK adapter.
           // Update the expiry time in our cache.
-          this.serverUnavailable = false;
           this.writeExpiry(session?.expires_at);
           break;
 
@@ -244,7 +240,7 @@ class SessionManager {
    */
   async setUser(user: AuthUser): Promise<void> {
     this.accountVersion++;
-    this.serverUnavailable = false;
+    this.restored = Promise.resolve();
     await this.applyUser(user);
     this.attachAuthListener();
 
@@ -271,9 +267,31 @@ class SessionManager {
     return this.initializationComplete;
   }
 
-  /** False while offline, or while startup has yet to reach the server. */
-  isServerReachable(): boolean {
-    return net.isOnline() && !this.serverUnavailable;
+  /**
+   * Run a server check for the signed-in user once startup restore has settled.
+   * Rejects when offline, signed out, or out of time.
+   */
+  async afterRestore<T>(check: (userId: string) => Promise<T>): Promise<T> {
+    if (!net.isOnline()) throw new Error("Server unreachable: offline");
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("Server unreachable: timed out")),
+        SERVER_CHECK_LIMIT_MS
+      );
+    });
+    const result = this.restored.then(() => {
+      const userId = this.getUserId();
+      if (!userId) throw new Error("User not authenticated");
+      return check(userId);
+    });
+
+    try {
+      return await Promise.race([result, limit]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**

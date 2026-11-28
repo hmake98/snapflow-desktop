@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
   ensureListening: vi.fn(),
   exchangeCodeForToken: vi.fn(),
   saveHomePrefs: vi.fn(),
-  isServerReachable: vi.fn(),
+  afterRestore: vi.fn(),
 }));
 
 vi.mock("electron", () => {
@@ -107,7 +107,7 @@ vi.mock("../../main/utils/session", () => ({
     getSessionExpiryTime: () => null,
     setUser: mocks.setUser,
     clearUser: mocks.clearUser,
-    isServerReachable: mocks.isServerReachable,
+    afterRestore: mocks.afterRestore,
   },
 }));
 vi.mock("../../main/services/auth", () => ({
@@ -191,7 +191,7 @@ describe("main process startup and sign-in", () => {
     mocks.ensureListening.mockResolvedValue(undefined);
     mocks.clearUser.mockResolvedValue(undefined);
     mocks.setSession.mockResolvedValue({ user: person });
-    mocks.isServerReachable.mockReturnValue(true);
+    mocks.afterRestore.mockImplementation(async (check) => check(app.user?.id));
     mocks.setUser.mockImplementation(async (user) => {
       app.user = user;
     });
@@ -283,18 +283,20 @@ describe("main process startup and sign-in", () => {
     expect(mocks.openExternal).not.toHaveBeenCalled();
   });
 
-  it("answers without the server while it cannot be reached", async () => {
-    mocks.isServerReachable.mockReturnValue(false);
+  it("reports a check that could not reach the server as failed", async () => {
+    mocks.afterRestore.mockRejectedValue(new Error("Server unreachable"));
     await start();
     app.user = person;
 
-    expect(await invoke("onboarding:get-status")).toMatchObject({
-      success: true,
-      data: { isComplete: true },
-    });
-    expect(await invoke("workspace:get-user-workspaces")).toMatchObject({
-      success: false,
-    });
+    for (const channel of [
+      "onboarding:get-status",
+      "workspace:get-user-workspaces",
+    ]) {
+      expect(await invoke(channel)).toEqual({
+        success: false,
+        error: "Server unreachable",
+      });
+    }
   });
 
   it("clears the previous account's workspace on sign-out", async () => {

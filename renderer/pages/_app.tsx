@@ -6,8 +6,7 @@ import { SplashScreen } from "../components/ui/SplashScreen";
 import { ToastHost } from "../components/ui/Toast";
 import { useStore } from "../store/useStore";
 import { useNetworkStatus } from "../hooks/useNetworkStatus";
-import { resolveActiveWorkspace } from "../utils/active-workspace";
-import type { UserRole } from "../types";
+import { activateWorkspace } from "../utils/active-workspace";
 
 import "../styles/globals.css";
 
@@ -37,8 +36,7 @@ function MyApp({ Component, pageProps }: AppProps) {
   const isOverlay = OVERLAY_ROUTES.some((r) => router.pathname.includes(r));
   const [authChecked, setAuthChecked] = React.useState(isOverlay);
   const [hasInitialized, setHasInitialized] = React.useState(isOverlay);
-  const { setUser, setActiveWorkspace, setCurrentUserRole, resetStore } =
-    useStore();
+  const { setUser, resetStore } = useStore();
 
   // Notify main process of route changes so tray can enable/disable capture actions
   useEffect(() => {
@@ -143,6 +141,9 @@ function MyApp({ Component, pageProps }: AppProps) {
           return;
         }
 
+        // Requested now so that it and the onboarding check wait side by side
+        const workspacesRequest = window.api.getUserWorkspaces();
+
         // User is authenticated, check onboarding status for non-auth, non-semi-protected routes
         if (
           !["/onboarding", ...semiProtectedRoutes].includes(router.pathname)
@@ -162,18 +163,14 @@ function MyApp({ Component, pageProps }: AppProps) {
         try {
           const [freshUser, workspacesResult] = await Promise.all([
             window.api.getUser(),
-            window.api.getUserWorkspaces(),
+            workspacesRequest,
           ]);
 
           if (freshUser.success && freshUser.data) {
             setUser(freshUser.data);
           }
 
-          const toActivate = await resolveActiveWorkspace(workspacesResult);
-          if (toActivate) {
-            setActiveWorkspace(toActivate);
-            setCurrentUserRole((toActivate.role ?? "member") as UserRole);
-          }
+          await activateWorkspace(workspacesResult);
         } catch (ctxErr) {
           console.error(
             "[App] Failed to load user context into store:",

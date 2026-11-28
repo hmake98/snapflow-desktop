@@ -2117,14 +2117,9 @@ function setupIPCHandlers() {
 
   ipcMain.handle("workspace:get-user-workspaces", async () => {
     try {
-      const userId = sessionManager.getUserId();
-      if (!userId) {
-        throw new Error("User not authenticated");
-      }
-      if (!sessionManager.isServerReachable()) {
-        throw new Error("Server unreachable: workspaces cannot be loaded");
-      }
-      const workspaces = await workspaceService.getUserWorkspaces(userId);
+      const workspaces = await sessionManager.afterRestore((userId) =>
+        workspaceService.getUserWorkspaces(userId)
+      );
       return { success: true, data: workspaces };
     } catch (error) {
       const errorMessage =
@@ -2365,8 +2360,7 @@ function setupIPCHandlers() {
   );
   ipcMain.handle("onboarding:get-status", async () => {
     try {
-      const userId = sessionManager.getUserId();
-      if (!userId) {
+      if (!sessionManager.getUserId()) {
         return {
           success: true,
           data: {
@@ -2379,116 +2373,103 @@ function setupIPCHandlers() {
         };
       }
 
-      // Onboarding cannot be checked or done without the server, so don't send a
-      // signed-in user there or hold the splash screen waiting for it.
-      if (!sessionManager.isServerReachable()) {
-        return {
-          success: true,
-          data: {
-            hasTenant: true,
-            hasWorkspace: true,
-            hasConnector: false,
-            isComplete: true,
-            currentStep: 5,
-          },
-        };
-      }
+      return await sessionManager.afterRestore(async (userId) => {
+        const tenant = await tenantService.getTenantByOwner(userId);
 
-      const tenant = await tenantService.getTenantByOwner(userId);
-
-      // Check if user is an invited member of a workspace (non-owner)
-      let isInvitedMember = false;
-      let invitedWorkspace: Workspace | null = null;
-      if (!tenant) {
-        const supabase = getSupabase();
-        if (supabase) {
-          const { data: memberData } = await supabase
-            .from("workspace_members")
-            .select("workspace_id")
-            .eq("user_id", userId)
-            .limit(1)
-            .maybeSingle();
-          if (memberData?.workspace_id) {
-            isInvitedMember = true;
-            // Load workspace info for invited members
-            invitedWorkspace = await workspaceService.getWorkspaceById(
-              memberData.workspace_id
-            );
+        // Check if user is an invited member of a workspace (non-owner)
+        let isInvitedMember = false;
+        let invitedWorkspace: Workspace | null = null;
+        if (!tenant) {
+          const supabase = getSupabase();
+          if (supabase) {
+            const { data: memberData } = await supabase
+              .from("workspace_members")
+              .select("workspace_id")
+              .eq("user_id", userId)
+              .limit(1)
+              .maybeSingle();
+            if (memberData?.workspace_id) {
+              isInvitedMember = true;
+              // Load workspace info for invited members
+              invitedWorkspace = await workspaceService.getWorkspaceById(
+                memberData.workspace_id
+              );
+            }
           }
         }
-      }
 
-      // Invited members have their own onboarding flow (simplified - just connectors)
-      if (isInvitedMember) {
-        let progress = await onboardingService.getProgress(userId);
-        if (!progress) {
+        // Invited members have their own onboarding flow (simplified - just connectors)
+        if (isInvitedMember) {
+          let progress = await onboardingService.getProgress(userId);
+          if (!progress) {
+            await onboardingService.initializeProgress(userId);
+            progress = { currentStep: 4, isComplete: false };
+          }
+
+          return {
+            success: true,
+            data: {
+              hasTenant: false,
+              hasWorkspace: true,
+              hasConnector: false,
+              isComplete: progress.isComplete,
+              currentStep: progress.isComplete ? 5 : progress.currentStep,
+              userType: "member", // Indicate this is member mode
+              workspace: invitedWorkspace ?? undefined,
+            },
+          };
+        }
+
+        const workspaces = tenant
+          ? await workspaceService.listWorkspaces(tenant.id)
+          : [];
+        const workspace = workspaces[0] ?? null;
+        const connectors = workspace
+          ? await connectorService.getConnectors(workspace.id)
+          : [];
+
+        const hasTenant = !!tenant;
+        const hasWorkspace = !!workspace;
+        const hasConnector = connectors.length > 0;
+        // Onboarding is complete after creating tenant + workspace (connectors optional)
+        const isComplete = hasTenant && hasWorkspace;
+
+        // Fetch persisted onboarding step
+        let persistedProgress = await onboardingService.getProgress(userId);
+        if (!persistedProgress) {
+          // Initialize if not exists
           await onboardingService.initializeProgress(userId);
-          progress = { currentStep: 4, isComplete: false };
+          persistedProgress = {
+            currentStep: 1,
+            isComplete: false,
+          };
+        }
+
+        // If user has completed onboarding or completed flag is set, return step 5
+        let currentStep = persistedProgress.currentStep;
+        if (isComplete && !persistedProgress.isComplete) {
+          // User just completed onboarding (created tenant + workspace)
+          currentStep = 5;
+          await onboardingService.complete(userId);
+        } else if (persistedProgress.isComplete) {
+          // Already marked complete, show step 5
+          currentStep = 5;
         }
 
         return {
           success: true,
           data: {
-            hasTenant: false,
-            hasWorkspace: true,
-            hasConnector: false,
-            isComplete: progress.isComplete,
-            currentStep: progress.isComplete ? 5 : progress.currentStep,
-            userType: "member", // Indicate this is member mode
-            workspace: invitedWorkspace ?? undefined,
+            hasTenant,
+            hasWorkspace,
+            hasConnector,
+            isComplete,
+            currentStep,
+            userType: "owner", // Indicate this is owner mode
+            tenant: tenant ?? undefined,
+            workspace: workspace ?? undefined,
           },
         };
-      }
-
-      const workspaces = tenant
-        ? await workspaceService.listWorkspaces(tenant.id)
-        : [];
-      const workspace = workspaces[0] ?? null;
-      const connectors = workspace
-        ? await connectorService.getConnectors(workspace.id)
-        : [];
-
-      const hasTenant = !!tenant;
-      const hasWorkspace = !!workspace;
-      const hasConnector = connectors.length > 0;
-      // Onboarding is complete after creating tenant + workspace (connectors optional)
-      const isComplete = hasTenant && hasWorkspace;
-
-      // Fetch persisted onboarding step
-      let persistedProgress = await onboardingService.getProgress(userId);
-      if (!persistedProgress) {
-        // Initialize if not exists
-        await onboardingService.initializeProgress(userId);
-        persistedProgress = {
-          currentStep: 1,
-          isComplete: false,
-        };
-      }
-
-      // If user has completed onboarding or completed flag is set, return step 5
-      let currentStep = persistedProgress.currentStep;
-      if (isComplete && !persistedProgress.isComplete) {
-        // User just completed onboarding (created tenant + workspace)
-        currentStep = 5;
-        await onboardingService.complete(userId);
-      } else if (persistedProgress.isComplete) {
-        // Already marked complete, show step 5
-        currentStep = 5;
-      }
-
-      return {
-        success: true,
-        data: {
-          hasTenant,
-          hasWorkspace,
-          hasConnector,
-          isComplete,
-          currentStep,
-          userType: "owner", // Indicate this is owner mode
-          tenant: tenant ?? undefined,
-          workspace: workspace ?? undefined,
-        },
-      };
+      });
     } catch (error) {
       const errorMessage =
         error instanceof Error ? error.message : "An unexpected error occurred";

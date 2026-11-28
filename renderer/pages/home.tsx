@@ -32,7 +32,7 @@ import { useStore } from "../store/useStore";
 import { LocalImage } from "../components/ui/LocalImage";
 import { AppShell } from "../components/layout";
 import { useSyncQueue } from "../hooks/useSyncQueue";
-import { resolveActiveWorkspace } from "../utils/active-workspace";
+import { activateWorkspace } from "../utils/active-workspace";
 import type { Issue } from "../types";
 
 // A Snap is a Session if type says so, or (for rows created before the
@@ -93,7 +93,6 @@ export default function HomePage() {
     deleteIssue,
     updateIssue,
     activeWorkspace,
-    setActiveWorkspace,
   } = useStore();
 
   const syncQueue = useSyncQueue(() => loadData());
@@ -366,15 +365,9 @@ export default function HomePage() {
         return;
       }
 
-      // If _app.tsx already set the active workspace, honour it. Otherwise
-      // activate one; the activeWorkspace?.id effect then loads its snaps.
-      if (useStore.getState().activeWorkspace) return;
-      const workspace = await resolveActiveWorkspace(wsResult);
-      if (workspace) {
-        setActiveWorkspace(workspace);
-      } else {
-        setLoading(false);
-      }
+      // The activeWorkspace?.id effect loads the snaps of the one activated.
+      await activateWorkspace(wsResult);
+      if (!useStore.getState().activeWorkspace) setLoading(false);
     } catch (error) {
       console.error("[Home] Failed to load data:", error);
       window.api.showNotification("SnapFlow", "Failed to load data");
