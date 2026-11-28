@@ -136,7 +136,7 @@ export class WorkspaceService {
 
     if (error) {
       log.error("[Workspace Service] Error listing workspaces:", error.message);
-      return [];
+      throw new Error(error.message);
     }
 
     return (data || []).map((ws) => this.mapSupabaseWorkspace(ws));
@@ -163,7 +163,7 @@ export class WorkspaceService {
         return null;
       }
       log.error("[Workspace Service] Error fetching workspace:", error.message);
-      return null;
+      throw new Error(error.message);
     }
 
     return this.mapSupabaseWorkspace(data);

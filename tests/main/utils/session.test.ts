@@ -202,7 +202,7 @@ describe("session across launches", () => {
     const answer = network.fetch.getMockImplementation()!;
     network.fetch.mockImplementation(
       (url: string) =>
-        new Promise((resolve) => setTimeout(() => resolve(answer(url)), 3_000))
+        new Promise((resolve) => setTimeout(() => resolve(answer(url)), 1_400))
     );
     const { sessionManager } = await load();
     void sessionManager.initialize();
@@ -221,57 +221,61 @@ describe("session across launches", () => {
   });
 
   it.each([
-    ["does not answer", noAnswer],
+    ["an expired", "does not answer", -2 * HOUR, noAnswer],
     [
+      "an expired",
       "cannot be connected to",
+      -2 * HOUR,
       () => Promise.reject(new Error("net::ERR_NAME_NOT_RESOLVED")),
     ],
+    ["a valid", "answers 503", HOUR, async () => reply({}, 503)],
+    ["a valid", "does not answer", HOUR, noAnswer],
   ])(
-    "gives up on a check, still signed in, when an expired token meets a server that %s",
-    async (_, fetch) => {
-      seedSession(nowSeconds() - 2 * HOUR);
-      network.fetch.mockImplementation(fetch);
-      const { sessionManager } = await load();
-      void sessionManager.initialize();
-      await vi.advanceTimersByTimeAsync(2_100);
-      const check = vi.fn(async () => {
-        throw new Error("query failed");
-      });
-
-      const outcome = expect(
-        sessionManager.afterRestore(check)
-      ).rejects.toThrow();
-      await vi.advanceTimersByTimeAsync(8_000);
-
-      await outcome;
-      expect(sessionManager.getUserId()).toBe(remoteUser.id);
-    }
-  );
-
-  it.each([
-    ["answers 503", async () => reply({}, 503)],
-    ["does not answer", noAnswer],
-  ])(
-    "gives up on a check, still signed in, when a valid token meets a server that %s",
-    async (_, fetch) => {
-      seedSession(nowSeconds() + HOUR);
+    "bounds checks, still signed in, when %s token meets a server that %s",
+    async (_token, _server, expiresIn, fetch) => {
+      seedSession(nowSeconds() + expiresIn);
       network.fetch.mockImplementation(fetch);
       const { sessionManager, getSupabase } = await load();
+      const query = async () => {
+        const { error } = await getSupabase()!.from("workspaces").select();
+        if (error) throw new Error(error.message);
+      };
+      const failed = vi.fn();
       void sessionManager.initialize();
       await vi.advanceTimersByTimeAsync(2_100);
 
-      const outcome = expect(
-        sessionManager.afterRestore(async () => {
-          const { error } = await getSupabase()!.from("workspaces").select();
-          if (error) throw new Error(error.message);
-        })
-      ).rejects.toThrow();
-      await vi.advanceTimersByTimeAsync(8_000);
+      sessionManager.afterRestore(query).catch(failed);
+      await vi.advanceTimersByTimeAsync(2_900);
+      expect(failed).toHaveBeenCalledTimes(1);
 
-      await outcome;
+      sessionManager.afterRestore(query).catch(failed);
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(failed).toHaveBeenCalledTimes(2);
       expect(sessionManager.getUserId()).toBe(remoteUser.id);
+
+      serverOnline();
+      await vi.advanceTimersByTimeAsync(3 * 60_000);
+      await expect(
+        settle(
+          sessionManager.afterRestore(async (userId) => userId),
+          100
+        )
+      ).resolves.toBe(remoteUser.id);
     }
   );
+
+  it("does not count startup time against a check after sign-in", async () => {
+    serverOnline();
+    const { sessionManager, authService } = await load();
+    await settle(sessionManager.initialize(), 4_900);
+    await sessionManager.setUser(authService.mapSessionUser(remoteUser as any));
+
+    const check = sessionManager.afterRestore(
+      () => new Promise((resolve) => setTimeout(() => resolve("done"), 1_000))
+    );
+
+    await expect(settle(check, 1_000)).resolves.toBe("done");
+  });
 
   it("does not hold a check while offline", async () => {
     seedSession(nowSeconds() - 2 * HOUR);

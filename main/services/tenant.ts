@@ -107,6 +107,9 @@ export class TenantService {
     if (!ownerError && ownerData) {
       return this.mapSupabaseTenant(ownerData);
     }
+    if (ownerError && ownerError.code !== "PGRST116") {
+      throw new Error(ownerError.message);
+    }
 
     // 2. Fall back: look up tenant via workspace membership
     const { data: memberData, error: memberError } = await supabase
@@ -116,7 +119,10 @@ export class TenantService {
       .limit(1)
       .single();
 
-    if (memberError || !memberData) {
+    if (memberError && memberError.code !== "PGRST116") {
+      throw new Error(memberError.message);
+    }
+    if (!memberData) {
       return null;
     }
 
@@ -153,7 +159,7 @@ export class TenantService {
         return null;
       }
       log.error("[Tenant Service] Error fetching tenant:", error.message);
-      return null;
+      throw new Error(error.message);
     }
 
     return this.mapSupabaseTenant(data);

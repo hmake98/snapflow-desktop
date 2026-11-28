@@ -1,3 +1,4 @@
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Handler = (event: unknown, args?: unknown) => Promise<any>;
@@ -8,6 +9,7 @@ const app = vi.hoisted(() => ({
   listeners: new Map<string, (...args: any[]) => unknown>(),
   sent: [] as unknown[][],
   user: null as { id: string; email: string } | null,
+  supabase: null as unknown,
 }));
 
 const mocks = vi.hoisted(() => ({
@@ -115,22 +117,18 @@ vi.mock("../../main/services/auth", () => ({
     createUser: mocks.createUser,
     setSession: mocks.setSession,
     setNewPassword: mocks.setNewPassword,
-    getSession: async () => ({ user: app.user }),
   },
 }));
 vi.mock("../../main/utils/storage", () => ({
   storageManager: { ensureDirectories: async () => {} },
 }));
 vi.mock("../../main/utils/supabase", () => ({
-  getSupabase: () => null,
+  getSupabase: () => app.supabase,
   getSupabaseAdmin: () => null,
 }));
 vi.mock("../../main/utils/secure-config", () => ({
   secureConfig: { initialize: async () => {} },
   getEnvStatus: () => ({ missing: [], missingOptional: [], loaded: {} }),
-}));
-vi.mock("../../main/services/tenant", () => ({
-  tenantService: { getTenantByOwner: async () => null },
 }));
 vi.mock("../../main/services/github", () => ({
   githubService: {
@@ -150,11 +148,11 @@ vi.mock("../../main/services/debug-collector", () => ({
 }));
 vi.mock("../../main/services/issues", () => ({ issueService: {} }));
 vi.mock("../../main/services/capture", () => ({ captureService: {} }));
-vi.mock("../../main/services/connectors", () => ({ connectorService: {} }));
+vi.mock("../../main/services/connectors", () => ({
+  connectorService: { getConnectors: async () => [] },
+}));
 vi.mock("../../main/services/updater", () => ({ updaterService: {} }));
 vi.mock("../../main/services/sync", () => ({ syncService: {} }));
-vi.mock("../../main/services/workspace", () => ({ workspaceService: {} }));
-vi.mock("../../main/services/onboarding", () => ({ onboardingService: {} }));
 vi.mock("../../main/services/zoho", () => ({ zohoService: {} }));
 vi.mock("../../main/services/clipboard", () => ({ clipboardService: {} }));
 vi.mock("../../main/services/ai", () => ({ aiService: {}, AiService: {} }));
@@ -172,6 +170,37 @@ const openLink = (url: string) =>
 const navigations = () =>
   app.sent.filter(([channel]) => channel === "navigate").map(([, to]) => to);
 
+type Tables = Record<string, object[]>;
+
+/**
+ * A database client answering as PostgREST does, where asking for one object
+ * and matching no row is error PGRST116. The request numbered `failing` errors.
+ */
+function database(tables: Tables, failing?: number) {
+  let requests = 0;
+  const fetch = async (url: string | URL | Request, init?: RequestInit) => {
+    if (++requests === failing || failing === 0) {
+      return Response.json({ message: "query failed" }, { status: 500 });
+    }
+    const rows = tables[new URL(String(url)).pathname.split("/").pop()!] ?? [];
+    const accept = new Headers(init?.headers).get("accept");
+    if (!accept?.includes("vnd.pgrst.object")) return Response.json(rows);
+    return rows.length
+      ? Response.json(rows[0])
+      : Response.json({ code: "PGRST116" }, { status: 406 });
+  };
+  const client: SupabaseClient = createClient("http://db.test", "anon-key", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch },
+  });
+  return { client, requests: () => requests };
+}
+
+const finished = {
+  onboarding_progress: [{ current_step: 5, is_complete: true }],
+  workspaces: [{ id: "ws-1", tenant_id: "tenant-1" }],
+};
+
 async function start(beforeReady?: () => void) {
   await import("../../main/main");
   beforeReady?.();
@@ -188,6 +217,7 @@ describe("main process startup and sign-in", () => {
     app.handlers.clear();
     app.listeners.clear();
     app.user = null;
+    app.supabase = null;
     mocks.ensureListening.mockResolvedValue(undefined);
     mocks.clearUser.mockResolvedValue(undefined);
     mocks.setSession.mockResolvedValue({ user: person });
@@ -297,6 +327,54 @@ describe("main process startup and sign-in", () => {
         error: "Server unreachable",
       });
     }
+  });
+
+  it.each([
+    [
+      "an owner",
+      { ...finished, tenants: [{ id: "tenant-1", owner_id: person.id }] },
+    ],
+    [
+      "an invited member",
+      {
+        ...finished,
+        workspace_members: [
+          { workspace_id: "ws-1", workspaces: { tenant_id: "tenant-1" } },
+        ],
+      },
+    ],
+  ] as [string, Tables][])(
+    "fails the status check of %s whichever query fails",
+    async (_, tables) => {
+      await start();
+      app.user = person;
+      const healthy = database(tables);
+      app.supabase = healthy.client;
+      expect(await invoke("onboarding:get-status")).toMatchObject({
+        success: true,
+        data: { isComplete: true },
+      });
+      expect(healthy.requests()).toBeGreaterThan(0);
+
+      for (let failing = 1; failing <= healthy.requests(); failing++) {
+        app.supabase = database(tables, failing).client;
+        expect(
+          await invoke("onboarding:get-status"),
+          `query ${failing}`
+        ).toEqual({ success: false, error: "query failed" });
+      }
+    }
+  );
+
+  it("goes Home after a password change if the next lookup fails", async () => {
+    await start();
+    openLink(RECOVERY_LINK);
+    await vi.waitFor(() => expect(navigations()).toEqual(["/reset-password"]));
+    app.supabase = database({}, 0).client;
+
+    expect(
+      await invoke("user:set-new-password", { password: "password-2" })
+    ).toEqual({ success: true, data: { redirectTo: "/home" } });
   });
 
   it("clears the previous account's workspace on sign-out", async () => {

@@ -42,8 +42,10 @@ const sessionStore = new Store<SessionCache>({
 
 // How long startup waits for the network before using the cached user.
 const STARTUP_WAIT_MS = 2_000;
-// How long a server check may take, including any wait for startup restore.
-const SERVER_CHECK_LIMIT_MS = 8_000;
+// Time from launch shared by startup restore and the server checks made in it.
+const STARTUP_LIMIT_MS = 5_000;
+// How long a server check may take after that.
+const LATER_CHECK_LIMIT_MS = 3_000;
 
 // ─── SessionManager ───────────────────────────────────────────────────────────
 
@@ -53,6 +55,7 @@ class SessionManager {
   private isClearing = false;
   private initializationComplete = false;
   private restored: Promise<unknown> = Promise.resolve();
+  private startupDeadline = 0;
   // Bumped on sign-in and sign-out so a slow startup restore cannot undo them.
   private accountVersion = 0;
   private sessionEndedHandler: (() => void) | null = null;
@@ -74,6 +77,7 @@ class SessionManager {
    * and the restore finishes in the background.
    */
   async initialize(): Promise<void> {
+    this.startupDeadline = Date.now() + STARTUP_LIMIT_MS;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const supabase = getSupabase();
@@ -241,6 +245,7 @@ class SessionManager {
   async setUser(user: AuthUser): Promise<void> {
     this.accountVersion++;
     this.restored = Promise.resolve();
+    this.startupDeadline = 0;
     await this.applyUser(user);
     this.attachAuthListener();
 
@@ -274,11 +279,12 @@ class SessionManager {
   async afterRestore<T>(check: (userId: string) => Promise<T>): Promise<T> {
     if (!net.isOnline()) throw new Error("Server unreachable: offline");
 
+    const startupTimeLeft = this.startupDeadline - Date.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const limit = new Promise<never>((_, reject) => {
       timer = setTimeout(
         () => reject(new Error("Server unreachable: timed out")),
-        SERVER_CHECK_LIMIT_MS
+        startupTimeLeft > 0 ? startupTimeLeft : LATER_CHECK_LIMIT_MS
       );
     });
     const result = this.restored.then(() => {

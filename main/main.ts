@@ -167,55 +167,65 @@ async function getPostAuthNavigationTarget(
     return "/onboarding";
   }
 
-  const supabase = getSupabase();
+  // A failed lookup says nothing about onboarding, and the sign-in or password
+  // change before it has already happened. Home checks the status again.
+  try {
+    const supabase = getSupabase();
 
-  // Pending invites must win over existing tenant/workspace checks so an
-  // already-onboarded user can still accept an invite into another workspace.
-  if (userEmail && supabase) {
-    const { data: pendingInvites } = await supabase
-      .from("pending_invites")
-      .select("workspace_id, role")
-      .eq("email", userEmail)
-      .is("accepted_at", null)
-      .order("created_at", { ascending: true });
+    // Pending invites must win over existing tenant/workspace checks so an
+    // already-onboarded user can still accept an invite into another workspace.
+    if (userEmail && supabase) {
+      const { data: pendingInvites, error: invitesError } = await supabase
+        .from("pending_invites")
+        .select("workspace_id, role")
+        .eq("email", userEmail)
+        .is("accepted_at", null)
+        .order("created_at", { ascending: true });
+      if (invitesError) throw new Error(invitesError.message);
 
-    if (pendingInvites && pendingInvites.length > 0) {
-      for (const invite of pendingInvites) {
-        const { data: existingMember } = await supabase
-          .from("workspace_members")
-          .select("id")
-          .eq("user_id", userId)
-          .eq("workspace_id", invite.workspace_id)
-          .maybeSingle();
+      if (pendingInvites && pendingInvites.length > 0) {
+        for (const invite of pendingInvites) {
+          const { data: existingMember, error: memberError } = await supabase
+            .from("workspace_members")
+            .select("id")
+            .eq("user_id", userId)
+            .eq("workspace_id", invite.workspace_id)
+            .maybeSingle();
+          if (memberError) throw new Error(memberError.message);
 
-        if (!existingMember) {
-          return `/join-workspace?workspaceId=${invite.workspace_id}&role=${invite.role}`;
+          if (!existingMember) {
+            return `/join-workspace?workspaceId=${invite.workspace_id}&role=${invite.role}`;
+          }
         }
-      }
 
+        return "/home";
+      }
+    }
+
+    const existingTenant = await tenantService.getTenantByOwner(userId);
+    if (existingTenant) {
       return "/home";
     }
-  }
 
-  const existingTenant = await tenantService.getTenantByOwner(userId);
-  if (existingTenant) {
+    if (supabase) {
+      const { data: memberData, error: memberError } = await supabase
+        .from("workspace_members")
+        .select("workspace_id")
+        .eq("user_id", userId)
+        .limit(1)
+        .maybeSingle();
+      if (memberError) throw new Error(memberError.message);
+
+      if (memberData?.workspace_id) {
+        return "/home";
+      }
+    }
+
+    return "/onboarding";
+  } catch (error) {
+    log.warn("[Auth] Could not determine navigation target:", error);
     return "/home";
   }
-
-  if (supabase) {
-    const { data: memberData } = await supabase
-      .from("workspace_members")
-      .select("workspace_id")
-      .eq("user_id", userId)
-      .limit(1)
-      .maybeSingle();
-
-    if (memberData?.workspace_id) {
-      return "/home";
-    }
-  }
-
-  return "/onboarding";
 }
 
 const ZOHO_UNAVAILABLE =
@@ -1109,23 +1119,14 @@ const handleOAuthCallback = async (url: string) => {
     //   2. Already owns a tenant or is already a workspace member → /home
     //   3. Brand-new user with no affiliation → /onboarding
     let navigateTo = "/onboarding";
-    try {
-      const currentUserId = sessionManager.getUserId();
-      const session = await authService.getSession();
-      const userEmail = session?.user?.email;
-      if (currentUserId && isPasswordRecovery) {
-        passwordRecoveryUserId = currentUserId;
-        navigateTo = "/reset-password";
-      } else if (currentUserId) {
-        navigateTo = await getPostAuthNavigationTarget(
-          currentUserId,
-          userEmail
-        );
-      }
-    } catch (navCheckError) {
-      log.warn(
-        "[OAuth] Could not determine navigation target, defaulting to /onboarding:",
-        navCheckError
+    const currentUser = sessionManager.getUser();
+    if (currentUser && isPasswordRecovery) {
+      passwordRecoveryUserId = currentUser.id;
+      navigateTo = "/reset-password";
+    } else if (currentUser) {
+      navigateTo = await getPostAuthNavigationTarget(
+        currentUser.id,
+        currentUser.email
       );
     }
 
@@ -2175,12 +2176,17 @@ function setupIPCHandlers() {
       };
 
       const getAlreadyOnboarded = async () => {
-        const existingTenant = await tenantService.getTenantByOwner(userId);
-        const progress = await onboardingService.getProgress(userId);
-        return {
-          alreadyOnboarded: !!existingTenant || progress?.isComplete === true,
-          progress,
-        };
+        try {
+          const existingTenant = await tenantService.getTenantByOwner(userId);
+          const progress = await onboardingService.getProgress(userId);
+          return {
+            alreadyOnboarded: !!existingTenant || progress?.isComplete === true,
+            progress,
+          };
+        } catch (error) {
+          log.warn("[workspace:join] Could not check onboarding:", error);
+          return { alreadyOnboarded: true, progress: null };
+        }
       };
 
       const getNextPendingInvite = async (): Promise<{
@@ -2382,12 +2388,13 @@ function setupIPCHandlers() {
         if (!tenant) {
           const supabase = getSupabase();
           if (supabase) {
-            const { data: memberData } = await supabase
+            const { data: memberData, error: memberError } = await supabase
               .from("workspace_members")
               .select("workspace_id")
               .eq("user_id", userId)
               .limit(1)
               .maybeSingle();
+            if (memberError) throw new Error(memberError.message);
             if (memberData?.workspace_id) {
               isInvitedMember = true;
               // Load workspace info for invited members
