@@ -280,7 +280,8 @@ class SessionManager {
 
   /**
    * Run a server check for the signed-in user once startup restore has settled.
-   * Rejects when offline, signed out, or restore outlasts the startup time.
+   * Rejects when offline, signed out, restore outlasts the startup time, or
+   * there is no usable session to query with.
    */
   async afterRestore<T>(check: (userId: string) => Promise<T>): Promise<T> {
     if (!net.isOnline()) throw new Error("Server unreachable: offline");
@@ -301,6 +302,12 @@ class SessionManager {
 
     const userId = this.getUserId();
     if (!userId) throw new Error("User not authenticated");
+
+    // Without a session the SDK queries anonymously, which returns no rows.
+    const result = await getSupabase()?.auth.getSession();
+    if (!result?.data.session) {
+      throw new Error("Server unreachable: no session");
+    }
     return check(userId);
   }
 

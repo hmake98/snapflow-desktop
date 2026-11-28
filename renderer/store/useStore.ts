@@ -167,3 +167,12 @@ export const useStore = create<AppState>((set) => ({
     })),
   clearSyncQueue: () => set({ syncQueue: [] }),
 }));
+
+/**
+ * Returns a check for whether the store has been reset since this call. Anything
+ * requested before a reset belongs to the previous account.
+ */
+export function watchAccount(): () => boolean {
+  const { syncedWorkspaces } = useStore.getState();
+  return () => useStore.getState().syncedWorkspaces !== syncedWorkspaces;
+}

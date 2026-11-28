@@ -86,6 +86,24 @@ describe("activateWorkspace", () => {
   });
 
   it.each([
+    ["loaded", loaded],
+    ["failed", failed],
+  ])(
+    "applies nothing from a %s list if the account changes meanwhile",
+    async (_, result) => {
+      getActiveWorkspaceId.mockImplementation(async () => {
+        useStore.getState().resetStore();
+        return { success: true, data: "ws-saved" };
+      });
+
+      await activateWorkspace(result);
+
+      expect(opened()).toEqual({ workspace: null, role: null });
+      expect(setActiveWorkspace).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
     ["there is no list and nothing saved", failed],
     ["the account has no workspaces", { success: true, data: [] }],
   ])("opens nothing when %s", async (_, result) => {

@@ -4,7 +4,7 @@ import { useRouter } from "next/router";
 import { TooltipProvider } from "../components/ui/Tooltip";
 import { SplashScreen } from "../components/ui/SplashScreen";
 import { ToastHost } from "../components/ui/Toast";
-import { useStore } from "../store/useStore";
+import { useStore, watchAccount } from "../store/useStore";
 import { useNetworkStatus } from "../hooks/useNetworkStatus";
 import { activateWorkspace } from "../utils/active-workspace";
 
@@ -80,6 +80,8 @@ function MyApp({ Component, pageProps }: AppProps) {
       // Auth required, but skip onboarding check
       const semiProtectedRoutes = ["/join-workspace", "/reset-password"];
 
+      const accountChanged = watchAccount();
+
       try {
         // Wait for session initialization to complete (max 5 seconds)
         let isInitialized = false;
@@ -150,7 +152,11 @@ function MyApp({ Component, pageProps }: AppProps) {
         ) {
           const onboardingResult = await window.api.getOnboardingStatus();
 
-          if (onboardingResult.success && !onboardingResult.data?.isComplete) {
+          if (
+            !accountChanged() &&
+            onboardingResult.success &&
+            !onboardingResult.data?.isComplete
+          ) {
             // Onboarding incomplete, redirect to onboarding
             await router.push("/onboarding");
             return;
@@ -166,11 +172,13 @@ function MyApp({ Component, pageProps }: AppProps) {
             workspacesRequest,
           ]);
 
-          if (freshUser.success && freshUser.data) {
-            setUser(freshUser.data);
-          }
+          if (!accountChanged()) {
+            if (freshUser.success && freshUser.data) {
+              setUser(freshUser.data);
+            }
 
-          await activateWorkspace(workspacesResult);
+            await activateWorkspace(workspacesResult);
+          }
         } catch (ctxErr) {
           console.error(
             "[App] Failed to load user context into store:",

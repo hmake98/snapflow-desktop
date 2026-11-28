@@ -58,22 +58,20 @@ const remoteUser = {
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
+const tokens = (expiresAt: number) =>
+  JSON.stringify({
+    access_token: "old-access",
+    refresh_token: "old-refresh",
+    token_type: "bearer",
+    expires_in: HOUR,
+    expires_at: expiresAt,
+    user: remoteUser,
+  });
+
 function seedSession(expiresAt: number) {
   stores.set(
     "snapflow-supabase-storage",
-    new Map([
-      [
-        SESSION_KEY,
-        JSON.stringify({
-          access_token: "old-access",
-          refresh_token: "old-refresh",
-          token_type: "bearer",
-          expires_in: HOUR,
-          expires_at: expiresAt,
-          user: remoteUser,
-        }),
-      ],
-    ])
+    new Map([[SESSION_KEY, tokens(expiresAt)]])
   );
   stores.set(
     "snapflow-session",
@@ -287,10 +285,13 @@ describe("session across launches", () => {
     void sessionManager.initialize();
     await vi.advanceTimersByTimeAsync(2_100);
 
+    stores
+      .get("snapflow-supabase-storage")!
+      .set(SESSION_KEY, tokens(nowSeconds() + HOUR));
     await sessionManager.setUser(authService.mapSessionUser(remoteUser as any));
     const check = sessionManager.afterRestore(slowCheck);
 
-    await expect(settle(check, 20_000)).resolves.toBe("done");
+    await expect(settle(check)).resolves.toBe("done");
   });
 
   it("drops the account when its stored session is rejected at launch", async () => {
@@ -324,6 +325,30 @@ describe("session across launches", () => {
     );
 
     expect(dropped).toHaveBeenCalledTimes(times);
+  });
+
+  it("fails a check, still signed in, when there is no usable session", async () => {
+    seedSession(nowSeconds() - 2 * HOUR);
+    network.fetch.mockImplementation(async (url: string) => {
+      if (url.includes("/auth/"))
+        throw new Error("net::ERR_CONNECTION_REFUSED");
+      return reply([]);
+    });
+    const { sessionManager } = await load();
+    const dropped = vi.fn();
+    sessionManager.onAccountDropped(dropped);
+    await settle(sessionManager.initialize());
+    const check = vi.fn();
+
+    const outcome = expect(sessionManager.afterRestore(check)).rejects.toThrow(
+      "no session"
+    );
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    await outcome;
+    expect(check).not.toHaveBeenCalled();
+    expect(sessionManager.getUserId()).toBe(remoteUser.id);
+    expect(dropped).not.toHaveBeenCalled();
   });
 
   it("does not hold a check while offline", async () => {

@@ -1,17 +1,19 @@
-import { useStore } from "../store/useStore";
+import { useStore, watchAccount } from "../store/useStore";
 import type { Workspace, WorkspaceWithRole } from "../types";
 
 /**
  * Applies a workspace list result to the store. A loaded list opens the saved
  * workspace, or else the first. Without a list, the saved one stays open, or is
  * opened by ID with no role, which is enough to show its local snaps. Anything
- * else that was open is closed.
+ * else that was open is closed. Nothing is applied if the account changes.
  */
 export async function activateWorkspace(result: {
   success: boolean;
   data?: WorkspaceWithRole[];
 }): Promise<void> {
+  const accountChanged = watchAccount();
   const saved = await window.api.getActiveWorkspaceId();
+  if (accountChanged()) return;
   const savedId = saved.success ? saved.data : null;
   const { activeWorkspace, setActiveWorkspace, setCurrentUserRole } =
     useStore.getState();

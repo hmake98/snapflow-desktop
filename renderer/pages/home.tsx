@@ -28,7 +28,7 @@ import {
   DialogTitle,
   DialogVisuallyHidden,
 } from "../components/ui/Dialog";
-import { useStore } from "../store/useStore";
+import { useStore, watchAccount } from "../store/useStore";
 import { LocalImage } from "../components/ui/LocalImage";
 import { AppShell } from "../components/layout";
 import { useSyncQueue } from "../hooks/useSyncQueue";
@@ -237,6 +237,8 @@ export default function HomePage() {
   const loadSnapsForWorkspace = async (wsId?: string) => {
     // Claim this fetch slot — any in-flight fetch with an older token is stale.
     const myToken = ++fetchIdRef.current;
+    const accountChanged = watchAccount();
+    const isStale = () => myToken !== fetchIdRef.current || accountChanged();
 
     // ── Clear immediately so the UI never shows another workspace's snaps ──
     setIssues([]);
@@ -271,8 +273,8 @@ export default function HomePage() {
       const connectorsRequest = window.api.listConnectors(wsId);
       const issuesResult = await window.api.listIssues(effectiveUserId, wsId);
 
-      // Discard if a newer fetch has already started (workspace switched again)
-      if (myToken !== fetchIdRef.current) return;
+      // Discard if a newer fetch has started or the account has changed
+      if (isStale()) return;
 
       if (issuesResult.success) {
         setIssues(issuesResult.data || []);
@@ -280,7 +282,7 @@ export default function HomePage() {
       setLoading(false);
 
       const connectorsResult = await connectorsRequest;
-      if (myToken !== fetchIdRef.current) return;
+      if (isStale()) return;
       if (connectorsResult.success) {
         setConnectors(connectorsResult.data || []);
       }
@@ -300,13 +302,13 @@ export default function HomePage() {
             syncedWorkspaces.delete(wsId); // allow retry next visit on failure
           }
           // Discard if workspace switched while we were pulling
-          if (myToken !== fetchIdRef.current) return;
+          if (isStale()) return;
           if (cloudResult?.success && cloudResult.data?.syncedCount) {
             const refreshed = await window.api.listIssues(
               effectiveUserId,
               wsId
             );
-            if (myToken !== fetchIdRef.current) return;
+            if (isStale()) return;
             if (refreshed.success) {
               setIssues(refreshed.data || []);
             }
@@ -346,12 +348,14 @@ export default function HomePage() {
     // triggered by the activeWorkspace?.id effect above. This prevents the
     // double-fetch that used to happen when _app.tsx pre-populated the store
     // before home.tsx mounted.
+    const accountChanged = watchAccount();
     try {
       const [userResult, onboardingResult, wsResult] = await Promise.all([
         window.api.getUser(),
         window.api.getOnboardingStatus(),
         window.api.getUserWorkspaces(),
       ]);
+      if (accountChanged()) return;
 
       if (!userResult.success || !userResult.data) {
         router.push("/auth");
@@ -367,8 +371,10 @@ export default function HomePage() {
 
       // The activeWorkspace?.id effect loads the snaps of the one activated.
       await activateWorkspace(wsResult);
+      if (accountChanged()) return;
       if (!useStore.getState().activeWorkspace) await loadSnapsForWorkspace();
     } catch (error) {
+      if (accountChanged()) return;
       console.error("[Home] Failed to load data:", error);
       window.api.showNotification("SnapFlow", "Failed to load data");
       router.push("/auth");
