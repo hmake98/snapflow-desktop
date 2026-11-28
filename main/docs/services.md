@@ -4,41 +4,44 @@ One line per service. Line counts as of last index update. **Use this to pick a 
 
 | Service file | Lines | Class / singleton | Responsibility |
 | ------------------------ | ----- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------- |
-| `ai.ts` | 588 | `AiService` / `aiService` | In-app AI provider routing (Anthropic, OpenAI, Groq, Gemini). API-key storage, active-provider selection, snap-description and bug-report generation. |
+| `ai.ts` | 611 | `AiService` / `aiService` | In-app AI provider routing (Anthropic, OpenAI, Groq, Gemini). API-key storage, active-provider selection, snap-description and bug-report generation. |
 | `auth.ts` | 458 | `AuthService` / `authService` | Supabase Auth: email/password + GitHub OAuth login, session lifecycle. `getSession` is async. Session expiry monitor. No Google sign-in wired up despite CSP/deep-link leftovers — verify before relying on it. |
 | `capture.ts` | 584 | `CaptureService` extends `EventEmitter` | Screenshots (full screen, all screens, specific screen, active window, selected region). macOS permission handling. |
 | `capture-overlays.ts` | 194 | `CaptureOverlayService` / `captureOverlayService` | Full-screen overlay windows for area and window picking; Escape-to-cancel. |
 | `clipboard.ts` | 132 | `ClipboardService` / `clipboardService` | Paste-as-bug snap creation from clipboard images. |
-| `connectors.ts` | 1106 | `ConnectorService` / `connectorService` | CRUD for GitHub + Zoho connector configs per workspace. Token storage. |
+| `connectors.ts` | 1273 | `ConnectorService` / `connectorService` | CRUD for GitHub + Zoho connector configs per workspace. Token storage. Tracker record create, update, and removal. |
 | `debug-collector/` (dir) | — | — | Session capture for bug reports: timeline, snapshots, screenshots. See `collector:*` IPC channels. |
 | `github.ts` | 253 | `GitHubService` / `githubService` | GitHub OAuth flow, repo/user fetch, token exchange. |
-| `issues.ts` | 350 | `SnapService` / `snapService` + legacy `IssueService` / `issueService` | Snap (formerly Issue) CRUD via `electron-store` (store name `snapflow-snaps`, file `snapflow-snaps.json`). |
+| `issues.ts` | 368 | `SnapService` / `snapService` + legacy `IssueService` / `issueService` | Snap (formerly Issue) CRUD via `electron-store` (store name `snapflow-snaps`, file `snapflow-snaps.json`). |
 | `onboarding.ts` | 146 | `OnboardingService` / `onboardingService` | Persistent onboarding progress (`onboarding_progress` table). Steps 1, 3, 4. |
 | `settings.ts` | 76 | (named exports) | App-level settings (default capture screen, home view mode, sort, type filter, auto-sync). |
 | `shortcuts.ts` | 71 | `ShortcutService` / `shortcutService` | Global shortcut accelerators (`SHORTCUTS`) and when each is registered. |
+| `snap-deletion.ts` | 29 | `SnapDeletionService` / `snapDeletionService` | Deletes a snap from SnapFlow only (local, then cloud) and returns its tracker links and cloud cleanup warnings. |
 | `sync.ts` | 1114 | `SyncService` / `syncService` | Cloud sync: snap upload/download, sync history, workspace-aware. Debounced; respects offline queue. |
 | `tenant.ts` | 291 | `TenantService` / `tenantService` | Tenant (organization) CRUD. `getTenantByOwner`. |
+| `tracker-sync.ts` | 114 | `TrackerSyncService` / `trackerSyncService` | Orders tracker writes per snap, records tracker fingerprints, builds sync result messages. |
 | `updater.ts` | 544 | `UpdaterService` / `updaterService` | Auto-update via `electron-updater`. Manual check, download, install. |
 | `workspace.ts` | 704 | `WorkspaceService` / `workspaceService` | Workspaces + members + invites + `pending_invites`. `inviteByEmail` (admin API + OTP fallback). |
-| `zoho.ts` | 521 | `ZohoService` / `zohoService` | Zoho Projects OAuth, portals, projects, task sync. |
+| `zoho.ts` | 566 | `ZohoService` / `zohoService` | Zoho Projects OAuth, portals, projects, bug API. |
 
 ## Picking the right service
 
-| If your task touches...                           | Open...                                                                            |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Taking a screenshot of anything                   | `capture.ts`                                                                       |
-| Area / window picker overlays                     | `capture-overlays.ts`                                                              |
-| Global keyboard shortcuts                         | `shortcuts.ts`                                                                     |
-| Saving / loading snaps locally                    | `issues.ts`                                                                        |
-| Pushing snaps to cloud                            | `sync.ts`                                                                          |
-| Pushing to GitHub or Zoho                         | `connectors.ts` (config), `github.ts` / `zoho.ts` (API), `sync.ts` (orchestration) |
-| Login / signup / session                          | `auth.ts`                                                                          |
-| Org / workspace creation                          | `tenant.ts` + `workspace.ts`                                                       |
-| Sending or accepting an invite                    | `workspace.ts` (`pending_invites` table)                                           |
-| Onboarding step state                             | `onboarding.ts`                                                                    |
-| AI provider config or snap-description generation | `ai.ts`                                                                            |
-| Bug-report session capture (collector)            | `debug-collector/`                                                                 |
-| Auto-update behavior                              | `updater.ts`                                                                       |
+| If your task touches...                           | Open...                                                                                           |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Taking a screenshot of anything                   | `capture.ts`                                                                                      |
+| Area / window picker overlays                     | `capture-overlays.ts`                                                                             |
+| Global keyboard shortcuts                         | `shortcuts.ts`                                                                                    |
+| Saving / loading snaps locally                    | `issues.ts`                                                                                       |
+| Pushing snaps to cloud                            | `sync.ts`                                                                                         |
+| Pushing to GitHub or Zoho                         | `connectors.ts` (config + record writes), `zoho.ts` (Zoho API), `tracker-sync.ts` (orchestration) |
+| Deleting a snap                                   | `snap-deletion.ts`                                                                                |
+| Login / signup / session                          | `auth.ts`                                                                                         |
+| Org / workspace creation                          | `tenant.ts` + `workspace.ts`                                                                      |
+| Sending or accepting an invite                    | `workspace.ts` (`pending_invites` table)                                                          |
+| Onboarding step state                             | `onboarding.ts`                                                                                   |
+| AI provider config or snap-description generation | `ai.ts`                                                                                           |
+| Bug-report session capture (collector)            | `debug-collector/`                                                                                |
+| Auto-update behavior                              | `updater.ts`                                                                                      |
 
 ## Files exceeding 1000 lines
 

@@ -381,6 +381,47 @@ export class ZohoService {
   }
 
   /**
+   * Read a bug's current title and description
+   * https://www.zoho.com/projects/help/rest-api/bugs-api.html
+   */
+  async getBug(
+    accessToken: string,
+    portalId: string,
+    projectId: string,
+    bugId: string
+  ): Promise<{ title?: string; description?: string }> {
+    try {
+      const domain = new URL(this.accountsServer).hostname.replace(
+        "accounts.",
+        ""
+      );
+      const restApiBase = `https://projectsapi.${domain}/restapi`;
+      const endpoint = `${restApiBase}/portal/${portalId}/projects/${projectId}/bugs/${bugId}/`;
+
+      const response = await axios.get(endpoint, {
+        headers: {
+          Authorization: `Zoho-oauthtoken ${accessToken}`,
+        },
+      });
+
+      const bug = response.data.bugs?.[0];
+      if (!bug) {
+        throw new Error("No bug returned from Zoho API");
+      }
+
+      return { title: bug.title, description: bug.description };
+    } catch (error) {
+      log.error("[Zoho] ✗ Failed to read bug");
+      log.error("[Zoho] Error status:", error.response?.status);
+      log.error("[Zoho] Error message:", error.message);
+
+      throw new Error(`Failed to read Zoho bug: ${error.message}`, {
+        cause: error,
+      });
+    }
+  }
+
+  /**
    * Delete a bug in a Zoho Projects project
    * Per official Zoho docs: uses REST API endpoint with DELETE
    * https://www.zoho.com/projects/help/rest-api/bugs-api.html

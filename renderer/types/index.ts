@@ -220,6 +220,7 @@ export type IPCChannel =
   | "issue:list"
   | "issue:update"
   | "issue:delete"
+  | "issue:delete-from-tracker"
   | "capture:screenshot"
   | "clipboard:paste-bug"
   | "clipboard:copy-bug-data"

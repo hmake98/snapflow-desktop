@@ -13,7 +13,7 @@ interface ProviderMeta {
 const PROVIDERS: Record<Provider, ProviderMeta> = {
   groq: {
     label: "Groq",
-    description: "LLaMA 4 Vision — free tier, no billing required",
+    description: "Qwen 3.8 Vision — preview model on Groq",
     keyPlaceholder: "gsk_••••••••••••••••••••••••••••••••",
     docsHint: "console.groq.com/keys",
     icon: (
@@ -35,7 +35,7 @@ const PROVIDERS: Record<Provider, ProviderMeta> = {
   },
   gemini: {
     label: "Google Gemini",
-    description: "Gemini 2.0 Flash — generous free tier",
+    description: "Gemini 3.8 Flash",
     keyPlaceholder: "AIza••••••••••••••••••••••••••••••••",
     docsHint: "aistudio.google.com/apikey",
     icon: (

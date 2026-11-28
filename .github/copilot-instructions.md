@@ -66,7 +66,7 @@ All business logic lives in `main/services/`:
 - `issues.ts` - Issue/Snap CRUD (workspace-scoped) with local + Supabase storage
 - `connectors.ts` - Connector CRUD and sync status management
 - `github.ts` - Dedicated GitHub OAuth integration, token management, repo listing, and user data syncing
-- `zoho.ts` - Zoho issue integration (create, update, attachment syncing)
+- `zoho.ts` - Zoho OAuth and Projects bug API
 - `sync.ts` - Cloud sync service (Supabase Storage uploads/downloads)
 - `updater.ts` - Auto-update via `electron-updater` (GitHub releases)
 - `tenant.ts` - Multi-organization support with unique slugs, ownership, and admin management
@@ -175,8 +175,7 @@ Each service uses Supabase Client for database/storage or `electron-store` for l
 
 ### Connector Sync
 
-- GitHub: Creates issue with base64-embedded image in markdown body
-- Zoho: Uses their upload API, attaches as file
+- Attachment, update, and deletion behavior for GitHub and Zoho: see `.claude/rules/connectors.md`
 - Each issue tracks sync status: `'local' | 'synced' | 'syncing' | 'failed'`
 
 ## Type Safety

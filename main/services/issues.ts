@@ -3,6 +3,7 @@ import { generateIssueId } from "../utils/id-generator";
 import { storageManager } from "../utils/storage";
 import { withoutTypedText } from "./debug-collector/recorded-activity";
 import log from "electron-log";
+import type { TrackerFingerprint, TrackerLink } from "./connectors";
 
 interface SessionSnapData {
   sessionId: string;
@@ -32,12 +33,7 @@ export interface Snap {
   cloudFileUrl?: string;
   cloudThumbnailUrl?: string;
   syncStatus: "local" | "synced" | "syncing" | "failed";
-  syncedTo?: {
-    platform: string;
-    externalId: string;
-    url?: string;
-    connectorId?: string;
-  }[];
+  syncedTo?: TrackerLink[];
   userId: string;
   workspaceId?: string;
   tags?: string[];
@@ -235,12 +231,7 @@ export class SnapService {
   async updateSyncStatus(
     snapId: string,
     status: "local" | "synced" | "syncing" | "failed",
-    syncInfo?: {
-      platform: string;
-      externalId: string;
-      url?: string;
-      connectorId?: string;
-    }
+    syncInfo?: TrackerLink
   ): Promise<Snap> {
     const snaps = (store as any).get("snaps");
     const index = snaps.findIndex((snap) => snap.id === snapId);
@@ -260,7 +251,17 @@ export class SnapService {
         (sync) => sync.platform === syncInfo.platform
       );
       if (existingIndex !== -1) {
-        snaps[index].syncedTo![existingIndex] = syncInfo;
+        const existing = snaps[index].syncedTo![existingIndex];
+        snaps[index].syncedTo![existingIndex] =
+          existing.externalId === syncInfo.externalId
+            ? {
+                ...syncInfo,
+                fingerprint: {
+                  ...existing.fingerprint,
+                  ...syncInfo.fingerprint,
+                },
+              }
+            : syncInfo;
       } else {
         snaps[index].syncedTo!.push(syncInfo);
       }
@@ -272,6 +273,23 @@ export class SnapService {
     await storageManager.saveMetadata(snapId, snaps[index]);
 
     return snaps[index];
+  }
+
+  async recordTrackerFingerprint(
+    snapId: string,
+    platform: string,
+    fingerprint: TrackerFingerprint
+  ): Promise<void> {
+    const snap = this.getSnapById(snapId);
+    if (!snap?.syncedTo) return;
+
+    await this.updateSnap(snapId, {
+      syncedTo: snap.syncedTo.map((link) =>
+        link.platform === platform
+          ? { ...link, fingerprint: { ...link.fingerprint, ...fingerprint } }
+          : link
+      ),
+    });
   }
 
   getSnapsByDateRange(startDate: Date, endDate: Date, userId?: string): Snap[] {
