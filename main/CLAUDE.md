@@ -70,7 +70,7 @@ Nextron bundles `main.ts` into `app/main.js` (per `package.json` `"main": "app/m
 - Login methods actually wired today: email/password and GitHub OAuth (`authService.githubSignIn()`). **No Google sign-in code path exists** despite CSP allowlisting `lh3.googleusercontent.com` and leftover Google-OAuth deep-link handling in `main.ts` — nothing in the app triggers it; treat as dead until re-verified. Magic link exists only as an invite-acceptance fallback (`workspace.ts`), not general login.
 - `authService.getSession()` is **async** — always `await`.
 - Auto-refresh before expiry; expiry monitor runs every minute; renderer listens for `session-expired` IPC.
-- Session tokens are persisted by the Supabase SDK through the electron-store adapter in `utils/supabase.ts` (not `safeStorage`-encrypted); `utils/session.ts` caches the user profile and token expiry.
+- Session tokens are persisted by the Supabase SDK through the electron-store adapter in `utils/supabase.ts`; `utils/session.ts` caches the user profile and token expiry.
 
 ### Two separate GitHub OAuth integrations — don't conflate them
 
