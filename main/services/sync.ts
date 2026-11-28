@@ -370,7 +370,10 @@ export class SyncService {
     };
 
     try {
-      const wsId = workspaceId || (await this.getWorkspaceIdForUser(userId));
+      const wsId =
+        workspaceId ||
+        snap.workspaceId ||
+        (await this.getWorkspaceIdForUser(userId));
       if (wsId) {
         const { error } = await supabase
           .from("snaps")
@@ -381,7 +384,7 @@ export class SyncService {
           warn("cloud record", error);
         }
       } else {
-        log.warn("[Sync] No workspace found, skipping cloud record delete");
+        warn("cloud record", "no workspace found");
       }
     } catch (error) {
       warn("cloud record", error);
@@ -415,7 +418,9 @@ export class SyncService {
       warn("cloud files", error);
     }
 
-    return warnings;
+    return warnings.length > 0
+      ? [`Cloud copies may remain (${warnings.join("; ")})`]
+      : [];
   }
 
   /** Every storage folder syncAllToCloud uploads a snap's files to. */
@@ -823,7 +828,7 @@ export class SyncService {
 
       // Get local issues to check for conflicts
       const localIssues = issueService.getIssues(userId);
-      const localIssueIds = new Set(localIssues.map((i) => i.id));
+      const localIssuesById = new Map(localIssues.map((i) => [i.id, i]));
 
       // Merge cloud issues with local data
       for (const cloudIssue of cloudIssues) {
@@ -835,7 +840,8 @@ export class SyncService {
           let resolvedSessionData = cloudIssue.session_data || undefined;
 
           // Check if this is a cloud-only issue (not in local storage)
-          if (!localIssueIds.has(cloudIssue.id)) {
+          const localIssue = localIssuesById.get(cloudIssue.id);
+          if (!localIssue) {
             // Download main file from cloud if available
             if (cloudIssue.cloud_file_url) {
               const fileName = path.basename(
@@ -942,6 +948,15 @@ export class SyncService {
                 }
               }
             }
+          } else {
+            localFilePath = localIssue.filePath;
+            localThumbnailPath = localIssue.thumbnailPath;
+            if (localIssue.sessionData) {
+              resolvedSessionData = {
+                ...(resolvedSessionData ?? localIssue.sessionData),
+                screenshotPaths: localIssue.sessionData.screenshotPaths,
+              };
+            }
           }
 
           const issueData: Record<string, unknown> = {
@@ -961,7 +976,7 @@ export class SyncService {
             sessionData: resolvedSessionData,
           };
 
-          if (localIssueIds.has(cloudIssue.id)) {
+          if (localIssue) {
             // Update existing local issue
             await issueService.updateIssue(cloudIssue.id, issueData);
           } else {

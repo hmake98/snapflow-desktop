@@ -4,7 +4,7 @@ import { syncService } from "../../../main/services/sync";
 
 const cloud = vi.hoisted(() => ({
   files: new Set<string>(),
-  rows: new Set<string>(),
+  rows: new Map<string, string>(),
   snaps: [] as unknown[],
   workspaces: [{ id: "ws-1" }],
   storageError: null as { message: string } | null,
@@ -62,13 +62,13 @@ vi.mock("../../../main/utils/supabase", () => ({
       }),
     },
     from: (table: string) => {
-      let deletedId: string | null = null;
+      const filters: Record<string, string> = {};
       let deleting = false;
       const query: Record<string, unknown> = {
         select: () => query,
         update: () => query,
-        insert: (row: { id?: string }) => {
-          if (table === "snaps") cloud.rows.add(row.id);
+        insert: (row: { id?: string; workspace_id: string }) => {
+          if (table === "snaps") cloud.rows.set(row.id, row.workspace_id);
           return query;
         },
         delete: () => {
@@ -76,7 +76,7 @@ vi.mock("../../../main/utils/supabase", () => ({
           return query;
         },
         eq: (column: string, value: string) => {
-          if (column === "id") deletedId = value;
+          filters[column] = value;
           return query;
         },
         single: async () => ({
@@ -84,7 +84,10 @@ vi.mock("../../../main/utils/supabase", () => ({
           error: null,
         }),
         then: (resolve: (value: unknown) => void) => {
-          if (deleting && !cloud.databaseError) cloud.rows.delete(deletedId);
+          const matches = cloud.rows.get(filters.id) === filters.workspace_id;
+          if (deleting && !cloud.databaseError && matches) {
+            cloud.rows.delete(filters.id);
+          }
           resolve({ error: deleting ? cloud.databaseError : null });
         },
       };
@@ -129,7 +132,10 @@ function uploaded(id: string): string[] {
 
 beforeEach(() => {
   cloud.files = new Set(uploaded("SF-1").concat(uploaded("SF-10")));
-  cloud.rows = new Set(["SF-1", "SF-10"]);
+  cloud.rows = new Map([
+    ["SF-1", "ws-1"],
+    ["SF-10", "ws-1"],
+  ]);
   cloud.snaps = [];
   cloud.workspaces = [{ id: "ws-1" }];
   cloud.storageError = null;
@@ -145,16 +151,38 @@ describe("deleting the cloud copy of a snap", () => {
     );
 
     expect(Array.from(cloud.files)).toEqual(uploaded("SF-10"));
-    expect(Array.from(cloud.rows)).toEqual(["SF-10"]);
+    expect(Array.from(cloud.rows.keys())).toEqual(["SF-10"]);
     expect(warnings).toEqual([]);
   });
 
-  it("removes the files when no workspace can be found", async () => {
+  it.each([
+    ["in another of the owner's workspaces", [{ id: "ws-1" }]],
+    ["for a member who owns no workspace", []],
+  ])("removes the record of a snap %s", async (_, owned) => {
+    cloud.workspaces = owned;
+    cloud.rows.set("SF-1", "ws-2");
+
+    const warnings = await syncService.deleteFromCloud("user-a", {
+      ...session("SF-1"),
+      workspaceId: "ws-2",
+    });
+
+    expect(Array.from(cloud.rows.keys())).toEqual(["SF-10"]);
+    expect(warnings).toEqual([]);
+  });
+
+  it("removes the files and reports the record when no workspace can be found", async () => {
     cloud.workspaces = [];
 
-    await syncService.deleteFromCloud("user-a", session("SF-1"));
+    const warnings = await syncService.deleteFromCloud("user-a", {
+      ...session("SF-1"),
+      workspaceId: undefined,
+    });
 
     expect(Array.from(cloud.files)).toEqual(uploaded("SF-10"));
+    expect(warnings).toEqual([
+      "Cloud copies may remain (cloud record: no workspace found)",
+    ]);
   });
 
   it("reports files that could not be removed", async () => {
@@ -165,7 +193,9 @@ describe("deleting the cloud copy of a snap", () => {
       session("SF-1")
     );
 
-    expect(warnings).toEqual(["cloud files: offline"]);
+    expect(warnings).toEqual([
+      "Cloud copies may remain (cloud files: offline)",
+    ]);
   });
 
   it("reports a record that could not be removed", async () => {
@@ -176,12 +206,14 @@ describe("deleting the cloud copy of a snap", () => {
       session("SF-1")
     );
 
-    expect(warnings).toEqual(["cloud record: refused"]);
+    expect(warnings).toEqual([
+      "Cloud copies may remain (cloud record: refused)",
+    ]);
   });
 
   it("is not undone by an upload already in progress", async () => {
     cloud.files = new Set();
-    cloud.rows = new Set();
+    cloud.rows = new Map();
     cloud.snaps = [session("SF-1")];
     cloud.afterUpload = () => {
       cloud.snaps = [];
@@ -190,13 +222,13 @@ describe("deleting the cloud copy of a snap", () => {
     const result = await syncService.syncAllToCloud("user-a", "ws-1");
 
     expect(Array.from(cloud.files)).toEqual([]);
-    expect(Array.from(cloud.rows)).toEqual([]);
+    expect(Array.from(cloud.rows.keys())).toEqual([]);
     expect(result).toMatchObject({ syncedCount: 0, failedCount: 0 });
   });
 
   it("does not upload a snap deleted before its turn", async () => {
     cloud.files = new Set();
-    cloud.rows = new Set();
+    cloud.rows = new Map();
     cloud.snaps = [session("SF-1"), session("SF-2")];
     cloud.afterUpload = () => {
       cloud.snaps = (cloud.snaps as Snap[]).filter((s) => s.id === "SF-1");
@@ -205,6 +237,6 @@ describe("deleting the cloud copy of a snap", () => {
     await syncService.syncAllToCloud("user-a", "ws-1");
 
     expect(Array.from(cloud.files)).toEqual(uploaded("SF-1"));
-    expect(Array.from(cloud.rows)).toEqual(["SF-1"]);
+    expect(Array.from(cloud.rows.keys())).toEqual(["SF-1"]);
   });
 });
