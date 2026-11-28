@@ -2,6 +2,7 @@ import React from "react";
 import { motion } from "framer-motion";
 import clsx from "clsx";
 import { Button } from "./Button";
+import { captureShortcutHints } from "../../utils/shortcut-hints";
 
 interface EmptyStateProps {
   icon?: React.ReactNode;
@@ -139,13 +140,7 @@ export const NoSnapsEmptyState: React.FC<{ onCapture?: () => void }> = ({
 }) => {
   const isMac =
     typeof navigator !== "undefined" && /Mac/i.test(navigator.userAgent);
-  const mod = isMac ? "⌘" : "Ctrl";
-  const alt = isMac ? "⌥" : "Alt";
-  const shortcuts: { keys: string; label: string }[] = [
-    { keys: `${mod}${alt} + 1`, label: "Capture full screen" },
-    { keys: `${mod}${alt} + 2`, label: "Capture current screen" },
-    { keys: `${mod}${alt} + A`, label: "Capture area" },
-  ];
+  const shortcuts = captureShortcutHints(isMac);
 
   return (
     <div className="text-center py-24">

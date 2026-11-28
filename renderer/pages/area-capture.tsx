@@ -18,20 +18,8 @@ export default function AreaCapture() {
     null
   );
   const [selection, setSelection] = useState<SelectionBounds | null>(null);
-  const [originOffset, setOriginOffset] = useState<{ x: number; y: number }>({
-    x: 0,
-    y: 0,
-  });
 
   useEffect(() => {
-    // Listen for area capture ready event
-    const unsubscribe = window.ipc.on(
-      "area-capture-ready",
-      (data: { originOffset?: { x: number; y: number } }) => {
-        if (data.originOffset) setOriginOffset(data.originOffset);
-      }
-    );
-
     // Handle escape key to cancel
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -42,14 +30,12 @@ export default function AreaCapture() {
     window.addEventListener("keydown", handleKeyDown);
 
     return () => {
-      unsubscribe();
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, []);
 
   const getMousePosition = (e: React.MouseEvent): { x: number; y: number } => {
-    // Use clientX/clientY which are relative to the viewport (overlay window)
-    // Since overlay window is positioned at the display origin, these should be screen coords
+    // Relative to the overlay; the main process maps them onto its display
     const x = e.clientX;
     const y = e.clientY;
 
@@ -86,23 +72,13 @@ export default function AreaCapture() {
         setSelection(bounds);
 
         try {
-          // Use window.devicePixelRatio for accurate scaling on this device
-          // This is more reliable than the scaleFactor from main process
-          const actualScaleFactor = window.devicePixelRatio;
-
-          // Convert CSS pixels to physical pixels
-          const captureParams = {
-            x: Math.round(x * actualScaleFactor),
-            y: Math.round(y * actualScaleFactor),
-            width: Math.round(width * actualScaleFactor),
-            height: Math.round(height * actualScaleFactor),
-          };
-
-          // Capture screenshot with these coordinates
           await window.api.captureScreenshot({
             mode: "region",
-            bounds: captureParams,
-            originOffset,
+            bounds,
+            viewport: {
+              width: window.innerWidth,
+              height: window.innerHeight,
+            },
           });
         } catch (error) {
           console.error("Failed to capture area:", error);
