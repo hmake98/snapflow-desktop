@@ -175,7 +175,7 @@ snapflow-desktop/
 │
 ├── resources/                   # Icons, tray images, entitlements.mac.plist, app-bootstrap.json
 ├── .github/workflows/
-│   ├── ci.yml                   # Lint + format check + build on push/PR to main/develop
+│   ├── ci.yml                   # Lint, format + type checks, tests, build on push/PR to main/develop
 │   └── release.yml              # Manual: validate → bump minor → build all platforms → publish release
 ├── electron-builder.yml
 └── package.json
