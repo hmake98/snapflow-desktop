@@ -9,9 +9,9 @@ Built with **Electron + Next.js** (Nextron), **Supabase**, and **TypeScript**.
 ## Features
 
 - **Screenshot capture** — full screen, area selection, or individual window; auto-copied to clipboard
-- **Session capture** — `F9` starts/stops a capture session that tracks interaction events and screenshots (`Ctrl+Shift+S` for a manual in-session snap) into a timeline, with a live HUD (elapsed time, screenshot/event counts)
+- **Session capture** — `F9` starts/stops a capture session that tracks clicks, scrolls, action keys such as `Enter` and `F1`–`F12` (never typed characters) and screenshots (`Ctrl+Shift+S` for a manual in-session snap) into a timeline, with a live HUD (elapsed time, screenshot/event counts)
 - **Annotation editor** — freehand drawing, shapes, arrows, color picker, undo/redo (Konva.js)
-- **AI session review** — auto-generates bug descriptions from a session's timeline; choice of Groq, OpenAI, Google Gemini, or Anthropic Claude (API key entered per-provider in Settings, not via `.env`)
+- **AI session review** — generates bug descriptions from a session's timeline when you ask for one; choice of Groq, OpenAI, Google Gemini, or Anthropic Claude (API key entered per-provider in Settings, not via `.env`)
 - **Snap management** — create, tag, filter, search, and preview captures locally
 - **Cloud sync** — sync snaps to Supabase Storage with per-snap status (local / syncing / synced / failed)
 - **GitHub integration** — create issues with embedded screenshots via OAuth

@@ -86,13 +86,6 @@ interface LoadedScreenshot {
 // ── Grouped activity types ────────────────────────────────────────────────
 
 type GroupedEntry =
-  | {
-      kind: "typed";
-      text: string;
-      timestamp: number;
-      endTimestamp: number;
-      keyCount: number;
-    }
   | { kind: "click"; button: number; timestamp: number }
   | { kind: "shortcut"; combo: string; timestamp: number }
   | {
@@ -107,16 +100,6 @@ type GroupedEntry =
       to: WindowMeta;
       timestamp: number;
     };
-
-// ── Constants ─────────────────────────────────────────────────────────────
-
-const MODIFIER_KEYS = new Set(["ctrl", "alt", "shift", "meta"]);
-const MODIFIER_LABELS: Record<string, string> = {
-  ctrl: "Ctrl",
-  alt: "Alt",
-  shift: "Shift",
-  meta: "⌘",
-};
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 
@@ -149,11 +132,8 @@ function formatRelative(ms: number, startMs: number): string {
  * Merge raw events and screenshots into human-readable grouped activity entries.
  *
  * Key rules:
- * - Consecutive keypresses → reconstructed "typed text" block (handles BackSpace)
- * - Shift + letter → uppercase character (not a "shortcut")
- * - Ctrl / Alt / Meta + any key → keyboard shortcut (e.g. "Ctrl+S")
  * - Scrolls → dropped (too noisy)
- * - Standalone Tab, arrows → dropped (navigation noise)
+ * - Tab, arrows, function keys → dropped (navigation noise)
  * - Enter, Escape → shown as standalone shortcut entries
  * - Screenshots → always shown, clickable to jump to that frame
  */
@@ -177,44 +157,11 @@ function groupTimeline(session: SessionData): GroupedEntry[] {
     })),
   ].sort((a, b) => a.timestamp - b.timestamp);
 
-  let typingChars: string[] = [];
-  let typingStart: number | null = null;
-  let typingEnd: number | null = null;
-  let typingKeyCount = 0;
-
-  function flushTyping() {
-    const text = typingChars.join("").trim();
-    // Require at least 2 meaningful characters — single chars are almost always
-    // accidental keypresses or undetected shortcut components, not real input.
-    if (text.length >= 2 && typingStart !== null) {
-      // Filter out shortcut leakage: repeated single character (e.g., "sss", "SSS")
-      // This happens when modifier key detection misses a chord and the bare key
-      // accumulates in the typing buffer instead of being recognized as a shortcut.
-      const stripped = text.replace(/\s/g, "");
-      const isRepeatedChar =
-        stripped.length >= 2 && new Set(stripped.split("")).size === 1;
-      if (!isRepeatedChar) {
-        groups.push({
-          kind: "typed",
-          text,
-          timestamp: typingStart,
-          endTimestamp: typingEnd ?? typingStart,
-          keyCount: typingKeyCount,
-        });
-      }
-    }
-    typingChars = [];
-    typingStart = null;
-    typingEnd = null;
-    typingKeyCount = 0;
-  }
-
   let i = 0;
   while (i < raw.length) {
     const item = raw[i];
 
     if (item.kind === "shot") {
-      flushTyping();
       // Navigation detection: emit a marker when the active window/app changes
       const meta = item.shot.windowMeta;
       if (meta) {
@@ -257,7 +204,6 @@ function groupTimeline(session: SessionData): GroupedEntry[] {
     }
 
     if (ev.type === "click") {
-      flushTyping();
       groups.push({
         kind: "click",
         button: ev.data.button ?? 1,
@@ -267,155 +213,20 @@ function groupTimeline(session: SessionData): GroupedEntry[] {
       continue;
     }
 
-    if (ev.type === "keypress") {
-      const key = ev.data.key ?? "";
-
-      // ── Modifier key logic ──────────────────────────────────────────────
-      if (MODIFIER_KEYS.has(key)) {
-        // Scan ahead past any consecutive modifier keys (e.g., Ctrl then Shift).
-        // This correctly handles multi-modifier chords like Ctrl+Shift+S where
-        // the original single-lookahead logic would drop `ctrl` (since the next
-        // event is also a modifier) and then misread `shift+s` as uppercase typing.
-        let j = i + 1;
-        const mods: string[] = [key];
-        while (j < raw.length) {
-          const peek = raw[j];
-          if (
-            peek.kind === "event" &&
-            peek.event.type === "keypress" &&
-            MODIFIER_KEYS.has(peek.event.data.key ?? "") &&
-            peek.event.timestamp - ev.timestamp < 500
-          ) {
-            mods.push(peek.event.data.key ?? "");
-            j++;
-          } else {
-            break;
-          }
-        }
-
-        const actualNext = j < raw.length ? raw[j] : null;
-        if (
-          actualNext?.kind === "event" &&
-          actualNext.event.type === "keypress" &&
-          !MODIFIER_KEYS.has(actualNext.event.data.key ?? "") &&
-          actualNext.event.timestamp - ev.timestamp < 500
-        ) {
-          const nextKey = actualNext.event.data.key ?? "";
-
-          // Pure Shift-only + single letter → uppercase character in typing buffer
-          if (
-            mods.length === 1 &&
-            mods[0] === "shift" &&
-            nextKey.length === 1 &&
-            /^[A-Za-z]$/.test(nextKey)
-          ) {
-            if (typingStart === null) typingStart = ev.timestamp;
-            typingChars.push(nextKey.toUpperCase());
-            typingEnd = actualNext.event.timestamp;
-            typingKeyCount += j - i + 1;
-            i = j + 1;
-            continue;
-          }
-
-          // Any multi-modifier chord or non-letter key → keyboard shortcut
-          flushTyping();
-          const uniqueMods = Array.from(new Set(mods));
-          const modLabels = uniqueMods.map(
-            (m) => MODIFIER_LABELS[m] ?? m.toUpperCase()
-          );
-          const keyLabel =
-            nextKey.length === 1 ? nextKey.toUpperCase() : nextKey;
-          groups.push({
-            kind: "shortcut",
-            combo: [...modLabels, keyLabel].join("+"),
-            timestamp: actualNext.event.timestamp,
-          });
-          i = j + 1;
-          continue;
-        }
-
-        // Standalone modifier(s) with no following key — skip all (noise)
-        i = j;
-        continue;
-      }
-
-      // ── BackSpace / Delete ──────────────────────────────────────────────
-      if (key === "BackSpace" || key === "Delete") {
-        if (typingChars.length > 0) {
-          typingChars.pop();
-          typingEnd = ev.timestamp;
-          typingKeyCount++;
-        }
-        i++;
-        continue;
-      }
-
-      // ── Enter / Return → flush typing, show as action ──────────────────
-      if (key === "Return" || key === "Enter") {
-        flushTyping();
-        groups.push({
-          kind: "shortcut",
-          combo: "Enter",
-          timestamp: ev.timestamp,
-        });
-        i++;
-        continue;
-      }
-
-      // ── Escape → show as action ─────────────────────────────────────────
-      if (key === "Escape") {
-        flushTyping();
-        groups.push({
-          kind: "shortcut",
-          combo: "Escape",
-          timestamp: ev.timestamp,
-        });
-        i++;
-        continue;
-      }
-
-      // ── Tab, arrows, function keys → drop (navigation noise) ───────────
-      if (
-        key === "Tab" ||
-        key === "Up" ||
-        key === "Down" ||
-        key === "Left" ||
-        key === "Right" ||
-        /^F\d{1,2}$/.test(key)
-      ) {
-        i++;
-        continue;
-      }
-
-      // ── Space ───────────────────────────────────────────────────────────
-      if (key === "space" || key === "Space") {
-        if (typingStart === null) typingStart = ev.timestamp;
-        typingChars.push(" ");
-        typingEnd = ev.timestamp;
-        typingKeyCount++;
-        i++;
-        continue;
-      }
-
-      // ── Single printable character ──────────────────────────────────────
-      if (key.length === 1) {
-        if (typingStart === null) typingStart = ev.timestamp;
-        typingChars.push(key.toLowerCase());
-        typingEnd = ev.timestamp;
-        typingKeyCount++;
-        i++;
-        continue;
-      }
-
-      // Anything else (numpad names, media keys, etc.) — drop
-      i++;
-      continue;
+    if (
+      ev.type === "keypress" &&
+      (ev.data.key === "Enter" || ev.data.key === "Escape")
+    ) {
+      groups.push({
+        kind: "shortcut",
+        combo: ev.data.key,
+        timestamp: ev.timestamp,
+      });
     }
 
     i++;
   }
 
-  flushTyping();
   return groups;
 }
 
@@ -513,12 +324,6 @@ export default function AnnotateSessionPage() {
         }
       }
       setScreenshots(loaded);
-
-      // Auto-generate with AI if API key is configured
-      const configuredResult = await window.api.aiIsConfigured();
-      if (configuredResult?.data) {
-        generateWithAi(data, groups);
-      }
     } catch {
       setError("Failed to load session data.");
     } finally {
@@ -565,8 +370,6 @@ export default function AnnotateSessionPage() {
           ? `${entry.to.appName} — ${entry.to.url}`
           : `${entry.to.appName} — "${entry.to.windowTitle}"`;
         lines.push(`${t}  ↳ Navigated to: ${loc}`);
-      } else if (entry.kind === "typed") {
-        lines.push(`${t}  ⌨ Typed: "${entry.text}"`);
       } else if (entry.kind === "click") {
         const btn =
           entry.button === 2
@@ -584,50 +387,40 @@ export default function AnnotateSessionPage() {
     return lines.join("\n");
   }
 
-  async function generateWithAi(data?: SessionData, groups?: GroupedEntry[]) {
-    const sessionData = data ?? session;
-    const entryGroups = groups ?? groupedEntries;
-    if (!sessionData) return;
+  /** Sends the session to the AI provider; only ever run from the button. */
+  async function generateWithAi() {
+    if (!session) return;
 
     setAiGenerating(true);
     setAiError(null);
 
     try {
-      const typedTexts = entryGroups
-        .filter(
-          (g): g is Extract<GroupedEntry, { kind: "typed" }> =>
-            g.kind === "typed"
-        )
-        .map((g) => g.text);
-      const shortcuts = entryGroups
+      const shortcuts = groupedEntries
         .filter(
           (g): g is Extract<GroupedEntry, { kind: "shortcut" }> =>
             g.kind === "shortcut"
         )
         .map((g) => g.combo);
-      const clickCount = entryGroups.filter((g) => g.kind === "click").length;
+      const clickCount = groupedEntries.filter(
+        (g) => g.kind === "click"
+      ).length;
 
       // Collect per-screenshot window metadata
-      const windowContexts = sessionData.screenshots
+      const windowContexts = session.screenshots
         .map((s) => s.windowMeta)
         .filter((m): m is WindowMeta => !!m);
 
       // Build a structured text narrative to be the primary AI context
-      const timelineNarrative = buildTimelineNarrative(
-        sessionData,
-        entryGroups
-      );
+      const timelineNarrative = buildTimelineNarrative(session, groupedEntries);
 
       const result = await window.api.aiGenerateDescription({
-        screenshotPaths: sessionData.screenshots.map((s) => s.file_path),
-        typedTexts,
+        screenshotPaths: session.screenshots.map((s) => s.file_path),
         shortcuts,
         clickCount,
-        durationMs:
-          (sessionData.end_time ?? Date.now()) - sessionData.start_time,
+        durationMs: (session.end_time ?? Date.now()) - session.start_time,
         windowContexts: windowContexts.length > 0 ? windowContexts : undefined,
         timeline: timelineNarrative,
-        environment: sessionData.environment,
+        environment: session.environment,
       });
 
       if (result?.success && result.data) {
@@ -1014,7 +807,7 @@ export default function AnnotateSessionPage() {
                     Description
                   </label>
                   <button
-                    onClick={() => generateWithAi()}
+                    onClick={generateWithAi}
                     disabled={aiGenerating}
                     className="flex items-center gap-1 text-2xs text-blue-400 hover:text-blue-300 disabled:opacity-40 disabled:pointer-events-none transition-colors"
                   >
@@ -1056,7 +849,7 @@ export default function AnnotateSessionPage() {
                             d="M13 10V3L4 14h7v7l9-11h-7z"
                           />
                         </svg>
-                        {description ? "Regenerate" : "Generate with AI"}
+                        {bugReport ? "Regenerate" : "Generate with AI"}
                       </>
                     )}
                   </button>
@@ -1084,7 +877,7 @@ export default function AnnotateSessionPage() {
                     AI unavailable — edit manually
                   </p>
                 )}
-                {!aiError && !aiGenerating && description && (
+                {!aiError && !aiGenerating && bugReport && description && (
                   <p className="text-2xs text-gray-600">
                     AI-generated · you can edit freely
                   </p>
@@ -1159,7 +952,7 @@ export default function AnnotateSessionPage() {
                     }
                   />
 
-                  {/* All activity entries — typed, click, shortcut, navigation, screenshot */}
+                  {/* All activity entries — click, shortcut, navigation, screenshot */}
                   {groupedEntries.map((entry, idx) => {
                     const relTime = formatRelative(
                       entry.timestamp,
@@ -1206,41 +999,6 @@ export default function AnnotateSessionPage() {
                                 title={loc}
                               >
                                 {loc}
-                              </p>
-                            </TimelineContent>
-                          }
-                        />
-                      );
-                    }
-
-                    if (entry.kind === "typed") {
-                      return (
-                        <TimelineItem
-                          key={`typed-${idx}`}
-                          iconColor="secondary"
-                          icon={
-                            <svg
-                              className="w-3 h-3 text-gray-300"
-                              fill="none"
-                              stroke="currentColor"
-                              viewBox="0 0 24 24"
-                            >
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={2}
-                                d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
-                              />
-                            </svg>
-                          }
-                          title="Typed text"
-                          description={
-                            <TimelineContent>
-                              <TimelineDescription>
-                                <span className="text-gray-600">{relTime}</span>
-                              </TimelineDescription>
-                              <p className="text-xs font-mono text-emerald-400/80 bg-emerald-900/10 border border-emerald-800/20 rounded px-2 py-0.5 mt-1 break-all">
-                                {entry.text}
                               </p>
                             </TimelineContent>
                           }

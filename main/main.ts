@@ -22,6 +22,7 @@ import { zohoService } from "./services/zoho";
 import { githubService } from "./services/github";
 import { clipboardService } from "./services/clipboard";
 import { sessionManager as debugCollector } from "./services/debug-collector";
+import { summarizeTimeline } from "./services/debug-collector/recorded-activity";
 import { captureScreenSettings, homeScreenSettings } from "./services/settings";
 import type { HomeScreenPrefs } from "./services/settings";
 import { aiService, AiService } from "./services/ai";
@@ -967,7 +968,7 @@ function handleCaptureSessionToggle() {
         log.error("[Session] Failed to create HUD window:", err);
       });
 
-      // Click/keystroke tracking (uiohook-napi) needs macOS Accessibility
+      // Click/action-key tracking (uiohook-napi) needs macOS Accessibility
       // permission. Screenshots still work without it — just warn once per
       // app run instead of silently dropping event tracking.
       if (
@@ -980,9 +981,9 @@ function handleCaptureSessionToggle() {
           .showMessageBox({
             type: "warning",
             title: "Accessibility Permission Needed",
-            message: "Click and keystroke tracking is unavailable",
+            message: "Click and key tracking is unavailable",
             detail:
-              "Grant SnapFlow Accessibility access in System Settings to record clicks and keystrokes during a session. Screenshots will still be captured either way.",
+              "Grant SnapFlow Accessibility access in System Settings to record clicks and action keys during a session. Typed text is never recorded. Screenshots will still be captured either way.",
             buttons: ["Open System Settings", "Continue Without"],
             defaultId: 0,
             cancelId: 1,
@@ -1381,6 +1382,11 @@ if (app && app.requestSingleInstanceLock) {
           log.error("Error loading file:", error);
           callback({ error: -2 }); // FAILED
         }
+      });
+
+      // Runs before anything can read or sync saved sessions
+      await issueService.removeRecordedText().catch((err) => {
+        log.error("[App] Could not clean saved session activity:", err);
       });
 
       // Initialize session from persistent storage (non-blocking — renderer handles auth state)
@@ -2652,11 +2658,14 @@ function setupIPCHandlers() {
         }
       }
 
-      // Delete from cloud storage and database
-      await syncService.deleteFromCloud(user.id, issueId);
-
-      // Delete locally
+      // Delete locally first, so a sync that is uploading this snap sees it is
+      // gone and removes what it uploaded.
       await issueService.deleteIssue(issueId);
+
+      // Delete from cloud storage and database
+      platformWarnings.push(
+        ...(await syncService.deleteFromCloud(user.id, issue))
+      );
 
       return {
         success: true,
@@ -3935,7 +3944,6 @@ function setupIPCHandlers() {
       _,
       params: {
         screenshotPaths: string[];
-        typedTexts: string[];
         shortcuts: string[];
         clickCount: number;
         durationMs: number;
@@ -3973,14 +3981,7 @@ function setupIPCHandlers() {
               screenshotPaths?: string[];
               duration?: number;
               eventCount?: number;
-              timeline?: Array<{
-                event: {
-                  type: string;
-                  data: { key?: string; button?: number };
-                } | null;
-                screenshot: unknown;
-                description: string;
-              }>;
+              timeline?: unknown[];
             }
           | undefined;
 
@@ -3988,58 +3989,11 @@ function setupIPCHandlers() {
           return { success: false, error: "No session data on this snap" };
         }
 
-        // Reconstruct typed texts, shortcuts, and click count from stored timeline events
-        const MODIFIER_KEYS = new Set(["ctrl", "alt", "shift", "meta"]);
-        const SKIP_KEYS = new Set([
-          "Tab",
-          "Escape",
-          "Up",
-          "Down",
-          "Left",
-          "Right",
-        ]);
-
-        let typingBuffer: string[] = [];
-        const typedTexts: string[] = [];
-        const shortcutSet = new Set<string>();
-        let clickCount = 0;
-
-        for (const entry of sd.timeline ?? []) {
-          const ev = entry.event;
-          if (!ev) continue;
-          if (ev.type === "click") {
-            clickCount++;
-            if (typingBuffer.length > 0) {
-              const text = typingBuffer.join("").trim();
-              if (text.length >= 2) typedTexts.push(text);
-              typingBuffer = [];
-            }
-          } else if (ev.type === "keypress") {
-            const key = ev.data.key ?? "";
-            if (MODIFIER_KEYS.has(key) || SKIP_KEYS.has(key)) continue;
-            if (key.length === 1) {
-              typingBuffer.push(key);
-            } else {
-              if (typingBuffer.length > 0) {
-                const text = typingBuffer.join("").trim();
-                if (text.length >= 2) typedTexts.push(text);
-                typingBuffer = [];
-              }
-              if (key === "Return") shortcutSet.add("Enter");
-              else if (key !== "BackSpace" && key !== "Delete")
-                shortcutSet.add(key);
-            }
-          }
-        }
-        if (typingBuffer.length > 0) {
-          const text = typingBuffer.join("").trim();
-          if (text.length >= 2) typedTexts.push(text);
-        }
+        const { clickCount, shortcuts } = summarizeTimeline(sd.timeline);
 
         const report = await aiService.generateSessionDescription({
           screenshotPaths: sd.screenshotPaths ?? [],
-          typedTexts: typedTexts.slice(0, 5),
-          shortcuts: Array.from(shortcutSet).slice(0, 10),
+          shortcuts: shortcuts.slice(0, 10),
           clickCount,
           durationMs: sd.duration ?? 0,
           windowContexts: (sd as any).windowContexts as

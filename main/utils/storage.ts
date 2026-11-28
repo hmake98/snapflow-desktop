@@ -35,16 +35,21 @@ export class StorageManager {
    * Get user-specific base directory
    */
   private getUserBaseDir(): string {
-    if (!this.baseDir) {
-      this.baseDir = path.join(app.getPath("home"), "SnapFlow");
-    }
+    const rootDir = this.getRootDir();
 
     // If we have a user ID, use user-specific folder
     if (this.currentUserId) {
-      return path.join(this.baseDir, "Users", this.currentUserId);
+      return path.join(rootDir, "Users", this.currentUserId);
     }
 
     // Fallback to base directory (for backward compatibility or when no user is logged in)
+    return rootDir;
+  }
+
+  private getRootDir(): string {
+    if (!this.baseDir) {
+      this.baseDir = path.join(app.getPath("home"), "SnapFlow");
+    }
     return this.baseDir;
   }
 
@@ -103,9 +108,95 @@ export class StorageManager {
     return JSON.parse(data);
   }
 
-  async deleteIssue(issueId: string): Promise<void> {
-    const dirPath = this.getCapturePath(issueId);
-    await fs.rm(dirPath, { recursive: true, force: true });
+  /**
+   * Remove every file a snap owns, whichever day or user folder it was written
+   * to: folders named after the snap, plus the capture folders holding the
+   * files it refers to. Files another snap still uses, and files outside the
+   * library, are left alone.
+   */
+  async deleteIssue(
+    issueId: string,
+    filePaths: string[] = [],
+    pathsInUse: string[] = []
+  ): Promise<void> {
+    const resolveAll = (paths: string[]) =>
+      paths.filter(Boolean).map((filePath) => path.resolve(filePath));
+    const inUse = new Set(resolveAll(pathsInUse));
+    const referenced = resolveAll(filePaths);
+    const referencedDirs = referenced.map((filePath) => path.dirname(filePath));
+    const screenshotPrefix = `${issueId}_screenshot_`;
+
+    for (const dirPath of await this.listCaptureFolders()) {
+      const name = path.basename(dirPath);
+      const ownedByName = name === issueId || name.startsWith(screenshotPrefix);
+      if (!ownedByName && referencedDirs.indexOf(dirPath) === -1) continue;
+
+      const files = (await fs.readdir(dirPath)).map((file) =>
+        path.join(dirPath, file)
+      );
+      if (!files.some((file) => inUse.has(file))) {
+        await fs.rm(dirPath, { recursive: true, force: true });
+        continue;
+      }
+      for (const file of referenced) {
+        if (path.dirname(file) === dirPath && !inUse.has(file)) {
+          await fs.rm(file, { force: true });
+        }
+      }
+    }
+  }
+
+  /**
+   * Apply `update` to every saved meta.json, rewriting those it changes. A file
+   * that fails does not stop the rest; the first failure is thrown at the end.
+   */
+  async updateAllMetadata(
+    update: (metadata: Record<string, unknown>) => Record<string, unknown>
+  ): Promise<void> {
+    let failure: Error | null = null;
+    for (const dirPath of await this.listCaptureFolders()) {
+      const metaPath = path.join(dirPath, "meta.json");
+      try {
+        const metadata = JSON.parse(await fs.readFile(metaPath, "utf-8"));
+        const updated = update(metadata);
+        if (updated !== metadata) {
+          await fs.writeFile(metaPath, JSON.stringify(updated, null, 2));
+        }
+      } catch (error) {
+        if (error.code !== "ENOENT") failure ??= error;
+      }
+    }
+    if (failure) throw failure;
+  }
+
+  /** Every `Captures/yyyy/MM/dd/<name>` folder, across all user folders. */
+  private async listCaptureFolders(): Promise<string[]> {
+    const rootDir = path.resolve(this.getRootDir());
+    const userDirs = await this.listDirectories(path.join(rootDir, "Users"));
+
+    let folders = [rootDir, ...userDirs].map((dir) =>
+      path.join(dir, "Captures")
+    );
+    // year → month → day → capture folder
+    for (let depth = 0; depth < 4; depth++) {
+      const children = await Promise.all(
+        folders.map((dir) => this.listDirectories(dir))
+      );
+      folders = ([] as string[]).concat(...children);
+    }
+    return folders;
+  }
+
+  private async listDirectories(dirPath: string): Promise<string[]> {
+    try {
+      const entries = await fs.readdir(dirPath, { withFileTypes: true });
+      return entries
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => path.join(dirPath, entry.name));
+    } catch (error) {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    }
   }
 
   getBaseDir(): string {
