@@ -161,7 +161,7 @@ describe("saving a snap linked to GitHub", () => {
   });
 });
 
-describe("a Zoho write that cannot be read back", () => {
+describe("a snap synced to Zoho", () => {
   const connector = {
     id: "zo",
     type: "zoho",
@@ -184,7 +184,27 @@ describe("a Zoho write that cannot be read back", () => {
     id = snap.id;
   });
 
-  it("is reported when the bug is created", async () => {
+  it("updates the same bug when synced again", async () => {
+    let bug: { title: string; description: string };
+    zoho.createBug.mockImplementation(async (_t, _p, _j, created) => {
+      bug = { ...created };
+      return { bugId: "9", url: "bug/9" };
+    });
+    zoho.getBug.mockImplementation(async () => ({ ...bug }));
+    zoho.updateBug.mockImplementation(async (_t, _p, _j, _b, updates) => {
+      Object.assign(bug, updates);
+    });
+    await trackerSyncService.syncToZoho(id, connector, vi.fn());
+    await issueService.updateIssue(id, { title: "Crash on save" });
+
+    const result = await trackerSyncService.syncToZoho(id, connector, vi.fn());
+
+    expect(zoho.createBug).toHaveBeenCalledTimes(1);
+    expect(bug.title).toBe("Crash on save");
+    expect(result.message).toBe("Zoho title updated");
+  });
+
+  it("reports a new bug that cannot be read back", async () => {
     zoho.getBug.mockRejectedValue(new Error("offline"));
 
     const result = await trackerSyncService.syncToZoho(id, connector, vi.fn());
@@ -197,7 +217,7 @@ describe("a Zoho write that cannot be read back", () => {
   it.each([
     ["edit", "title"],
     ["manual sync", "title and description"],
-  ])("is reported after a %s", async (path, fields) => {
+  ])("reports a %s that cannot be read back", async (path, fields) => {
     const bug = { title: "Crash", description: "It crashes" };
     zoho.getBug.mockResolvedValue(bug);
     await trackerSyncService.syncToZoho(id, connector, vi.fn());

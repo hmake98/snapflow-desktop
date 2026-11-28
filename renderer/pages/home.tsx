@@ -1037,12 +1037,12 @@ export default function HomePage() {
           variant="ghost"
           size="sm"
           onClick={() => handleSelectConnector(connector.id)}
-          disabled={issue.syncStatus === "syncing" || isAlreadySynced}
+          disabled={issue.syncStatus === "syncing"}
           isLoading={issue.syncStatus === "syncing"}
           className={className}
           title={
             isAlreadySynced
-              ? `Already synced to ${connector.config?.projectName || connector.name}`
+              ? `Sync again to ${connector.config?.projectName || connector.name}`
               : `Sync to ${connector.config?.projectName || connector.name}`
           }
         >
@@ -1120,10 +1120,9 @@ export default function HomePage() {
                                 e.stopPropagation();
                                 handleSelectConnector(connector.id);
                               }}
-                              disabled={isAlreadySynced}
                               className={`w-full text-left px-4 py-3 rounded-lg transition-colors ${
                                 isAlreadySynced
-                                  ? "bg-green-500/20 text-green-400 cursor-default border border-green-500/30"
+                                  ? "bg-green-500/20 text-green-400 hover:bg-green-500/30 border border-green-500/30"
                                   : "bg-gray-800/50 hover:bg-gray-800 text-gray-100 border border-gray-700"
                               }`}
                             >
