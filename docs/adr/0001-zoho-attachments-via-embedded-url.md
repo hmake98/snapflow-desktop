@@ -8,7 +8,7 @@ Accepted (interim)
 
 The GitHub connector (`main/services/connectors.ts`, `uploadScreenshotToGitHub`) uploads the screenshot as a real committed file in the target repo and links it into the issue.
 
-The Zoho connector (`syncToZoho` in the same file) has no equivalent. It embeds the Snap's Supabase `cloudFileUrl` / `cloudScreenshotUrls` directly as `<img>` tags in the bug's HTML description (`ZohoService.createBug`'s `imageUrl` / description-building code). No file is ever uploaded to Zoho itself.
+The Zoho connector (`syncToZoho` in the same file) has no equivalent. It embeds the Snap's Supabase `cloudFileUrl` / `cloudScreenshotUrls` directly as `<img>` tags in the bug's HTML description (`zohoDescription` in `connectors.ts`). No file is ever uploaded to Zoho itself.
 
 This is a real feature-parity gap between the two connectors, discovered during a functional-gap audit (2026-09-24). It was not blind-fixed because:
 

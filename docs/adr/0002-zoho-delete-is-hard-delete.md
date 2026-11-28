@@ -1,4 +1,4 @@
-# 0002 — Zoho delete-sync is a hard delete; GitHub delete-sync is a soft close
+# 0002 — Zoho tracker removal is a hard delete; GitHub tracker removal is a soft close
 
 ## Status
 
