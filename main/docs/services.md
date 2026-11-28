@@ -6,7 +6,8 @@ One line per service. Line counts as of last index update. **Use this to pick a 
 | ------------------------ | ----- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------- |
 | `ai.ts` | 599 | `AiService` / `aiService` | In-app AI provider routing (Anthropic, OpenAI, Groq, Gemini). API-key storage, active-provider selection, snap-description and bug-report generation. |
 | `auth.ts` | 458 | `AuthService` / `authService` | Supabase Auth: email/password + GitHub OAuth login, session lifecycle. `getSession` is async. Session expiry monitor. No Google sign-in wired up despite CSP/deep-link leftovers — verify before relying on it. |
-| `capture.ts` | 591 | `CaptureService` extends `EventEmitter` | Screenshots (full screen, all screens, specific screen, active window, selected region). macOS permission handling. |
+| `capture.ts` | 584 | `CaptureService` extends `EventEmitter` | Screenshots (full screen, all screens, specific screen, active window, selected region). macOS permission handling. |
+| `capture-overlays.ts` | 194 | `CaptureOverlayService` / `captureOverlayService` | Full-screen overlay windows for area and window picking; Escape-to-cancel. |
 | `clipboard.ts` | 132 | `ClipboardService` / `clipboardService` | Paste-as-bug snap creation from clipboard images. |
 | `connectors.ts` | 1106 | `ConnectorService` / `connectorService` | CRUD for GitHub + Zoho connector configs per workspace. Token storage. |
 | `debug-collector/` (dir) | — | — | Session capture for bug reports: timeline, snapshots, screenshots. See `collector:*` IPC channels. |
@@ -14,6 +15,7 @@ One line per service. Line counts as of last index update. **Use this to pick a 
 | `issues.ts` | 305 | `SnapService` / `snapService` + legacy `IssueService` / `issueService` | Snap (formerly Issue) CRUD via `electron-store` (store name `snapflow-snaps`, file `snapflow-snaps.json`). |
 | `onboarding.ts` | 146 | `OnboardingService` / `onboardingService` | Persistent onboarding progress (`onboarding_progress` table). Steps 1, 3, 4. |
 | `settings.ts` | 76 | (named exports) | App-level settings (default capture screen, home view mode, sort, type filter, auto-sync). |
+| `shortcuts.ts` | 71 | `ShortcutService` / `shortcutService` | Global shortcut accelerators (`SHORTCUTS`) and when each is registered. |
 | `sync.ts` | 1064 | `SyncService` / `syncService` | Cloud sync: snap upload/download, sync history, workspace-aware. Debounced; respects offline queue. |
 | `tenant.ts` | 291 | `TenantService` / `tenantService` | Tenant (organization) CRUD. `getTenantByOwner`. |
 | `updater.ts` | 544 | `UpdaterService` / `updaterService` | Auto-update via `electron-updater`. Manual check, download, install. |
@@ -25,6 +27,8 @@ One line per service. Line counts as of last index update. **Use this to pick a 
 | If your task touches...                           | Open...                                                                            |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | Taking a screenshot of anything                   | `capture.ts`                                                                       |
+| Area / window picker overlays                     | `capture-overlays.ts`                                                              |
+| Global keyboard shortcuts                         | `shortcuts.ts`                                                                     |
 | Saving / loading snaps locally                    | `issues.ts`                                                                        |
 | Pushing snaps to cloud                            | `sync.ts`                                                                          |
 | Pushing to GitHub or Zoho                         | `connectors.ts` (config), `github.ts` / `zoho.ts` (API), `sync.ts` (orchestration) |
@@ -44,13 +48,15 @@ One line per service. Line counts as of last index update. **Use this to pick a 
 
 Not services (no IPC-facing business logic), but load-bearing infrastructure other services depend on:
 
-| File                       | Responsibility                                                                                                                                                                                                                        |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `utils/supabase.ts`        | `getSupabase()` / `getSupabaseAdmin()`. electron-store as Supabase's custom storage adapter.                                                                                                                                          |
-| `utils/session.ts`         | Main-process session manager: reads existing session on startup, no network unless the token's expired.                                                                                                                               |
-| `utils/storage.ts`         | `StorageManager` — filesystem reads/writes for snap metadata and files.                                                                                                                                                               |
-| `utils/secure-config.ts`   | `safeStorage`-encrypted storage for the app's own bundled bootstrap secrets (Supabase/GitHub/Zoho client credentials) — not per-user data. See `main/CLAUDE.md` § AI provider config for how this differs from user-entered API keys. |
-| `utils/id-generator.ts`    | Generates snap/issue IDs (date-based, not UUID).                                                                                                                                                                                      |
-| `helpers/create-window.ts` | `BrowserWindow` factory (overlays, pickers) — re-exported via `helpers/index.ts`.                                                                                                                                                     |
+| File                        | Responsibility                                                                                                                                                                                                                        |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `utils/supabase.ts`         | `getSupabase()` / `getSupabaseAdmin()`. electron-store as Supabase's custom storage adapter.                                                                                                                                          |
+| `utils/session.ts`          | Main-process session manager: reads existing session on startup, no network unless the token's expired.                                                                                                                               |
+| `utils/storage.ts`          | `StorageManager` — filesystem reads/writes for snap metadata and files.                                                                                                                                                               |
+| `utils/capture-geometry.ts` | Matches a display to its `desktopCapturer` source; maps an overlay selection to a crop rectangle.                                                                                                                                     |
+| `utils/pending-capture.ts`  | `PendingCapture` — hands each new screenshot to the editor.                                                                                                                                                                           |
+| `utils/secure-config.ts`    | `safeStorage`-encrypted storage for the app's own bundled bootstrap secrets (Supabase/GitHub/Zoho client credentials) — not per-user data. See `main/CLAUDE.md` § AI provider config for how this differs from user-entered API keys. |
+| `utils/id-generator.ts`     | Generates snap/issue IDs (date-based, not UUID).                                                                                                                                                                                      |
+| `helpers/create-window.ts`  | `BrowserWindow` factory for the main window (persists window state) — re-exported via `helpers/index.ts`.                                                                                                                             |
 
 There is no `tray-icon-manager.ts` — tray menu logic lives inline in `main/main.ts` (`updateTrayMenu()`).

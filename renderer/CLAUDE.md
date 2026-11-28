@@ -11,7 +11,7 @@ Full page and component inventory in the imported file below.
 - Use `window.api.*` for any main-process call (defined in `main/preload.ts`). **Never import from `main/`** — cross only via IPC.
 - Zustand (`store/useStore.ts`) for app state, not component-local state for anything shared across pages.
 - Naming: pages kebab-case matching the route (`join-workspace.tsx`).
-- Adding a page: create `pages/<name>.tsx` (route = filename); if it needs a custom window (overlay, picker), that window is opened from `main/main.ts` via `BrowserWindow` and loaded by file path (Nextron routes are static-exported) — that part of the change lives in `main/`, not here.
+- Adding a page: create `pages/<name>.tsx` (route = filename); if it needs a custom window (overlay, picker), that window is opened from the main process via `BrowserWindow` (capture overlays: `main/services/capture-overlays.ts`) and loaded by file path (Nextron routes are static-exported) — that part of the change lives in `main/`, not here.
 
 ## Offline sync queue
 
