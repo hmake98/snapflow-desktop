@@ -78,7 +78,8 @@ function MyApp({ Component, pageProps }: AppProps) {
         "/window-capture",
         "/session-hud",
       ];
-      const semiProtectedRoutes = ["/join-workspace"]; // Auth required, but skip onboarding check
+      // Auth required, but skip onboarding check
+      const semiProtectedRoutes = ["/join-workspace", "/reset-password"];
 
       try {
         // Wait for session initialization to complete (max 5 seconds)

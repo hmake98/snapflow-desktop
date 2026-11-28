@@ -2,7 +2,7 @@ import path from "path";
 import electron from "electron";
 import serve from "electron-serve";
 import log from "electron-log";
-import http from "http";
+import type http from "http";
 import { URL } from "url";
 import Store from "electron-store";
 import { createWindow, WindowInstance } from "./helpers";
@@ -30,6 +30,7 @@ import type { HomeScreenPrefs } from "./services/settings";
 import { aiService, AiService } from "./services/ai";
 import { storageManager } from "./utils/storage";
 import { sessionManager } from "./utils/session";
+import { CallbackServer } from "./utils/callback-server";
 import { getSupabase, getSupabaseAdmin } from "./utils/supabase";
 import { secureConfig, getEnvStatus } from "./utils/secure-config";
 import fs from "fs";
@@ -47,6 +48,7 @@ const {
   shell,
   screen,
   systemPreferences,
+  net,
 } = electron;
 
 // Catch any genuinely unhandled promise rejections so they don't crash the app.
@@ -139,6 +141,24 @@ let currentRoute = "";
 
 // Active workspace scoped to the current session (set by renderer on login/switch)
 let activeWorkspaceId: string | null = null;
+
+// The user who opened a password reset link and has yet to choose a password.
+let passwordRecoveryUserId: string | null = null;
+
+// Auth deep links that arrive before startup finishes are held until it does.
+let isStartupComplete = false;
+let pendingAuthLink: string | null = null;
+
+const oauthCallbackServer = new CallbackServer(createCallbackHandler());
+
+/** Drop everything held in memory for the account that is signing out. */
+function resetAccountState(): void {
+  activeWorkspaceId = null;
+  passwordRecoveryUserId = null;
+  pendingGitHubTokens = null;
+  pendingZohoTokens = null;
+  homeScreenSettings.update({ activeWorkspaceId: null });
+}
 
 async function getPostAuthNavigationTarget(
   userId: string | null,
@@ -1029,11 +1049,22 @@ const handleOAuthCallback = async (url: string) => {
     // Bring the app forward — the browser still has focus after the redirect.
     await showMainWindow();
 
-    // Supabase v2 uses PKCE by default: callback has ?code=... in query params.
-    // Older implicit flow puts tokens in the hash (#access_token=...).
-    // Try PKCE first, fall back to implicit.
+    // PKCE callbacks carry ?code=... in query params; implicit ones put tokens
+    // in the hash (#access_token=...). Try PKCE first, fall back to implicit.
     const parsedUrl = new URL(url);
     const code = parsedUrl.searchParams.get("code");
+    const hashParams = new URLSearchParams(parsedUrl.hash.slice(1));
+    // Set for expired or already-used email links.
+    const linkError =
+      parsedUrl.searchParams.get("error_description") ??
+      hashParams.get("error_description");
+    let isPasswordRecovery = false;
+
+    if (linkError) {
+      log.warn("[OAuth] Callback returned an error:", linkError);
+      notifyOAuthFailure(linkError);
+      return;
+    }
 
     if (code) {
       // PKCE flow — exchange authorization code for session
@@ -1047,10 +1078,9 @@ const handleOAuthCallback = async (url: string) => {
       await sessionManager.setUser(authService.mapSessionUser(session.user));
     } else {
       // Implicit flow — extract tokens from hash fragment
-      const hashFragment = url.substring(url.indexOf("#") + 1);
-      const params = new URLSearchParams(hashFragment);
-      const accessToken = params.get("access_token");
-      const refreshToken = params.get("refresh_token");
+      const accessToken = hashParams.get("access_token");
+      const refreshToken = hashParams.get("refresh_token");
+      isPasswordRecovery = hashParams.get("type") === "recovery";
 
       if (!accessToken || !refreshToken) {
         log.warn("[OAuth] No code or tokens found in callback URL");
@@ -1084,7 +1114,10 @@ const handleOAuthCallback = async (url: string) => {
       const currentUserId = sessionManager.getUserId();
       const session = await authService.getSession();
       const userEmail = session?.user?.email;
-      if (currentUserId) {
+      if (currentUserId && isPasswordRecovery) {
+        passwordRecoveryUserId = currentUserId;
+        navigateTo = "/reset-password";
+      } else if (currentUserId) {
         navigateTo = await getPostAuthNavigationTarget(
           currentUserId,
           userEmail
@@ -1120,6 +1153,14 @@ const handleOAuthCallback = async (url: string) => {
       error instanceof Error ? error.message : "Sign-in failed."
     );
   }
+};
+
+const receiveAuthLink = (url: string) => {
+  if (!isStartupComplete) {
+    pendingAuthLink = url;
+    return;
+  }
+  handleOAuthCallback(url);
 };
 
 /**
@@ -1309,7 +1350,7 @@ if (app && app.requestSingleInstanceLock) {
     app.on("open-url", (event, url) => {
       event.preventDefault();
       if (url.startsWith("snapflow://auth/callback")) {
-        handleOAuthCallback(url);
+        receiveAuthLink(url);
       }
     });
 
@@ -1320,8 +1361,8 @@ if (app && app.requestSingleInstanceLock) {
         arg.startsWith("snapflow://auth/callback")
       );
       if (callbackUrl) {
-        handleOAuthCallback(callbackUrl);
-      } else {
+        receiveAuthLink(callbackUrl);
+      } else if (isStartupComplete) {
         // Regular second instance - just focus the window
         await showMainWindow();
       }
@@ -1357,7 +1398,7 @@ if (app && app.requestSingleInstanceLock) {
           // Trigger the OAuth callback handler directly from here as a safety net,
           // because on macOS the open-url event fires before the app is ready in
           // some cases and can be missed.
-          handleOAuthCallback(rawUrl);
+          receiveAuthLink(rawUrl);
           callback({ error: -3 }); // ERR_FILE_NOT_FOUND — benign, browser already closed
           return;
         }
@@ -1391,8 +1432,19 @@ if (app && app.requestSingleInstanceLock) {
         log.error("[App] Could not clean saved session activity:", err);
       });
 
+      // The renderer calls IPC as soon as it loads, so register handlers
+      // before any window exists.
+      setupIPCHandlers();
+
+      sessionManager.onSessionEnded(() => {
+        resetAccountState();
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send("session-expired");
+        }
+      });
+
       // Initialize session from persistent storage (non-blocking — renderer handles auth state)
-      sessionManager.initialize().catch((err) => {
+      const sessionReady = sessionManager.initialize().catch((err) => {
         log.error("[App] Session initialization failed:", err);
       });
 
@@ -1411,14 +1463,12 @@ if (app && app.requestSingleInstanceLock) {
       // Create main window
       await createMainWindow();
 
-      // Setup IPC handlers
-      setupIPCHandlers();
-
       // Start session expiry monitor
       startSessionExpiryMonitor();
 
-      // Start OAuth callback server (localhost HTTP server)
-      startOAuthCallbackServer();
+      // Start OAuth callback server (localhost HTTP server). A port clash is
+      // reported to the user when they start a connector sign-in.
+      oauthCallbackServer.ensureListening().catch(() => undefined);
 
       // Create system tray
       createSystemTray();
@@ -1474,6 +1524,16 @@ if (app && app.requestSingleInstanceLock) {
             );
         }, 3000);
       }
+
+      // A link that launched the app arrives through open-url on macOS and as
+      // a command-line argument elsewhere.
+      await sessionReady;
+      isStartupComplete = true;
+      const launchLink =
+        pendingAuthLink ??
+        process.argv.find((arg) => arg.startsWith("snapflow://auth/callback"));
+      pendingAuthLink = null;
+      if (launchLink) receiveAuthLink(launchLink);
     })();
   }
 }
@@ -1510,15 +1570,13 @@ function startSessionExpiryMonitor() {
       mainWindow.webContents.send("session-expiring-soon", expiresAt);
     }
 
-    // Token expired
+    // Access token expired (e.g. after sleep or offline) — refresh it
     if (timeUntilExpiry <= 0) {
-      log.warn("[Session] Token has expired, clearing session");
       sessionManager
-        .clearUser()
+        .refreshSession()
         .catch((err) =>
-          log.error("[Session] Error clearing expired session:", err)
+          log.error("[Session] Error refreshing expired session:", err)
         );
-      mainWindow.webContents.send("session-expired");
     }
   }, 60 * 1000); // Check every minute
 }
@@ -1532,14 +1590,8 @@ function _stopSessionExpiryMonitor() {
 
 // ─── OAuth Callback HTTP Server ────────────────────────────────────────────
 
-let oauthCallbackServer: http.Server | null = null;
-
-function startOAuthCallbackServer() {
-  if (oauthCallbackServer) {
-    return;
-  }
-
-  oauthCallbackServer = http.createServer((req, res) => {
+function createCallbackHandler(): http.RequestListener {
+  return (req, res) => {
     const url = new URL(req.url || "/", "http://localhost:3000");
     const pathname = url.pathname;
 
@@ -1625,20 +1677,7 @@ function startOAuthCallbackServer() {
     // 404 for unknown paths
     res.writeHead(404, { "Content-Type": "text/html" });
     res.end(`<html><body><h1>Not Found</h1></body></html>`);
-  });
-
-  oauthCallbackServer.listen(3000, "localhost", () => {});
-
-  oauthCallbackServer.on("error", (err) => {
-    log.error("[OAuth Server] Error:", err);
-  });
-}
-
-function _stopOAuthCallbackServer() {
-  if (oauthCallbackServer) {
-    oauthCallbackServer.close();
-    oauthCallbackServer = null;
-  }
+  };
 }
 
 // Trigger auto-sync to cloud (fire-and-forget)
@@ -1682,7 +1721,17 @@ function setupIPCHandlers() {
   // Auth handlers
   ipcMain.handle("user:create", async (_event, { name, email, password }) => {
     try {
-      const user = await authService.createUser(name, email, password);
+      const { user, needsEmailConfirmation } = await authService.createUser(
+        name,
+        email,
+        password
+      );
+      if (needsEmailConfirmation) {
+        return {
+          success: true,
+          data: { needsEmailConfirmation: true, email: user.email },
+        };
+      }
       // Store user in session (same as login)
       await sessionManager.setUser(user);
       const redirectTo = await getPostAuthNavigationTarget(user.id, user.email);
@@ -1707,6 +1756,38 @@ function setupIPCHandlers() {
       const errorMessage =
         error instanceof Error ? error.message : "An unexpected error occurred";
       log.error("[IPC] Login error:", error);
+      return { success: false, error: errorMessage };
+    }
+  });
+
+  ipcMain.handle("user:request-password-reset", async (_event, { email }) => {
+    try {
+      await authService.requestPasswordReset(email);
+      return { success: true };
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : "An unexpected error occurred";
+      log.error("[IPC] Password reset request error:", error);
+      return { success: false, error: errorMessage };
+    }
+  });
+
+  ipcMain.handle("user:set-new-password", async (_event, { password }) => {
+    try {
+      const user = sessionManager.getUser();
+      if (!user || user.id !== passwordRecoveryUserId) {
+        throw new Error(
+          "Open the password reset link from your email to set a new password."
+        );
+      }
+      await authService.setNewPassword(password);
+      passwordRecoveryUserId = null;
+      const redirectTo = await getPostAuthNavigationTarget(user.id, user.email);
+      return { success: true, data: { redirectTo } };
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : "An unexpected error occurred";
+      log.error("[IPC] Set new password error:", error);
       return { success: false, error: errorMessage };
     }
   });
@@ -1812,7 +1893,7 @@ function setupIPCHandlers() {
 
   ipcMain.handle("user:logout", async () => {
     try {
-      activeWorkspaceId = null;
+      resetAccountState();
       await sessionManager.clearUser();
       return { success: true };
     } catch (error) {
@@ -2040,6 +2121,9 @@ function setupIPCHandlers() {
       const userId = sessionManager.getUserId();
       if (!userId) {
         throw new Error("User not authenticated");
+      }
+      if (!net.isOnline()) {
+        throw new Error("Offline: workspaces cannot be loaded");
       }
       const workspaces = await workspaceService.getUserWorkspaces(userId);
       return { success: true, data: workspaces };
@@ -2292,6 +2376,21 @@ function setupIPCHandlers() {
             hasConnector: false,
             isComplete: false,
             currentStep: 1,
+          },
+        };
+      }
+
+      // Onboarding cannot be checked or done offline, so don't send a signed-in
+      // user there or hold the splash screen on requests that cannot succeed.
+      if (!net.isOnline()) {
+        return {
+          success: true,
+          data: {
+            hasTenant: true,
+            hasWorkspace: true,
+            hasConnector: false,
+            isComplete: true,
+            currentStep: 5,
           },
         };
       }
@@ -3290,6 +3389,7 @@ function setupIPCHandlers() {
   ipcMain.handle("connector:zoho-signin", async () => {
     try {
       if (!zohoService.isConfigured) throw new Error(ZOHO_UNAVAILABLE);
+      await oauthCallbackServer.ensureListening();
       const url = zohoService.getAuthUrl();
       await shell.openExternal(url);
       return { success: true };
@@ -3377,6 +3477,7 @@ function setupIPCHandlers() {
   // GitHub OAuth Sign In
   ipcMain.handle("connector:github-signin", async () => {
     try {
+      await oauthCallbackServer.ensureListening();
       const url = githubService.getAuthUrl();
       await shell.openExternal(url);
       return { success: true };

@@ -807,6 +807,11 @@ export default function OnboardingPage() {
                     <p className="text-caption">
                       Sign in with GitHub to connect a repository.
                     </p>
+                    {githubOAuthError && (
+                      <p className="text-xs text-red-300 bg-red-500/10 border border-red-500/25 rounded-md px-2 py-1.5">
+                        {githubOAuthError}
+                      </p>
+                    )}
                     <Button
                       onClick={handleGitHubSignIn}
                       variant="primary"
@@ -926,6 +931,11 @@ export default function OnboardingPage() {
                     <p className="text-caption">
                       Sign in with Zoho to connect a project.
                     </p>
+                    {zohoOAuthError && (
+                      <p className="text-xs text-red-300 bg-red-500/10 border border-red-500/25 rounded-md px-2 py-1.5">
+                        {zohoOAuthError}
+                      </p>
+                    )}
                     <Button
                       onClick={handleZohoSignIn}
                       variant="primary"

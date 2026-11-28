@@ -1,0 +1,298 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+type Handler = (event: unknown, args?: unknown) => Promise<any>;
+
+const app = vi.hoisted(() => ({
+  events: [] as string[],
+  handlers: new Map<string, Handler>(),
+  listeners: new Map<string, (...args: any[]) => unknown>(),
+  sent: [] as unknown[][],
+  user: null as { id: string; email: string } | null,
+}));
+
+const mocks = vi.hoisted(() => ({
+  openExternal: vi.fn(),
+  setUser: vi.fn(),
+  clearUser: vi.fn(),
+  createUser: vi.fn(),
+  setSession: vi.fn(),
+  setNewPassword: vi.fn(),
+  ensureListening: vi.fn(),
+  exchangeCodeForToken: vi.fn(),
+  saveHomePrefs: vi.fn(),
+}));
+
+vi.mock("electron", () => {
+  const noop = () => {};
+  return {
+    default: {
+      app: {
+        whenReady: async () => {},
+        requestSingleInstanceLock: () => true,
+        setAsDefaultProtocolClient: noop,
+        setPath: noop,
+        getPath: () => "/tmp/snapflow-test",
+        on: (name: string, listener: (...args: any[]) => unknown) =>
+          app.listeners.set(name, listener),
+        quit: noop,
+      },
+      ipcMain: {
+        on: noop,
+        handle: (channel: string, handler: Handler) => {
+          app.events.push(`handle:${channel}`);
+          app.handlers.set(channel, handler);
+        },
+      },
+      Tray: class {
+        setContextMenu = noop;
+        setToolTip = noop;
+      },
+      Menu: { setApplicationMenu: noop, buildFromTemplate: () => ({}) },
+      nativeImage: {
+        createFromPath: () => ({
+          resize: () => ({ setTemplateImage: noop }),
+        }),
+      },
+      protocol: {
+        registerSchemesAsPrivileged: noop,
+        registerFileProtocol: noop,
+      },
+      shell: { openExternal: mocks.openExternal },
+      screen: { on: noop },
+      globalShortcut: { register: () => true, unregisterAll: noop },
+      net: { isOnline: () => true },
+    },
+  };
+});
+vi.mock("electron-serve", () => ({ default: vi.fn() }));
+vi.mock("electron-log", () => ({
+  default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+vi.mock("electron-store", () => ({ default: class {} }));
+vi.mock("../../main/helpers", () => ({
+  createWindow: () => ({
+    maximize: () => {},
+    isMaximized: () => true,
+    isDestroyed: () => false,
+    isMinimized: () => false,
+    isVisible: () => true,
+    focus: () => {},
+    show: () => {},
+    on: () => {},
+    loadURL: async () => {
+      app.events.push("load");
+    },
+    webContents: {
+      on: () => {},
+      once: () => {},
+      isLoading: () => false,
+      openDevTools: () => {},
+      send: (...args: unknown[]) => app.sent.push(args),
+      session: { webRequest: { onHeadersReceived: () => {} } },
+    },
+  }),
+}));
+vi.mock("../../main/utils/callback-server", () => ({
+  CallbackServer: class {
+    ensureListening = mocks.ensureListening;
+  },
+}));
+vi.mock("../../main/utils/session", () => ({
+  sessionManager: {
+    initialize: async () => {},
+    onSessionEnded: () => {},
+    hasStoredSession: () => false,
+    getUser: () => app.user,
+    getUserId: () => app.user?.id ?? null,
+    getSessionExpiryTime: () => null,
+    setUser: mocks.setUser,
+    clearUser: mocks.clearUser,
+  },
+}));
+vi.mock("../../main/services/auth", () => ({
+  authService: {
+    createUser: mocks.createUser,
+    setSession: mocks.setSession,
+    setNewPassword: mocks.setNewPassword,
+    getSession: async () => ({ user: app.user }),
+  },
+}));
+vi.mock("../../main/utils/storage", () => ({
+  storageManager: { ensureDirectories: async () => {} },
+}));
+vi.mock("../../main/utils/supabase", () => ({
+  getSupabase: () => null,
+  getSupabaseAdmin: () => null,
+}));
+vi.mock("../../main/utils/secure-config", () => ({
+  secureConfig: { initialize: async () => {} },
+  getEnvStatus: () => ({ missing: [], missingOptional: [], loaded: {} }),
+}));
+vi.mock("../../main/services/tenant", () => ({
+  tenantService: { getTenantByOwner: async () => null },
+}));
+vi.mock("../../main/services/github", () => ({
+  githubService: {
+    getAuthUrl: () => "https://github.example/authorize",
+    exchangeCodeForToken: mocks.exchangeCodeForToken,
+  },
+}));
+vi.mock("../../main/services/settings", () => ({
+  captureScreenSettings: { getDefaultScreenId: () => null },
+  homeScreenSettings: {
+    get: () => ({ activeWorkspaceId: null }),
+    update: mocks.saveHomePrefs,
+  },
+}));
+vi.mock("../../main/services/debug-collector", () => ({
+  sessionManager: { getActiveSession: () => null },
+}));
+vi.mock("../../main/services/issues", () => ({ issueService: {} }));
+vi.mock("../../main/services/capture", () => ({ captureService: {} }));
+vi.mock("../../main/services/connectors", () => ({ connectorService: {} }));
+vi.mock("../../main/services/updater", () => ({ updaterService: {} }));
+vi.mock("../../main/services/sync", () => ({ syncService: {} }));
+vi.mock("../../main/services/workspace", () => ({ workspaceService: {} }));
+vi.mock("../../main/services/onboarding", () => ({ onboardingService: {} }));
+vi.mock("../../main/services/zoho", () => ({ zohoService: {} }));
+vi.mock("../../main/services/clipboard", () => ({ clipboardService: {} }));
+vi.mock("../../main/services/ai", () => ({ aiService: {}, AiService: {} }));
+
+const person = { id: "user-1", email: "person@example.com" };
+const RECOVERY_LINK =
+  "snapflow://auth/callback#access_token=a&refresh_token=r&type=recovery";
+
+const invoke = (channel: string, args?: unknown) =>
+  app.handlers.get(channel)!({}, args);
+
+const openLink = (url: string) =>
+  app.listeners.get("open-url")!({ preventDefault: () => {} }, url);
+
+const navigations = () =>
+  app.sent.filter(([channel]) => channel === "navigate").map(([, to]) => to);
+
+async function start(beforeReady?: () => void) {
+  await import("../../main/main");
+  beforeReady?.();
+  await vi.waitFor(() => expect(mocks.ensureListening).toHaveBeenCalled());
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+describe("main process startup and sign-in", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    app.events.length = 0;
+    app.sent.length = 0;
+    app.handlers.clear();
+    app.listeners.clear();
+    app.user = null;
+    mocks.ensureListening.mockResolvedValue(undefined);
+    mocks.clearUser.mockResolvedValue(undefined);
+    mocks.setSession.mockResolvedValue({ user: person });
+    mocks.setUser.mockImplementation(async (user) => {
+      app.user = user;
+    });
+  });
+
+  it("registers every handler before loading the window", async () => {
+    await start();
+
+    const firstLoad = app.events.indexOf("load");
+    const handlersAfterLoad = app.events
+      .slice(firstLoad)
+      .filter((event) => event.startsWith("handle:"));
+    expect(firstLoad).toBeGreaterThan(0);
+    expect(handlersAfterLoad).toEqual([]);
+  });
+
+  it("does not sign in an account that still needs confirmation", async () => {
+    mocks.createUser.mockResolvedValue({
+      user: person,
+      needsEmailConfirmation: true,
+    });
+    await start();
+
+    const result = await invoke("user:create", {
+      name: "Person",
+      email: person.email,
+      password: "password-1",
+    });
+
+    expect(result).toEqual({
+      success: true,
+      data: { needsEmailConfirmation: true, email: person.email },
+    });
+    expect(mocks.setUser).not.toHaveBeenCalled();
+  });
+
+  it("handles an email link that launched the app", async () => {
+    await start(() => openLink(RECOVERY_LINK));
+
+    await vi.waitFor(() => expect(navigations()).toEqual(["/reset-password"]));
+    expect(mocks.setSession).toHaveBeenCalledWith("a", "r");
+  });
+
+  it("sets a new password only after a reset link", async () => {
+    await start();
+    app.user = person;
+    const refused = await invoke("user:set-new-password", {
+      password: "password-2",
+    });
+    expect(refused.success).toBe(false);
+    expect(mocks.setNewPassword).not.toHaveBeenCalled();
+
+    openLink(RECOVERY_LINK);
+    await vi.waitFor(() => expect(navigations()).toEqual(["/reset-password"]));
+    const accepted = await invoke("user:set-new-password", {
+      password: "password-2",
+    });
+
+    expect(accepted).toEqual({
+      success: true,
+      data: { redirectTo: "/onboarding" },
+    });
+    expect(mocks.setNewPassword).toHaveBeenCalledWith("password-2");
+  });
+
+  it("shows why an expired email link did not work", async () => {
+    await start();
+
+    openLink(
+      "snapflow://auth/callback#error=access_denied&error_description=Email+link+has+expired"
+    );
+
+    await vi.waitFor(() =>
+      expect(app.sent).toContainEqual([
+        "user-oauth-error",
+        "Email link has expired",
+      ])
+    );
+    expect(mocks.setSession).not.toHaveBeenCalled();
+  });
+
+  it("reports a callback port clash instead of opening the browser", async () => {
+    mocks.ensureListening.mockRejectedValue(new Error("Port 3000 is in use"));
+    await start();
+
+    const result = await invoke("connector:github-signin");
+
+    expect(result).toEqual({ success: false, error: "Port 3000 is in use" });
+    expect(mocks.openExternal).not.toHaveBeenCalled();
+  });
+
+  it("clears the previous account's workspace on sign-out", async () => {
+    await start();
+    await invoke("workspace:set-active", { workspaceId: "ws-previous" });
+
+    await invoke("user:logout");
+
+    expect(await invoke("workspace:get-active")).toEqual({
+      success: true,
+      data: null,
+    });
+    expect(mocks.saveHomePrefs).toHaveBeenLastCalledWith({
+      activeWorkspaceId: null,
+    });
+  });
+});
