@@ -367,7 +367,7 @@ export default function HomePage() {
 
       // The activeWorkspace?.id effect loads the snaps of the one activated.
       await activateWorkspace(wsResult);
-      if (!useStore.getState().activeWorkspace) setLoading(false);
+      if (!useStore.getState().activeWorkspace) await loadSnapsForWorkspace();
     } catch (error) {
       console.error("[Home] Failed to load data:", error);
       window.api.showNotification("SnapFlow", "Failed to load data");

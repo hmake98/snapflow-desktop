@@ -42,10 +42,8 @@ const sessionStore = new Store<SessionCache>({
 
 // How long startup waits for the network before using the cached user.
 const STARTUP_WAIT_MS = 2_000;
-// Time from launch shared by startup restore and the server checks made in it.
+// How long after launch server checks will wait for a pending startup restore.
 const STARTUP_LIMIT_MS = 5_000;
-// How long a server check may take after that.
-const LATER_CHECK_LIMIT_MS = 3_000;
 
 // ─── SessionManager ───────────────────────────────────────────────────────────
 
@@ -59,6 +57,7 @@ class SessionManager {
   // Bumped on sign-in and sign-out so a slow startup restore cannot undo them.
   private accountVersion = 0;
   private sessionEndedHandler: (() => void) | null = null;
+  private accountDroppedHandler: (() => void) | null = null;
 
   // ── Startup ────────────────────────────────────────────────────────────────
 
@@ -190,6 +189,14 @@ class SessionManager {
     this.sessionEndedHandler = handler;
   }
 
+  /**
+   * Register a callback for a stored account that is rejected, or replaced by a
+   * different one.
+   */
+  onAccountDropped(handler: () => void): void {
+    this.accountDroppedHandler = handler;
+  }
+
   // ── Auth state listener ────────────────────────────────────────────────────
 
   private attachAuthListener(): void {
@@ -245,7 +252,6 @@ class SessionManager {
   async setUser(user: AuthUser): Promise<void> {
     this.accountVersion++;
     this.restored = Promise.resolve();
-    this.startupDeadline = 0;
     await this.applyUser(user);
     this.attachAuthListener();
 
@@ -274,30 +280,28 @@ class SessionManager {
 
   /**
    * Run a server check for the signed-in user once startup restore has settled.
-   * Rejects when offline, signed out, or out of time.
+   * Rejects when offline, signed out, or restore outlasts the startup time.
    */
   async afterRestore<T>(check: (userId: string) => Promise<T>): Promise<T> {
     if (!net.isOnline()) throw new Error("Server unreachable: offline");
 
-    const startupTimeLeft = this.startupDeadline - Date.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const limit = new Promise<never>((_, reject) => {
       timer = setTimeout(
         () => reject(new Error("Server unreachable: timed out")),
-        startupTimeLeft > 0 ? startupTimeLeft : LATER_CHECK_LIMIT_MS
+        Math.max(0, this.startupDeadline - Date.now())
       );
-    });
-    const result = this.restored.then(() => {
-      const userId = this.getUserId();
-      if (!userId) throw new Error("User not authenticated");
-      return check(userId);
     });
 
     try {
-      return await Promise.race([result, limit]);
+      await Promise.race([this.restored, limit]);
     } finally {
       clearTimeout(timer);
     }
+
+    const userId = this.getUserId();
+    if (!userId) throw new Error("User not authenticated");
+    return check(userId);
   }
 
   /**
@@ -340,6 +344,7 @@ class SessionManager {
 
   private endSession(): void {
     const wasSignedIn = this.currentUser !== null;
+    if (wasSignedIn || this.hasStoredSession()) this.accountDroppedHandler?.();
     this.clearLocalState();
     if (wasSignedIn) this.sessionEndedHandler?.();
   }
@@ -354,6 +359,8 @@ class SessionManager {
    * and write the user profile to the cache store.
    */
   private async applyUser(user: AuthUser): Promise<void> {
+    const previous = this.getCachedUser();
+    if (previous && previous.id !== user.id) this.accountDroppedHandler?.();
     this.currentUser = user;
     storageManager.setCurrentUser(user.id);
     await storageManager.ensureDirectories();

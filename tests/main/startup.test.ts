@@ -10,6 +10,7 @@ const app = vi.hoisted(() => ({
   sent: [] as unknown[][],
   user: null as { id: string; email: string } | null,
   supabase: null as unknown,
+  dropAccount: () => {},
 }));
 
 const mocks = vi.hoisted(() => ({
@@ -103,6 +104,7 @@ vi.mock("../../main/utils/session", () => ({
   sessionManager: {
     initialize: async () => {},
     onSessionEnded: () => {},
+    onAccountDropped: (handler: () => void) => (app.dropAccount = handler),
     hasStoredSession: () => false,
     getUser: () => app.user,
     getUserId: () => app.user?.id ?? null,
@@ -375,6 +377,21 @@ describe("main process startup and sign-in", () => {
     expect(
       await invoke("user:set-new-password", { password: "password-2" })
     ).toEqual({ success: true, data: { redirectTo: "/home" } });
+  });
+
+  it("clears the saved workspace when the account is dropped", async () => {
+    await start();
+    await invoke("workspace:set-active", { workspaceId: "ws-previous" });
+
+    app.dropAccount();
+
+    expect(await invoke("workspace:get-active")).toEqual({
+      success: true,
+      data: null,
+    });
+    expect(mocks.saveHomePrefs).toHaveBeenLastCalledWith({
+      activeWorkspaceId: null,
+    });
   });
 
   it("clears the previous account's workspace on sign-out", async () => {

@@ -150,7 +150,7 @@ let pendingAuthLink: string | null = null;
 
 const oauthCallbackServer = new CallbackServer(createCallbackHandler());
 
-/** Drop everything held in memory for the account that is signing out. */
+/** Drop everything held for the account that is going away. */
 function resetAccountState(): void {
   activeWorkspaceId = null;
   passwordRecoveryUserId = null;
@@ -1436,8 +1436,8 @@ if (app && app.requestSingleInstanceLock) {
       // before any window exists.
       setupIPCHandlers();
 
+      sessionManager.onAccountDropped(resetAccountState);
       sessionManager.onSessionEnded(() => {
-        resetAccountState();
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send("session-expired");
         }

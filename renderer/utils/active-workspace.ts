@@ -3,8 +3,9 @@ import type { Workspace, WorkspaceWithRole } from "../types";
 
 /**
  * Applies a workspace list result to the store. A loaded list opens the saved
- * workspace, or else the first. Without a list, and with none open, the saved
- * one is opened by ID with no role, which is enough to show its local snaps.
+ * workspace, or else the first. Without a list, the saved one stays open, or is
+ * opened by ID with no role, which is enough to show its local snaps. Anything
+ * else that was open is closed.
  */
 export async function activateWorkspace(result: {
   success: boolean;
@@ -16,17 +17,17 @@ export async function activateWorkspace(result: {
     useStore.getState();
 
   if (!result.success) {
-    if (!activeWorkspace && savedId) {
-      setActiveWorkspace({ id: savedId } as Workspace);
+    if (savedId !== activeWorkspace?.id) {
+      setActiveWorkspace(savedId ? ({ id: savedId } as Workspace) : null);
+      setCurrentUserRole(null);
     }
     return;
   }
 
   const list = result.data ?? [];
   const workspace = list.find((w) => w.id === savedId) ?? list[0];
-  if (!workspace) return;
 
-  setActiveWorkspace(workspace);
-  setCurrentUserRole(workspace.role ?? null);
-  await window.api.setActiveWorkspace(workspace.id);
+  setActiveWorkspace(workspace ?? null);
+  setCurrentUserRole(workspace?.role ?? null);
+  if (workspace) await window.api.setActiveWorkspace(workspace.id);
 }

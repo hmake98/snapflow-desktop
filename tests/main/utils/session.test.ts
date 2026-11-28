@@ -228,10 +228,9 @@ describe("session across launches", () => {
       -2 * HOUR,
       () => Promise.reject(new Error("net::ERR_NAME_NOT_RESOLVED")),
     ],
-    ["a valid", "answers 503", HOUR, async () => reply({}, 503)],
     ["a valid", "does not answer", HOUR, noAnswer],
   ])(
-    "bounds checks, still signed in, when %s token meets a server that %s",
+    "gives up on checks, still signed in, when %s token meets a server that %s",
     async (_token, _server, expiresIn, fetch) => {
       seedSession(nowSeconds() + expiresIn);
       network.fetch.mockImplementation(fetch);
@@ -241,6 +240,8 @@ describe("session across launches", () => {
         if (error) throw new Error(error.message);
       };
       const failed = vi.fn();
+      const dropped = vi.fn();
+      sessionManager.onAccountDropped(dropped);
       void sessionManager.initialize();
       await vi.advanceTimersByTimeAsync(2_100);
 
@@ -249,9 +250,10 @@ describe("session across launches", () => {
       expect(failed).toHaveBeenCalledTimes(1);
 
       sessionManager.afterRestore(query).catch(failed);
-      await vi.advanceTimersByTimeAsync(3_000);
+      await vi.advanceTimersByTimeAsync(1);
       expect(failed).toHaveBeenCalledTimes(2);
       expect(sessionManager.getUserId()).toBe(remoteUser.id);
+      expect(dropped).not.toHaveBeenCalled();
 
       serverOnline();
       await vi.advanceTimersByTimeAsync(3 * 60_000);
@@ -264,17 +266,64 @@ describe("session across launches", () => {
     }
   );
 
-  it("does not count startup time against a check after sign-in", async () => {
+  const slowCheck = () =>
+    new Promise((resolve) => setTimeout(() => resolve("done"), 20_000));
+
+  it("lets a check run its course once restore has settled", async () => {
+    seedSession(nowSeconds() + HOUR);
+    serverOnline();
+    const { sessionManager } = await load();
+    await settle(sessionManager.initialize(), 100);
+
+    const check = sessionManager.afterRestore(slowCheck);
+
+    await expect(settle(check, 20_000)).resolves.toBe("done");
+  });
+
+  it("does not limit a check after sign-in", async () => {
+    seedSession(nowSeconds() - 2 * HOUR);
+    network.fetch.mockImplementation(noAnswer);
+    const { sessionManager, authService } = await load();
+    void sessionManager.initialize();
+    await vi.advanceTimersByTimeAsync(2_100);
+
+    await sessionManager.setUser(authService.mapSessionUser(remoteUser as any));
+    const check = sessionManager.afterRestore(slowCheck);
+
+    await expect(settle(check, 20_000)).resolves.toBe("done");
+  });
+
+  it("drops the account when its stored session is rejected at launch", async () => {
+    seedSession(nowSeconds() - 2 * HOUR);
+    serverRejectsSession();
+    const { sessionManager } = await load();
+    const dropped = vi.fn();
+    const ended = vi.fn();
+    sessionManager.onAccountDropped(dropped);
+    sessionManager.onSessionEnded(ended);
+
+    await settle(sessionManager.initialize(), 100);
+
+    expect(dropped).toHaveBeenCalledTimes(1);
+    expect(ended).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the same account", remoteUser.id, 0],
+    ["a different account", "user-2", 1],
+  ])("on sign-in by %s, drops accordingly", async (_, id, times) => {
+    seedSession(nowSeconds() + HOUR);
     serverOnline();
     const { sessionManager, authService } = await load();
-    await settle(sessionManager.initialize(), 4_900);
-    await sessionManager.setUser(authService.mapSessionUser(remoteUser as any));
+    const dropped = vi.fn();
+    sessionManager.onAccountDropped(dropped);
+    await settle(sessionManager.initialize(), 100);
 
-    const check = sessionManager.afterRestore(
-      () => new Promise((resolve) => setTimeout(() => resolve("done"), 1_000))
+    await sessionManager.setUser(
+      authService.mapSessionUser({ ...remoteUser, id } as any)
     );
 
-    await expect(settle(check, 1_000)).resolves.toBe("done");
+    expect(dropped).toHaveBeenCalledTimes(times);
   });
 
   it("does not hold a check while offline", async () => {

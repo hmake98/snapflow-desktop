@@ -53,6 +53,29 @@ describe("activateWorkspace", () => {
     expect(opened()).toEqual({ workspace: list[1], role: "admin" });
   });
 
+  it.each([
+    ["nothing is saved", null, null],
+    ["another one is saved", "ws-other", { id: "ws-other" }],
+  ])(
+    "closes the open workspace and role if the list fails and %s",
+    async (_, saved, expected) => {
+      await activateWorkspace(loaded);
+      getActiveWorkspaceId.mockResolvedValue({ success: true, data: saved });
+
+      await activateWorkspace(failed);
+
+      expect(opened()).toEqual({ workspace: expected, role: null });
+    }
+  );
+
+  it("closes the open workspace if the loaded list is empty", async () => {
+    await activateWorkspace(loaded);
+
+    await activateWorkspace({ success: true, data: [] });
+
+    expect(opened()).toEqual({ workspace: null, role: null });
+  });
+
   it("opens and saves the first workspace if none is saved", async () => {
     getActiveWorkspaceId.mockResolvedValue({ success: true, data: null });
 
