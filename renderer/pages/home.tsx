@@ -80,6 +80,9 @@ function formatBugReportMarkdown(report: BugReport): string {
 // Module-level so it survives page navigation remounts.
 const syncedWorkspaces = new Set<string>();
 
+const DELETED_FILES_WARNING =
+  "Deleting a snap removes its files from SnapFlow cloud storage, so screenshots embedded in GitHub or Zoho items from those files will stop loading and cannot be restored, even if the tracker item is kept.";
+
 // ─── Home Page ─────────────────────────────────────────────────────────────────
 
 export default function HomePage() {
@@ -120,6 +123,10 @@ export default function HomePage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [issueToDelete, setIssueToDelete] = useState<string | null>(null);
+  // Tracker records left behind by a deleted snap, awaiting their own confirmation
+  const [trackerLinks, setTrackerLinks] = useState<
+    NonNullable<Issue["syncedTo"]>
+  >([]);
   const [previewDialogOpen, setPreviewDialogOpen] = useState(false);
   const [previewIssue, setPreviewIssue] = useState<Issue | null>(null);
   const [tagsFilter, setTagsFilter] = useState<string[]>([]);
@@ -389,8 +396,8 @@ export default function HomePage() {
       updateIssue(issue.id, { syncStatus: "syncing" });
       const result = await window.api.syncIssue(issue.id, connectorId);
       if (result.success) {
-        const message = result.data?.message || "Successfully synced to GitHub";
-        window.api.showNotification("Synced to GitHub", message);
+        const message = result.data?.message || "GitHub sync finished";
+        window.api.showNotification("GitHub Sync", message);
         // Lightweight refresh — no need to re-run auth/onboarding checks.
         loadSnapsForWorkspace(activeWorkspace?.id);
       } else {
@@ -432,6 +439,7 @@ export default function HomePage() {
         deleteIssue(issueToDelete);
         setDeleteDialogOpen(false);
         setIssueToDelete(null);
+        setTrackerLinks(result.data?.trackerLinks ?? []);
         if (result.warnings?.length) {
           window.api.showNotification(
             "Deleted with warnings",
@@ -452,11 +460,38 @@ export default function HomePage() {
     }
   };
 
+  const handleRemoveFromTracker = async () => {
+    const links = trackerLinks;
+    setTrackerLinks([]);
+
+    try {
+      const result = await window.api.deleteFromTracker(links);
+      const problems = result.success
+        ? result.warnings?.join(", ")
+        : result.error || "Could not update the tracker";
+      if (problems) {
+        window.api.showNotification("Tracker Update Failed", problems);
+      }
+    } catch {
+      window.api.showNotification(
+        "Tracker Update Failed",
+        "An error occurred while updating the tracker"
+      );
+    }
+  };
+
+  const notifyTrackerWarnings = (warnings?: string[]) => {
+    if (warnings?.length) {
+      window.api.showNotification("Saved in SnapFlow", warnings.join(". "));
+    }
+  };
+
   const handleUpdateTags = async (issueId: string, tags: string[]) => {
     try {
       const result = await window.api.updateIssue(issueId, { tags });
       if (result.success) {
         updateIssue(issueId, { tags });
+        notifyTrackerWarnings(result.warnings);
         if (previewIssue && previewIssue.id === issueId) {
           setPreviewIssue({ ...previewIssue, tags });
         }
@@ -482,6 +517,7 @@ export default function HomePage() {
       const result = await window.api.updateIssue(issueId, { description });
       if (result.success) {
         updateIssue(issueId, { description });
+        notifyTrackerWarnings(result.warnings);
         if (previewIssue && previewIssue.id === issueId) {
           setPreviewIssue({ ...previewIssue, description });
         }
@@ -520,6 +556,7 @@ export default function HomePage() {
       const result = await window.api.updateIssue(issueId, { title });
       if (result.success) {
         updateIssue(issueId, { title });
+        notifyTrackerWarnings(result.warnings);
         if (previewIssue && previewIssue.id === issueId) {
           setPreviewIssue({ ...previewIssue, title });
         }
@@ -1003,12 +1040,12 @@ export default function HomePage() {
           variant="ghost"
           size="sm"
           onClick={() => handleSelectConnector(connector.id)}
-          disabled={issue.syncStatus === "syncing" || isAlreadySynced}
+          disabled={issue.syncStatus === "syncing"}
           isLoading={issue.syncStatus === "syncing"}
           className={className}
           title={
             isAlreadySynced
-              ? `Already synced to ${connector.config?.projectName || connector.name}`
+              ? `Sync again to ${connector.config?.projectName || connector.name}`
               : `Sync to ${connector.config?.projectName || connector.name}`
           }
         >
@@ -1086,10 +1123,9 @@ export default function HomePage() {
                                 e.stopPropagation();
                                 handleSelectConnector(connector.id);
                               }}
-                              disabled={isAlreadySynced}
                               className={`w-full text-left px-4 py-3 rounded-lg transition-colors ${
                                 isAlreadySynced
-                                  ? "bg-green-500/20 text-green-400 cursor-default border border-green-500/30"
+                                  ? "bg-green-500/20 text-green-400 hover:bg-green-500/30 border border-green-500/30"
                                   : "bg-gray-800/50 hover:bg-gray-800 text-gray-100 border border-gray-700"
                               }`}
                             >
@@ -1145,8 +1181,8 @@ export default function HomePage() {
       const result = await window.api.syncIssueToZoho(issue.id, connectorId);
       if (result.success) {
         window.api.showNotification(
-          "Synced to Zoho",
-          "Issue successfully synced to Zoho Projects"
+          "Zoho Sync",
+          result.data?.message || "Zoho sync finished"
         );
         // Lightweight refresh — skip auth/onboarding.
         loadSnapsForWorkspace(activeWorkspace?.id);
@@ -1962,8 +1998,8 @@ export default function HomePage() {
             <DialogHeader>
               <DialogTitle>Delete Issue</DialogTitle>
               <DialogDescription>
-                Are you sure you want to delete this issue? This action cannot
-                be undone.
+                Are you sure you want to delete this issue from SnapFlow? This
+                action cannot be undone. {DELETED_FILES_WARNING}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
@@ -1975,6 +2011,43 @@ export default function HomePage() {
               </Button>
               <Button variant="danger" onClick={handleDeleteIssue}>
                 Delete
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Tracker removal is confirmed separately from deleting the snap */}
+        <Dialog
+          open={trackerLinks.length > 0}
+          onOpenChange={(open) => {
+            if (!open) setTrackerLinks([]);
+          }}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Also remove it from your tracker?</DialogTitle>
+              <DialogDescription>
+                The snap was deleted from SnapFlow. {DELETED_FILES_WARNING} You
+                can keep what was synced or remove it too:
+              </DialogDescription>
+            </DialogHeader>
+            <ul className="list-disc pl-5 text-sm text-gray-300 space-y-1">
+              {trackerLinks.map((link) => (
+                <li key={`${link.platform}-${link.externalId}`}>
+                  {link.platform === "zoho"
+                    ? "Permanently delete the Zoho bug. This cannot be undone."
+                    : `Close GitHub issue #${link.externalId}. It can be reopened.`}
+                </li>
+              ))}
+            </ul>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setTrackerLinks([])}>
+                Keep in tracker
+              </Button>
+              <Button variant="danger" onClick={handleRemoveFromTracker}>
+                {trackerLinks.some((link) => link.platform === "zoho")
+                  ? "Remove and delete permanently"
+                  : "Close issue"}
               </Button>
             </DialogFooter>
           </DialogContent>

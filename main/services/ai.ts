@@ -2,9 +2,9 @@
  * AI Service — multi-provider session description generator.
  *
  * Supported providers:
- *   groq      — Groq (LLaMA 4 Vision, free tier)
- *   openai    — OpenAI GPT-4o
- *   gemini    — Google Gemini 2.0 Flash (OpenAI-compat endpoint)
+ *   groq      — Groq (Qwen 3.8 27B, vision)
+ *   openai    — OpenAI GPT-4o mini
+ *   gemini    — Google Gemini 3.8 Flash (OpenAI-compat endpoint)
  *   anthropic — Anthropic Claude (claude-sonnet-4-6)
  *
  * Keys are stored locally in electron-store and never sent to SnapFlow servers.
@@ -24,13 +24,22 @@ interface ProviderConfig {
   label: string;
   model: string;
   baseURL?: string;
+  /** Most images the model accepts in one request */
+  maxImages?: number;
+  reasoningEffort?: "none" | "low";
+  /** Extra output tokens for models whose thinking counts against the limit */
+  reasoningTokens?: number;
 }
+
+const MAX_SESSION_IMAGES = 6;
 
 const PROVIDERS: Record<Provider, ProviderConfig> = {
   groq: {
     label: "Groq",
-    model: "meta-llama/llama-4-scout-17b-16e-instruct",
+    model: "qwen/qwen3.8-27b",
     baseURL: "https://api.groq.com/openai/v1",
+    maxImages: 3,
+    reasoningEffort: "none",
   },
   openai: {
     label: "OpenAI",
@@ -38,8 +47,10 @@ const PROVIDERS: Record<Provider, ProviderConfig> = {
   },
   gemini: {
     label: "Google Gemini",
-    model: "gemini-2.0-flash",
+    model: "gemini-3.8-flash",
     baseURL: "https://generativelanguage.googleapis.com/v1beta/openai/",
+    reasoningEffort: "low",
+    reasoningTokens: 2048,
   },
   anthropic: {
     label: "Anthropic Claude",
@@ -344,8 +355,7 @@ Severity guide: critical = crash/data loss/security; high = core feature broken;
     });
 
     const response = await client.chat.completions.create({
-      model: config.model,
-      max_tokens: 400,
+      ...this.completionOptions(config, 400),
       messages: [
         {
           role: "user",
@@ -376,7 +386,8 @@ Severity guide: critical = crash/data loss/security; high = core feature broken;
     });
 
     const imageContent: OpenAI.Chat.ChatCompletionContentPart[] = [];
-    for (const filePath of params.screenshotPaths.slice(0, 6)) {
+    const maxImages = config.maxImages ?? MAX_SESSION_IMAGES;
+    for (const filePath of params.screenshotPaths.slice(0, maxImages)) {
       try {
         const base64 = fs.readFileSync(filePath).toString("base64");
         imageContent.push({
@@ -400,14 +411,23 @@ Severity guide: critical = crash/data loss/security; high = core feature broken;
     ];
 
     const response = await client.chat.completions.create({
-      model: config.model,
-      max_tokens: 600,
+      ...this.completionOptions(config, 600),
       messages: [{ role: "user", content }],
     });
 
     const raw = response.choices[0]?.message?.content?.trim();
     if (!raw) throw new Error(`Empty response from ${config.label}.`);
     return this.parseReport(raw);
+  }
+
+  private completionOptions(config: ProviderConfig, answerTokens: number) {
+    return {
+      model: config.model,
+      max_tokens: answerTokens + (config.reasoningTokens ?? 0),
+      ...(config.reasoningEffort
+        ? { reasoning_effort: config.reasoningEffort }
+        : {}),
+    };
   }
 
   // ── Anthropic Claude ────────────────────────────────────────────────────
@@ -419,7 +439,10 @@ Severity guide: critical = crash/data loss/security; high = core feature broken;
     const client = new Anthropic({ apiKey });
 
     const imageBlocks: Anthropic.ImageBlockParam[] = [];
-    for (const filePath of params.screenshotPaths.slice(0, 6)) {
+    for (const filePath of params.screenshotPaths.slice(
+      0,
+      MAX_SESSION_IMAGES
+    )) {
       try {
         const base64 = fs.readFileSync(filePath).toString("base64");
         imageBlocks.push({

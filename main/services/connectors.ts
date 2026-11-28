@@ -1,4 +1,5 @@
 import axios from "axios";
+import { createHash } from "crypto";
 import fs from "fs/promises";
 import path from "path";
 import { getSupabase } from "../utils/supabase";
@@ -12,6 +13,75 @@ import type {
 } from "../../renderer/types";
 
 const nanoid = customAlphabet("0123456789abcdefghijklmnopqrstuvwxyz", 8);
+
+/** Hashes of the text a tracker held right after SnapFlow last wrote it */
+export interface TrackerFingerprint {
+  title?: string;
+  body?: string;
+}
+
+export interface TrackerLink {
+  platform: string;
+  externalId: string;
+  url?: string;
+  connectorId?: string;
+  fingerprint?: TrackerFingerprint;
+}
+
+export interface TrackerSnap {
+  title: string;
+  description?: string;
+  filePath: string;
+  cloudFileUrl?: string;
+  syncedTo?: TrackerLink[];
+  tags?: string[];
+  sessionData?: {
+    duration: number;
+    screenshotCount: number;
+    eventCount: number;
+    cloudScreenshotUrls?: string[];
+    screenshotPaths?: string[];
+  };
+}
+
+/** The snap's text and tags as they were before a local edit */
+export interface PreviousSnapText {
+  title: string;
+  description?: string;
+  tags?: string[];
+}
+
+export interface TrackerUpdate {
+  fingerprint: TrackerFingerprint;
+  updated: Array<"title" | "description">;
+  /** Fields left as they are on the tracker */
+  kept: Array<"title" | "description">;
+  unconfirmed: Array<"title" | "description">;
+}
+
+function fingerprintOf(text: string | null | undefined): string {
+  const normalized = (text ?? "").replace(/\r\n/g, "\n").trim();
+  return createHash("sha256").update(normalized).digest("hex");
+}
+
+export function keptNotice(name: string, kept: TrackerUpdate["kept"]) {
+  return `${name} ${kept.join(" and ")} left unchanged, as it may have been edited there`;
+}
+
+export function unconfirmedNotice(
+  name: string,
+  unconfirmed: TrackerUpdate["unconfirmed"]
+) {
+  const them = unconfirmed.length > 1 ? "those fields" : "that field";
+  return `${name} ${unconfirmed.join(" and ")} sent but could not be confirmed, so later updates to ${them} may be left unchanged`;
+}
+
+function changedFields(issue: TrackerSnap, previous: PreviousSnapText) {
+  return {
+    title: previous.title !== issue.title,
+    body: (previous.description ?? "") !== (issue.description ?? ""),
+  };
+}
 
 export class ConnectorService {
   /**
@@ -439,27 +509,150 @@ export class ConnectorService {
     }
   }
 
+  private githubText(issue: TrackerSnap): string {
+    let body = issue.description || "No description provided.";
+
+    // Append session metadata block if this is a session snap
+    if (issue.sessionData) {
+      const sd = issue.sessionData;
+      const durationSec = Math.round(sd.duration / 1000);
+      body += `\n\n---\n**Session Summary**\n`;
+      body += `- Duration: ${durationSec}s\n`;
+      body += `- Screenshots: ${sd.screenshotCount}\n`;
+      body += `- Events captured: ${sd.eventCount}\n`;
+    }
+
+    return body;
+  }
+
+  private async githubBody(
+    connector: Connector,
+    issue: TrackerSnap,
+    issueNumber: number
+  ): Promise<string> {
+    let body = this.githubText(issue);
+
+    // For session snaps: embed all cloud screenshot URLs
+    if (issue.sessionData?.cloudScreenshotUrls?.length) {
+      body += `\n\n## Screenshots\n\n`;
+      issue.sessionData.cloudScreenshotUrls.forEach((url, i) => {
+        body += `**${i + 1}.** ![Screenshot ${i + 1}](${url})\n\n`;
+      });
+    } else {
+      let mediaUrl = issue.cloudFileUrl;
+      if (!mediaUrl && issue.filePath) {
+        mediaUrl = await this.uploadScreenshotToGitHub(
+          connector,
+          issue.filePath,
+          issueNumber
+        );
+      }
+      if (mediaUrl) {
+        body += `\n\n## Screenshot\n\n![Screenshot](${mediaUrl})`;
+      }
+    }
+
+    return body;
+  }
+
+  private findGitHubLink(
+    connector: Connector,
+    issue: TrackerSnap
+  ): TrackerLink | undefined {
+    const { owner, repo } = connector.config as GitHubConnectorConfig;
+    return issue.syncedTo?.find(
+      (sync) =>
+        sync.platform === "github" && sync.url?.includes(`${owner}/${repo}`)
+    );
+  }
+
+  /**
+   * Update an existing GitHub issue without replacing anything edited there.
+   * A title or body is written only while GitHub still holds what SnapFlow
+   * last wrote, and labels are only added, never removed.
+   */
+  private async updateGitHubIssue(
+    connector: Connector,
+    issue: TrackerSnap,
+    link: TrackerLink,
+    previous: PreviousSnapText,
+    changed: { title: boolean; body: boolean }
+  ): Promise<TrackerUpdate> {
+    const config = connector.config as GitHubConnectorConfig;
+    const issueNumber = parseInt(link.externalId, 10);
+    const issueUrl = `https://api.github.com/repos/${config.owner}/${config.repo}/issues/${issueNumber}`;
+    const request = {
+      headers: {
+        Authorization: `Bearer ${config.accessToken}`,
+        Accept: "application/vnd.github.v3+json",
+        "Content-Type": "application/json",
+      },
+    };
+    const fingerprint: TrackerFingerprint = {};
+    const updated: TrackerUpdate["updated"] = [];
+    const kept: TrackerUpdate["kept"] = [];
+
+    const current =
+      changed.title || changed.body
+        ? (await axios.get(issueUrl, request)).data
+        : undefined;
+
+    const previousTags = previous.tags ?? [];
+    const added = (issue.tags ?? []).filter(
+      (tag) => !previousTags.includes(tag)
+    );
+    if (added.length > 0) {
+      await axios.post(`${issueUrl}/labels`, { labels: added }, request);
+    }
+
+    const patch: { title?: string; body?: string } = {};
+
+    if (changed.title) {
+      const held = fingerprintOf(current.title);
+      if (held === fingerprintOf(issue.title)) {
+        fingerprint.title = held;
+      } else if (
+        held === (link.fingerprint?.title ?? fingerprintOf(previous.title))
+      ) {
+        patch.title = issue.title;
+      } else {
+        kept.push("title");
+      }
+    }
+
+    if (changed.body) {
+      if (fingerprintOf(current.body) === link.fingerprint?.body) {
+        const body = await this.githubBody(connector, issue, issueNumber);
+        if (fingerprintOf(body) !== link.fingerprint.body) patch.body = body;
+      } else {
+        kept.push("description");
+      }
+    }
+
+    if (Object.keys(patch).length > 0) {
+      const { data } = await axios.patch(issueUrl, patch, request);
+      if (patch.title !== undefined) {
+        fingerprint.title = fingerprintOf(data.title ?? patch.title);
+        updated.push("title");
+      }
+      if (patch.body !== undefined) {
+        fingerprint.body = fingerprintOf(data.body ?? patch.body);
+        updated.push("description");
+      }
+    }
+
+    return { fingerprint, updated, kept, unconfirmed: [] };
+  }
+
   /**
    * Sync issue to GitHub
    */
   async syncToGitHub(
     connector: Connector,
-    issue: {
-      title: string;
-      description?: string;
-      filePath: string;
-      cloudFileUrl?: string;
-      syncedTo?: Array<{ platform: string; externalId: string; url?: string }>;
-      tags?: string[];
-      sessionData?: {
-        duration: number;
-        screenshotCount: number;
-        eventCount: number;
-        cloudScreenshotUrls?: string[];
-        screenshotPaths?: string[];
-      };
-    }
-  ): Promise<{ issueNumber: number; url: string; isUpdate: boolean }> {
+    issue: TrackerSnap
+  ): Promise<
+    TrackerUpdate & { issueNumber: number; url: string; isUpdate: boolean }
+  > {
     const config = connector.config as {
       owner: string;
       repo: string;
@@ -472,69 +665,22 @@ export class ConnectorService {
 
     try {
       // Check if already synced to this GitHub repo
-      const existingSync = issue.syncedTo?.find(
-        (sync) =>
-          sync.platform === "github" &&
-          sync.url?.includes(`${config.owner}/${config.repo}`)
-      );
+      const existingSync = this.findGitHubLink(connector, issue);
 
-      let body = issue.description || "No description provided.";
-      const labels = issue.tags || [];
-      const issueNumber = existingSync?.externalId
-        ? parseInt(existingSync.externalId, 10)
-        : null;
-
-      // Append session metadata block if this is a session snap
-      if (issue.sessionData) {
-        const sd = issue.sessionData;
-        const durationSec = Math.round(sd.duration / 1000);
-        body += `\n\n---\n**Session Summary**\n`;
-        body += `- Duration: ${durationSec}s\n`;
-        body += `- Screenshots: ${sd.screenshotCount}\n`;
-        body += `- Events captured: ${sd.eventCount}\n`;
-      }
-
-      if (issueNumber) {
+      if (existingSync?.externalId) {
         try {
-          // For session snaps: embed all cloud screenshot URLs
-          if (issue.sessionData?.cloudScreenshotUrls?.length) {
-            body += `\n\n## Screenshots\n\n`;
-            issue.sessionData.cloudScreenshotUrls.forEach((url, i) => {
-              body += `**${i + 1}.** ![Screenshot ${i + 1}](${url})\n\n`;
-            });
-          } else {
-            let mediaUrl = issue.cloudFileUrl;
-            if (!mediaUrl && issue.filePath) {
-              mediaUrl = await this.uploadScreenshotToGitHub(
-                connector,
-                issue.filePath,
-                issueNumber
-              );
-            }
-            if (mediaUrl) {
-              body += `\n\n## Screenshot\n\n![Screenshot](${mediaUrl})`;
-            }
-          }
-
-          const response = await axios.patch(
-            `https://api.github.com/repos/${config.owner}/${config.repo}/issues/${issueNumber}`,
-            {
-              title: issue.title,
-              body,
-              labels,
-            },
-            {
-              headers: {
-                Authorization: `Bearer ${config.accessToken}`,
-                Accept: "application/vnd.github.v3+json",
-                "Content-Type": "application/json",
-              },
-            }
+          const update = await this.updateGitHubIssue(
+            connector,
+            issue,
+            existingSync,
+            issue,
+            { title: true, body: true }
           );
 
           return {
-            issueNumber: response.data.number,
-            url: response.data.html_url,
+            ...update,
+            issueNumber: parseInt(existingSync.externalId, 10),
+            url: existingSync.url,
             isUpdate: true,
           };
         } catch (updateError) {
@@ -548,12 +694,13 @@ export class ConnectorService {
 
       // Create new issue
       {
+        const body = this.githubText(issue);
         const response = await axios.post(
           `https://api.github.com/repos/${config.owner}/${config.repo}/issues`,
           {
             title: issue.title,
             body,
-            labels,
+            labels: issue.tags || [],
           },
           {
             headers: {
@@ -567,30 +714,15 @@ export class ConnectorService {
         const newIssueNumber = response.data.number;
         const issueUrl = response.data.html_url;
 
-        let updatedBody = body;
-
-        // For session snaps: embed all cloud screenshot URLs
-        if (issue.sessionData?.cloudScreenshotUrls?.length) {
-          updatedBody += `\n\n## Screenshots\n\n`;
-          issue.sessionData.cloudScreenshotUrls.forEach((url, i) => {
-            updatedBody += `**${i + 1}.** ![Screenshot ${i + 1}](${url})\n\n`;
-          });
-        } else {
-          let mediaUrl = issue.cloudFileUrl;
-          if (!mediaUrl && issue.filePath) {
-            mediaUrl = await this.uploadScreenshotToGitHub(
-              connector,
-              issue.filePath,
-              newIssueNumber
-            );
-          }
-          if (mediaUrl) {
-            updatedBody += `\n\n## Screenshot\n\n![Screenshot](${mediaUrl})`;
-          }
-        }
+        const updatedBody = await this.githubBody(
+          connector,
+          issue,
+          newIssueNumber
+        );
+        let storedBody: string = response.data.body ?? body;
 
         if (updatedBody !== body) {
-          await axios.patch(
+          const patched = await axios.patch(
             `https://api.github.com/repos/${config.owner}/${config.repo}/issues/${newIssueNumber}`,
             { body: updatedBody },
             {
@@ -601,12 +733,20 @@ export class ConnectorService {
               },
             }
           );
+          storedBody = patched.data.body ?? updatedBody;
         }
 
         return {
           issueNumber: newIssueNumber,
           url: issueUrl,
           isUpdate: false,
+          fingerprint: {
+            title: fingerprintOf(response.data.title ?? issue.title),
+            body: fingerprintOf(storedBody),
+          },
+          updated: [],
+          kept: [],
+          unconfirmed: [],
         };
       }
     } catch (error) {
@@ -648,31 +788,228 @@ export class ConnectorService {
   }
 
   /**
+   * Call the Zoho API for a connector, refreshing an expired access token once
+   */
+  private async withZohoToken<T>(
+    connector: Connector,
+    call: (accessToken: string) => Promise<T>
+  ): Promise<T> {
+    const config = connector.config as ZohoConnectorConfig;
+
+    // Set accounts server if present (for region-specific API calls)
+    if (config.accountsServer || config.apiDomain) {
+      let accountsServerUrl = config.accountsServer;
+      let apiDomain = config.apiDomain;
+
+      // If apiDomain is a full URL, extract just the hostname
+      if (apiDomain && apiDomain.includes("://")) {
+        try {
+          const url = new URL(apiDomain);
+          apiDomain = url.hostname;
+        } catch (_e) {
+          log.warn("[Zoho] Failed to parse apiDomain as URL:", apiDomain);
+        }
+      }
+
+      // If we don't have accountsServer but have apiDomain, construct it
+      if (!accountsServerUrl && apiDomain) {
+        accountsServerUrl = `https://accounts.${apiDomain}`;
+      }
+
+      // Set the service with proper values
+      if (accountsServerUrl) {
+        zohoService.setAccountsServer(accountsServerUrl, apiDomain);
+      }
+    }
+
+    try {
+      return await call(config.accessToken);
+    } catch (error) {
+      // ZohoService wraps request errors, keeping the response on the cause
+      const status =
+        error.response?.status ?? (error.cause as any)?.response?.status;
+      if (status !== 401 || !config.refreshToken) throw error;
+
+      let accessToken: string;
+      try {
+        accessToken = await zohoService.refreshAccessToken(config.refreshToken);
+      } catch (refreshError) {
+        log.error("[Zoho] Failed to refresh access token:", refreshError);
+        throw new Error(
+          "Zoho access token expired and could not be refreshed. Please reconnect in Settings.",
+          { cause: refreshError }
+        );
+      }
+      connector.config = { ...config, accessToken };
+
+      // Update the connector with the new token
+      try {
+        await this.updateConnector(connector.id, { config: connector.config });
+      } catch (saveError) {
+        log.warn("[Zoho] Could not save refreshed access token:", saveError);
+      }
+
+      return await call(accessToken);
+    }
+  }
+
+  private zohoDescription(issue: TrackerSnap): string {
+    // Build description with session metadata and screenshots (Zoho uses HTML)
+    let description = issue.description || "Screenshot captured from SnapFlow";
+    if (issue.sessionData) {
+      const sd = issue.sessionData;
+      const durationSec = Math.round(sd.duration / 1000);
+      description +=
+        `<br/><br/><strong>Session Summary</strong><br/>` +
+        `Duration: ${durationSec}s<br/>` +
+        `Screenshots: ${sd.screenshotCount}<br/>` +
+        `Events captured: ${sd.eventCount}`;
+
+      if (sd.cloudScreenshotUrls?.length) {
+        description += `<br/><br/><strong>Screenshots:</strong><br/>`;
+        sd.cloudScreenshotUrls.forEach((url, i) => {
+          description += `<strong>${i + 1}.</strong> <img src="${url}" style="max-width:600px;max-height:400px;" /><br/>`;
+        });
+      } else if (issue.cloudFileUrl) {
+        description += `<br/><br/><strong>Screenshot:</strong><br/><img src="${issue.cloudFileUrl}" style="max-width:600px;max-height:400px;" />`;
+      }
+    } else if (issue.cloudFileUrl) {
+      description += `<br/><br/><strong>Screenshot:</strong><br/><img src="${issue.cloudFileUrl}" style="max-width:600px;max-height:400px;" />`;
+    }
+    return description;
+  }
+
+  /**
+   * The bug's text as Zoho stores it, which may differ from what was sent.
+   * Returns nothing when it cannot be read, so it is never overwritten later.
+   */
+  private async readZohoFingerprint(
+    connector: Connector,
+    bugId: string
+  ): Promise<TrackerFingerprint> {
+    const config = connector.config as ZohoConnectorConfig;
+    try {
+      const bug = await this.withZohoToken(connector, (accessToken) =>
+        zohoService.getBug(
+          accessToken,
+          config.portalId,
+          config.projectId,
+          bugId
+        )
+      );
+      return {
+        title: bug.title === undefined ? undefined : fingerprintOf(bug.title),
+        body:
+          bug.description === undefined
+            ? undefined
+            : fingerprintOf(bug.description),
+      };
+    } catch (error) {
+      log.warn(
+        "[Zoho] Could not read bug back:",
+        error instanceof Error ? error.message : String(error)
+      );
+      return {};
+    }
+  }
+
+  /**
+   * Update an existing Zoho bug without replacing anything edited there
+   */
+  private async updateZohoBug(
+    connector: Connector,
+    issue: TrackerSnap,
+    link: TrackerLink,
+    previous: PreviousSnapText,
+    changed: { title: boolean; body: boolean }
+  ): Promise<TrackerUpdate> {
+    const config = connector.config as ZohoConnectorConfig;
+    const bugId = link.externalId;
+    const fingerprint: TrackerFingerprint = {};
+    const updated: TrackerUpdate["updated"] = [];
+    const kept: TrackerUpdate["kept"] = [];
+    const unconfirmed: TrackerUpdate["unconfirmed"] = [];
+
+    // Zoho has no tags, only title and description
+    if (!changed.title && !changed.body) {
+      return { fingerprint, updated, kept, unconfirmed };
+    }
+
+    const current = await this.withZohoToken(connector, (accessToken) =>
+      zohoService.getBug(accessToken, config.portalId, config.projectId, bugId)
+    );
+    const updates: { title?: string; description?: string } = {};
+
+    if (changed.title) {
+      const held = fingerprintOf(current.title);
+      if (held === fingerprintOf(issue.title)) {
+        fingerprint.title = held;
+      } else if (
+        current.title !== undefined &&
+        held === (link.fingerprint?.title ?? fingerprintOf(previous.title))
+      ) {
+        updates.title = issue.title;
+      } else {
+        kept.push("title");
+      }
+    }
+
+    if (changed.body) {
+      if (
+        current.description !== undefined &&
+        fingerprintOf(current.description) === link.fingerprint?.body
+      ) {
+        updates.description = this.zohoDescription(issue);
+      } else {
+        kept.push("description");
+      }
+    }
+
+    if (Object.keys(updates).length > 0) {
+      await this.withZohoToken(connector, (accessToken) =>
+        zohoService.updateBug(
+          accessToken,
+          config.portalId,
+          config.projectId,
+          bugId,
+          updates
+        )
+      );
+      const stored = await this.readZohoFingerprint(connector, bugId);
+      if (updates.title !== undefined) {
+        if (!stored.title) {
+          unconfirmed.push("title");
+        } else {
+          fingerprint.title = stored.title;
+          if (stored.title !== fingerprintOf(current.title)) {
+            updated.push("title");
+          }
+        }
+      }
+      if (updates.description !== undefined) {
+        if (!stored.body) {
+          unconfirmed.push("description");
+        } else {
+          fingerprint.body = stored.body;
+          if (stored.body !== fingerprintOf(current.description)) {
+            updated.push("description");
+          }
+        }
+      }
+    }
+
+    return { fingerprint, updated, kept, unconfirmed };
+  }
+
+  /**
    * Sync issue to Zoho Projects as a bug
    */
   async syncToZoho(
     connector: Connector,
-    issue: {
-      title: string;
-      description?: string;
-      filePath: string;
-      cloudFileUrl?: string;
-      syncedTo?: Array<{
-        platform: string;
-        externalId: string;
-        url?: string;
-        connectorId?: string;
-      }>;
-      tags?: string[];
-      sessionData?: {
-        duration: number;
-        screenshotCount: number;
-        eventCount: number;
-        cloudScreenshotUrls?: string[];
-        screenshotPaths?: string[];
-      };
-    }
-  ): Promise<{ bugId: string; url: string; isUpdate: boolean }> {
+    issue: TrackerSnap
+  ): Promise<
+    TrackerUpdate & { bugId: string; url: string; isUpdate: boolean }
+  > {
     const config = connector.config as ZohoConnectorConfig;
 
     if (!config.accessToken || !config.portalId || !config.projectId) {
@@ -686,127 +1023,45 @@ export class ConnectorService {
       );
 
       if (existingSync) {
+        const update = await this.updateZohoBug(
+          connector,
+          issue,
+          existingSync,
+          issue,
+          { title: true, body: true }
+        );
         return {
+          ...update,
           bugId: existingSync.externalId,
           url: existingSync.url || "",
           isUpdate: true,
         };
       }
 
-      // Set accounts server if present (for region-specific API calls)
-      if (config.accountsServer || config.apiDomain) {
-        let accountsServerUrl = config.accountsServer;
-        let apiDomain = config.apiDomain;
+      const result = await this.withZohoToken(connector, (accessToken) =>
+        zohoService.createBug(accessToken, config.portalId, config.projectId, {
+          title: issue.title,
+          description: this.zohoDescription(issue),
+        })
+      );
 
-        // If apiDomain is a full URL, extract just the hostname
-        if (apiDomain && apiDomain.includes("://")) {
-          try {
-            const url = new URL(apiDomain);
-            apiDomain = url.hostname;
-          } catch (_e) {
-            log.warn("[Zoho] Failed to parse apiDomain as URL:", apiDomain);
-          }
-        }
+      const fingerprint = await this.readZohoFingerprint(
+        connector,
+        result.bugId
+      );
+      const unconfirmed: TrackerUpdate["unconfirmed"] = [];
+      if (!fingerprint.title) unconfirmed.push("title");
+      if (!fingerprint.body) unconfirmed.push("description");
 
-        // If we don't have accountsServer but have apiDomain, construct it
-        if (!accountsServerUrl && apiDomain) {
-          accountsServerUrl = `https://accounts.${apiDomain}`;
-        }
-
-        // Set the service with proper values
-        if (accountsServerUrl) {
-          zohoService.setAccountsServer(accountsServerUrl, apiDomain);
-        }
-      }
-
-      // Build description with session metadata and screenshots (Zoho uses HTML)
-      let description =
-        issue.description || "Screenshot captured from SnapFlow";
-      if (issue.sessionData) {
-        const sd = issue.sessionData;
-        const durationSec = Math.round(sd.duration / 1000);
-        description +=
-          `<br/><br/><strong>Session Summary</strong><br/>` +
-          `Duration: ${durationSec}s<br/>` +
-          `Screenshots: ${sd.screenshotCount}<br/>` +
-          `Events captured: ${sd.eventCount}`;
-
-        if (sd.cloudScreenshotUrls?.length) {
-          description += `<br/><br/><strong>Screenshots:</strong><br/>`;
-          sd.cloudScreenshotUrls.forEach((url, i) => {
-            description += `<strong>${i + 1}.</strong> <img src="${url}" style="max-width:600px;max-height:400px;" /><br/>`;
-          });
-        } else if (issue.cloudFileUrl) {
-          description += `<br/><br/><strong>Screenshot:</strong><br/><img src="${issue.cloudFileUrl}" style="max-width:600px;max-height:400px;" />`;
-        }
-      } else if (issue.cloudFileUrl) {
-        description += `<br/><br/><strong>Screenshot:</strong><br/><img src="${issue.cloudFileUrl}" style="max-width:600px;max-height:400px;" />`;
-      }
-
-      // Try to create bug with current access token
-      let accessToken = config.accessToken;
-
-      try {
-        const result = await zohoService.createBug(
-          accessToken,
-          config.portalId,
-          config.projectId,
-          {
-            title: issue.title,
-            description,
-          }
-        );
-
-        return {
-          bugId: result.bugId,
-          url: result.url,
-          isUpdate: false,
-        };
-      } catch (error) {
-        // If we get a 401, try to refresh the token
-        if (error.response?.status === 401 && config.refreshToken) {
-          try {
-            const newAccessToken = await zohoService.refreshAccessToken(
-              config.refreshToken
-            );
-
-            // Update the connector with the new token
-            await this.updateConnector(connector.id, {
-              config: {
-                ...config,
-                accessToken: newAccessToken,
-              },
-            });
-
-            accessToken = newAccessToken;
-
-            // Retry bug creation with new token
-            const result = await zohoService.createBug(
-              accessToken,
-              config.portalId,
-              config.projectId,
-              {
-                title: issue.title,
-                description,
-              }
-            );
-
-            return {
-              bugId: result.bugId,
-              url: result.url,
-              isUpdate: false,
-            };
-          } catch (refreshError) {
-            log.error("[Zoho] Failed to refresh access token:", refreshError);
-            throw new Error(
-              "Zoho access token expired and could not be refreshed. Please reconnect in Settings.",
-              { cause: refreshError }
-            );
-          }
-        }
-
-        throw error;
-      }
+      return {
+        bugId: result.bugId,
+        url: result.url,
+        isUpdate: false,
+        fingerprint,
+        updated: [],
+        kept: [],
+        unconfirmed,
+      };
     } catch (error) {
       log.error("[Zoho] Sync error:", error);
       if (error.response?.status === 401) {
@@ -829,6 +1084,94 @@ export class ConnectorService {
         }
       );
     }
+  }
+
+  /**
+   * Send a local edit to the trackers a snap is linked to. It never creates a
+   * new record, and anything edited on the tracker stays as it is.
+   */
+  async pushEditToTrackers(
+    issue: TrackerSnap,
+    previous: PreviousSnapText
+  ): Promise<{
+    updates: Array<TrackerUpdate & { platform: string }>;
+    warnings: string[];
+  }> {
+    const updates: Array<TrackerUpdate & { platform: string }> = [];
+    const warnings: string[] = [];
+    const changed = changedFields(issue, previous);
+
+    for (const link of issue.syncedTo ?? []) {
+      if (link.platform !== "github" && link.platform !== "zoho") continue;
+      const name = link.platform === "github" ? "GitHub" : "Zoho";
+      try {
+        const connector = await this.getConnectorById(link.connectorId || "");
+        if (!connector || !connector.enabled) continue;
+
+        let update: TrackerUpdate;
+        if (link.platform === "github") {
+          if (this.findGitHubLink(connector, issue) !== link) continue;
+          update = await this.updateGitHubIssue(
+            connector,
+            issue,
+            link,
+            previous,
+            changed
+          );
+        } else {
+          update = await this.updateZohoBug(
+            connector,
+            issue,
+            link,
+            previous,
+            changed
+          );
+        }
+
+        updates.push({ ...update, platform: link.platform });
+        if (update.kept.length > 0) {
+          warnings.push(keptNotice(name, update.kept));
+        }
+        if (update.unconfirmed.length > 0) {
+          warnings.push(unconfirmedNotice(name, update.unconfirmed));
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        log.warn(`[Update] Failed to update ${name}:`, message);
+        warnings.push(`${name} was not updated: ${message}`);
+      }
+    }
+
+    return { updates, warnings };
+  }
+
+  /**
+   * Close linked GitHub issues and permanently delete linked Zoho bugs.
+   * Only for an explicit request: deleting a snap does not call this.
+   */
+  async removeFromTrackers(links: TrackerLink[]): Promise<string[]> {
+    const warnings: string[] = [];
+
+    for (const link of links) {
+      if (link.platform !== "github" && link.platform !== "zoho") continue;
+      try {
+        const connector = await this.getConnectorById(link.connectorId || "");
+        if (!connector || !connector.enabled) {
+          throw new Error("Connector not found or disabled");
+        }
+        if (link.platform === "github") {
+          await this.closeGitHubIssue(connector, parseInt(link.externalId, 10));
+        } else {
+          await this.deleteZohoBug(connector, link.externalId);
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        log.warn(`[Delete] Failed to remove from ${link.platform}:`, message);
+        warnings.push(`${link.platform}: ${message}`);
+      }
+    }
+
+    return warnings;
   }
 
   /**
@@ -874,119 +1217,6 @@ export class ConnectorService {
   }
 
   /**
-   * Update a Zoho bug with new title/description
-   */
-  async updateZohoBug(
-    connector: Connector,
-    bugId: string,
-    updates: { title?: string; description?: string; tags?: string[] }
-  ): Promise<void> {
-    const config = connector.config as ZohoConnectorConfig;
-
-    if (!config.accessToken || !config.portalId || !config.projectId) {
-      throw new Error("Zoho connector not properly configured");
-    }
-
-    try {
-      // Set accounts server if present (for region-specific API calls)
-      if (config.accountsServer || config.apiDomain) {
-        let accountsServerUrl = config.accountsServer;
-        let apiDomain = config.apiDomain;
-
-        // If apiDomain is a full URL, extract just the hostname
-        if (apiDomain && apiDomain.includes("://")) {
-          try {
-            const url = new URL(apiDomain);
-            apiDomain = url.hostname;
-          } catch (_e) {
-            log.warn("[Zoho] Failed to parse apiDomain as URL:", apiDomain);
-          }
-        }
-
-        // If we don't have accountsServer but have apiDomain, construct it
-        if (!accountsServerUrl && apiDomain) {
-          accountsServerUrl = `https://accounts.${apiDomain}`;
-        }
-
-        // Set the service with proper values
-        if (accountsServerUrl) {
-          zohoService.setAccountsServer(accountsServerUrl, apiDomain);
-        }
-      }
-
-      let accessToken = config.accessToken;
-
-      try {
-        // Note: Zoho API doesn't support tags, only title and description
-        const updateData: { title?: string; description?: string } = {};
-        if (updates.title) updateData.title = updates.title;
-        if (updates.description) updateData.description = updates.description;
-
-        await zohoService.updateBug(
-          accessToken,
-          config.portalId,
-          config.projectId,
-          bugId,
-          updateData
-        );
-      } catch (error) {
-        // If we get a 401, try to refresh the token
-        if (error.response?.status === 401 && config.refreshToken) {
-          try {
-            const newAccessToken = await zohoService.refreshAccessToken(
-              config.refreshToken
-            );
-
-            // Update the connector with the new token
-            await this.updateConnector(connector.id, {
-              config: {
-                ...config,
-                accessToken: newAccessToken,
-              },
-            });
-
-            accessToken = newAccessToken;
-
-            // Retry update with new token
-            const updateData: { title?: string; description?: string } = {};
-            if (updates.title) updateData.title = updates.title;
-            if (updates.description)
-              updateData.description = updates.description;
-
-            await zohoService.updateBug(
-              accessToken,
-              config.portalId,
-              config.projectId,
-              bugId,
-              updateData
-            );
-          } catch (refreshError) {
-            log.error("[Zoho] Failed to refresh access token:", refreshError);
-            throw new Error(
-              "Zoho access token expired and could not be refreshed. Please reconnect in Settings.",
-              { cause: refreshError }
-            );
-          }
-        } else {
-          throw error;
-        }
-      }
-    } catch (error) {
-      log.error("[Zoho] Update error:", error);
-      if (error.response?.status === 401) {
-        throw new Error("Zoho access token is invalid or expired", {
-          cause: error,
-        });
-      } else if (error.response?.status === 404) {
-        throw new Error("Zoho bug not found", {
-          cause: error,
-        });
-      }
-      throw error;
-    }
-  }
-
-  /**
    * Delete a Zoho bug
    */
   async deleteZohoBug(connector: Connector, bugId: string): Promise<void> {
@@ -997,77 +1227,14 @@ export class ConnectorService {
     }
 
     try {
-      // Set accounts server if present (for region-specific API calls)
-      if (config.accountsServer || config.apiDomain) {
-        let accountsServerUrl = config.accountsServer;
-        let apiDomain = config.apiDomain;
-
-        // If apiDomain is a full URL, extract just the hostname
-        if (apiDomain && apiDomain.includes("://")) {
-          try {
-            const url = new URL(apiDomain);
-            apiDomain = url.hostname;
-          } catch (_e) {
-            log.warn("[Zoho] Failed to parse apiDomain as URL:", apiDomain);
-          }
-        }
-
-        // If we don't have accountsServer but have apiDomain, construct it
-        if (!accountsServerUrl && apiDomain) {
-          accountsServerUrl = `https://accounts.${apiDomain}`;
-        }
-
-        // Set the service with proper values
-        if (accountsServerUrl) {
-          zohoService.setAccountsServer(accountsServerUrl, apiDomain);
-        }
-      }
-
-      let accessToken = config.accessToken;
-
-      try {
-        await zohoService.deleteBug(
+      await this.withZohoToken(connector, (accessToken) =>
+        zohoService.deleteBug(
           accessToken,
           config.portalId,
           config.projectId,
           bugId
-        );
-      } catch (error) {
-        // If we get a 401, try to refresh the token
-        if (error.response?.status === 401 && config.refreshToken) {
-          try {
-            const newAccessToken = await zohoService.refreshAccessToken(
-              config.refreshToken
-            );
-
-            // Update the connector with the new token
-            await this.updateConnector(connector.id, {
-              config: {
-                ...config,
-                accessToken: newAccessToken,
-              },
-            });
-
-            accessToken = newAccessToken;
-
-            // Retry delete with new token
-            await zohoService.deleteBug(
-              accessToken,
-              config.portalId,
-              config.projectId,
-              bugId
-            );
-          } catch (refreshError) {
-            log.error("[Zoho] Failed to refresh access token:", refreshError);
-            throw new Error(
-              "Zoho access token expired and could not be refreshed. Please reconnect in Settings.",
-              { cause: refreshError }
-            );
-          }
-        } else {
-          throw error;
-        }
-      }
+        )
+      );
     } catch (error) {
       log.error("[Zoho] Delete error:", error);
       if (error.response?.status === 401) {
