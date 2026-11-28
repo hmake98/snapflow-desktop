@@ -18,7 +18,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20.x
+          node-version-file: .nvmrc
           cache: "npm"
 
       - name: Install Linux system dependencies
@@ -38,6 +38,12 @@ jobs:
 
       - name: Run format check
         run: npm run format:check
+
+      - name: Run type check
+        run: npm run type-check
+
+      - name: Run tests
+        run: npm test
 
   build:
     name: Build - ${{ matrix.os }}
@@ -62,7 +68,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20.x
+          node-version-file: .nvmrc
           cache: "npm"
 
       - name: Install Linux system dependencies

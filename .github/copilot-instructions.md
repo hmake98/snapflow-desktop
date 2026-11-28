@@ -213,7 +213,7 @@ Each service uses Supabase Client for database/storage or `electron-store` for l
 ## Testing Approach
 
 - Main focus: Manual E2E testing in dev mode
-- No formal test suite currently (future addition)
+- Unit tests live in `tests/` and run with `npm test` (Vitest)
 - Use DevTools in dev: `mainWindow.webContents.openDevTools()` auto-enabled
 - Test database connection: Check Supabase Dashboard or verify session after login
 
