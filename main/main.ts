@@ -424,8 +424,14 @@ function syncGlobalShortcuts() {
       type: "warning",
       title: "Keyboard Shortcut Unavailable",
       message: `SnapFlow could not register: ${failed.join(", ")}`,
-      detail:
-        "Another application may already be using it. Capture from the SnapFlow tray menu instead.",
+      detail: [
+        "Another application may already be using it.",
+        ...failed.map((accelerator) =>
+          accelerator === SHORTCUTS.sessionSnap
+            ? `${accelerator}: use the Snap button on the session HUD instead.`
+            : `${accelerator}: use the SnapFlow tray menu instead.`
+        ),
+      ].join("\n"),
     })
     .catch((err) => {
       log.error("[Shortcuts] Failed to show warning dialog:", err);
@@ -760,6 +766,15 @@ function closeSessionHudWindow() {
   }
 }
 
+function showScreenshotError(error: unknown) {
+  dialog.showErrorBox(
+    "Screenshot Error",
+    error instanceof Error && error.message
+      ? error.message
+      : "Failed to capture screenshot. Please try again."
+  );
+}
+
 async function handleScreenshotCapture(
   mode: "fullscreen" | "window" | "region" | "all-screens" | "specific-screen",
   screenId?: string
@@ -824,12 +839,7 @@ async function handleScreenshotCapture(
     log.error("[Tray] Failed to capture screenshot:", error);
     restoreMainWindowAfterCapture();
     mainWindow?.focus();
-    dialog.showErrorBox(
-      "Screenshot Error",
-      error instanceof Error && error.message
-        ? error.message
-        : "Failed to capture screenshot. Please try again."
-    );
+    showScreenshotError(error);
   }
 }
 
@@ -2744,6 +2754,7 @@ function setupIPCHandlers() {
         log.error("[IPC Capture] Error:", error);
         // Close overlay and show main window even on error
         cancelCaptureOverlay();
+        showScreenshotError(error);
         const errorMessage =
           error instanceof Error
             ? error.message
@@ -2900,6 +2911,7 @@ function setupIPCHandlers() {
       // Show main window even on error
       restoreMainWindowAfterCapture();
       mainWindow?.focus();
+      showScreenshotError(error);
       const errorMessage =
         error instanceof Error ? error.message : "An unexpected error occurred";
       log.error("IPC Handler error:", error);

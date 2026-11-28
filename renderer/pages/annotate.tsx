@@ -9,15 +9,27 @@ import { fitToContainer, fullResolutionExport } from "../utils/editor-geometry";
 
 export default function AnnotatePage() {
   const [capture, setCapture] = useState<Capture | null>(null);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
 
-  useEffect(() => subscribeToCaptures(window.api, setCapture), []);
+  useEffect(
+    () =>
+      subscribeToCaptures(window.api, (next) => {
+        setCapture(next);
+        setTitle((prev) => prev || autoTitle());
+      }),
+    []
+  );
 
-  // A new capture gets a fresh editor, so nothing from the previous one carries
-  // over to it.
+  // A new capture gets a fresh canvas; the typed title and description stay.
   return (
     <AnnotateEditor
       key={capture?.id ?? "waiting"}
       screenshot={capture?.dataUrl ?? null}
+      title={title}
+      setTitle={setTitle}
+      description={description}
+      setDescription={setDescription}
     />
   );
 }
@@ -29,15 +41,23 @@ function autoTitle(): string {
 
 function AnnotateEditor({
   screenshot,
-}: Readonly<{ screenshot: string | null }>) {
+  title,
+  setTitle,
+  description,
+  setDescription,
+}: Readonly<{
+  screenshot: string | null;
+  title: string;
+  setTitle: (title: string) => void;
+  description: string;
+  setDescription: (description: string) => void;
+}>) {
   const router = useRouter();
   const { activeWorkspace } = useStore();
   const stageRef = useRef<any>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const mountedRef = useRef(true);
 
-  const [title, setTitle] = useState(() => (screenshot ? autoTitle() : ""));
-  const [description, setDescription] = useState("");
   const [saving, setSaving] = useState(false);
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [aiGenerating, setAiGenerating] = useState(false);
@@ -59,6 +79,7 @@ function AnnotateEditor({
         dataUrl: screenshot ?? undefined,
         userNotes: description,
       });
+      if (!mountedRef.current) return;
       if (result?.success && result.data) {
         setDescription(result.data as string);
       } else {

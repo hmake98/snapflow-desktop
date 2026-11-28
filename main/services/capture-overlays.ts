@@ -1,4 +1,5 @@
 import { app, BrowserWindow, globalShortcut, screen } from "electron";
+import log from "electron-log";
 import type { Rect } from "../utils/capture-geometry";
 
 export interface WindowPickerData {
@@ -121,7 +122,9 @@ export class CaptureOverlayService {
     this.active = true;
     // An overlay raised by a global shortcut does not reliably get keyboard
     // focus, so a keydown listener inside the page is not enough.
-    globalShortcut.register("Escape", () => this.config?.onCancel());
+    if (!globalShortcut.register("Escape", () => this.config?.onCancel())) {
+      log.error("[Shortcuts] Failed to register Escape");
+    }
     return this.generation;
   }
 

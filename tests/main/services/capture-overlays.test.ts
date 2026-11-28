@@ -1,3 +1,4 @@
+import log from "electron-log";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CaptureOverlayService } from "../../../main/services/capture-overlays";
 
@@ -8,6 +9,7 @@ const electron = vi.hoisted(() => ({
   }[],
   cursorDisplay: 0,
   shortcuts: new Map<string, () => void>(),
+  escapeTaken: false,
   windows: [] as any[],
 }));
 
@@ -20,6 +22,7 @@ vi.mock("electron", () => ({
   },
   globalShortcut: {
     register: (key: string, handler: () => void) => {
+      if (electron.escapeTaken) return false;
       electron.shortcuts.set(key, handler);
       return true;
     },
@@ -52,6 +55,8 @@ vi.mock("electron", () => ({
   },
 }));
 
+vi.mock("electron-log", () => ({ default: { error: vi.fn() } }));
+
 const monitor = (id: number, x: number) => ({
   id,
   bounds: { x, y: 0, width: 1000, height: 800 },
@@ -71,6 +76,7 @@ describe.each([
     electron.displays = displays;
     electron.cursorDisplay = displays.length - 1;
     electron.shortcuts.clear();
+    electron.escapeTaken = false;
     electron.windows = [];
     service = new CaptureOverlayService();
     onCancel = vi.fn(() => service.close());
@@ -96,6 +102,15 @@ describe.each([
     expect(openWindows()).toEqual([]);
     expect(electron.shortcuts.has("Escape")).toBe(false);
     expect(service.isOpen).toBe(false);
+  });
+
+  it("logs a refused Escape shortcut and still opens", async () => {
+    electron.escapeTaken = true;
+
+    await service.openArea();
+
+    expect(log.error).toHaveBeenCalledWith(expect.stringContaining("Escape"));
+    expect(openWindows()).toHaveLength(displays.length);
   });
 
   it("identifies the monitor an area was drawn on", async () => {
