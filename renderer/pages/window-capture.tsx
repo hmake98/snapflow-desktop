@@ -14,20 +14,16 @@ export default function WindowCapture() {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    // Listen for available windows from main process
-    const unsubscribeWindows = window.api.onAvailableWindows(
-      (availableWindows) => {
-        setWindows(availableWindows);
-      }
-    );
-
-    // Listen for background screenshot
-    const unsubscribeScreenshot = window.api.onBackgroundScreenshot(
-      (data: { dataUrl: string }) => {
-        setBackgroundImage(data.dataUrl);
+    let mounted = true;
+    window.api
+      .getWindowPicker()
+      .then((result) => {
+        if (!mounted || !result.success) return;
+        setBackgroundImage(result.data.backgroundDataUrl);
+        setWindows(result.data.windows);
         setIsLoading(false);
-      }
-    );
+      })
+      .catch((error) => console.error("Failed to load windows:", error));
 
     // Handle escape key to cancel
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -39,8 +35,7 @@ export default function WindowCapture() {
     window.addEventListener("keydown", handleKeyDown);
 
     return () => {
-      unsubscribeWindows();
-      unsubscribeScreenshot();
+      mounted = false;
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, []);

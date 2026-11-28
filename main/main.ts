@@ -9,6 +9,9 @@ import { createWindow, WindowInstance } from "./helpers";
 import { authService } from "./services/auth";
 import { issueService } from "./services/issues";
 import { captureService } from "./services/capture";
+import { captureOverlayService } from "./services/capture-overlays";
+import { shortcutService, SHORTCUTS } from "./services/shortcuts";
+import { PendingCapture } from "./utils/pending-capture";
 import { connectorService } from "./services/connectors";
 import { updaterService } from "./services/updater";
 import { syncService } from "./services/sync";
@@ -40,7 +43,6 @@ const {
   dialog,
   shell,
   screen,
-  globalShortcut,
   systemPreferences,
 } = electron;
 
@@ -76,12 +78,10 @@ if (protocol && protocol.registerSchemesAsPrivileged) {
 
 // Global state
 let mainWindow: WindowInstance | null = null;
-let windowCaptureOverlay: typeof BrowserWindow.prototype | null = null;
-let areaCaptureOverlays: (typeof BrowserWindow.prototype)[] = [];
 let tray: typeof Tray.prototype | null = null;
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 let isQuitting = false;
-let pendingScreenshot: { dataUrl: string; mode: string } | null = null;
+const pendingCapture = new PendingCapture();
 // Only nag once per app run about missing Accessibility permission.
 let accessibilityWarningShown = false;
 let sessionHudWindow: typeof BrowserWindow.prototype | null = null;
@@ -383,78 +383,65 @@ function createSystemTray() {
   tray.setToolTip("SnapFlow");
 }
 
-function registerGlobalShortcuts() {
-  // 1 — Capture Full Screen
-  const fullScreenShortcut = "Control+Shift+1";
-  const fullScreenRegistered = globalShortcut.register(
-    fullScreenShortcut,
-    async () => {
-      await handleScreenshotCapture("fullscreen");
+async function takeSessionScreenshot() {
+  if (!debugCollector.getActiveSession()) return;
+  try {
+    // force=true: keyboard-triggered snaps are always intentional
+    await debugCollector.captureScreenshot(true, true);
+    // Pulse the HUD screenshot count (status interval will update within 1s)
+  } catch (err) {
+    log.error("[Session] In-session screenshot failed:", err);
+  }
+}
+
+// Capture actions are unavailable on the auth and onboarding screens
+function isRestrictedRoute(): boolean {
+  return (
+    currentRoute === "/auth" ||
+    currentRoute === "/onboarding" ||
+    currentRoute === ""
+  );
+}
+
+function syncGlobalShortcuts() {
+  const failed = shortcutService.sync(
+    {
+      signedIn: !isRestrictedRoute(),
+      sessionActive: !!debugCollector.getActiveSession(),
+    },
+    {
+      fullScreen: () => handleScreenshotCapture("fullscreen"),
+      currentScreen: () => handleCaptureCurrentScreen(),
+      area: () => handleScreenshotCapture("region"),
+      session: () => handleCaptureSessionToggle(),
+      sessionSnap: () => takeSessionScreenshot(),
     }
   );
-  if (!fullScreenRegistered) {
-    log.error(`[Shortcuts] Failed to register ${fullScreenShortcut}`);
-  }
+  if (failed.length === 0) return;
 
-  // 2 — Capture Current App Screen (display the app window is on)
-  const currentScreenShortcut = "Control+Shift+2";
-  const currentScreenRegistered = globalShortcut.register(
-    currentScreenShortcut,
-    async () => {
-      await handleCaptureCurrentScreen();
-    }
-  );
-  if (!currentScreenRegistered) {
-    log.error(`[Shortcuts] Failed to register ${currentScreenShortcut}`);
-  }
-
-  // 3 — Capture Screen Area (region selection overlay)
-  const areaShortcut = "Control+Shift+3";
-  const areaRegistered = globalShortcut.register(areaShortcut, async () => {
-    await handleScreenshotCapture("region");
-  });
-  if (!areaRegistered) {
-    log.error(`[Shortcuts] Failed to register ${areaShortcut}`);
-  }
-
-  // 4 — Capture Session toggle (start / stop) — F9
-  const sessionShortcut = "F9";
-  const sessionRegistered = globalShortcut.register(sessionShortcut, () => {
-    handleCaptureSessionToggle();
-  });
-  if (!sessionRegistered) {
-    log.error(`[Shortcuts] Failed to register ${sessionShortcut}`);
-  }
-
-  // 5 — In-session screenshot — Ctrl+Shift+S
-  const sessionSnapShortcut = "Control+Shift+S";
-  const sessionSnapRegistered = globalShortcut.register(
-    sessionSnapShortcut,
-    async () => {
-      const activeSession = debugCollector.getActiveSession();
-      if (!activeSession) return; // only active during a session
-      try {
-        // force=true: keyboard-triggered snaps are always intentional
-        await debugCollector.captureScreenshot(true, true);
-        // Pulse the HUD screenshot count (status interval will update within 1s)
-      } catch (err) {
-        log.error("[Session] In-session screenshot failed:", err);
-      }
-    }
-  );
-  if (!sessionSnapRegistered) {
-    log.error(`[Shortcuts] Failed to register ${sessionSnapShortcut}`);
-  }
+  dialog
+    .showMessageBox({
+      type: "warning",
+      title: "Keyboard Shortcut Unavailable",
+      message: `SnapFlow could not register: ${failed.join(", ")}`,
+      detail: [
+        "Another application may already be using it.",
+        ...failed.map((accelerator) =>
+          accelerator === SHORTCUTS.sessionSnap
+            ? `${accelerator}: use the Snap button on the session HUD instead.`
+            : `${accelerator}: use the SnapFlow tray menu instead.`
+        ),
+      ].join("\n"),
+    })
+    .catch((err) => {
+      log.error("[Shortcuts] Failed to show warning dialog:", err);
+    });
 }
 
 function updateTrayMenu() {
   if (!tray) return;
 
-  // Disable capture actions when user is on auth or onboarding screens
-  const isRestrictedRoute =
-    currentRoute === "/auth" ||
-    currentRoute === "/onboarding" ||
-    currentRoute === "";
+  const restricted = isRestrictedRoute();
 
   // Determine whether a debug session is active for the session menu label
   const isSessionActive = !!debugCollector.getActiveSession();
@@ -463,26 +450,33 @@ function updateTrayMenu() {
   const captureMenuItems: electron.MenuItemConstructorOptions[] = [
     {
       label: "Capture Full Screen",
-      accelerator: "Control+Shift+1",
-      enabled: !isRestrictedRoute,
+      accelerator: SHORTCUTS.fullScreen,
+      enabled: !restricted,
       click: () => {
         handleScreenshotCapture("fullscreen");
       },
     },
     {
       label: "Capture Current App Screen",
-      accelerator: "Control+Shift+2",
-      enabled: !isRestrictedRoute,
+      accelerator: SHORTCUTS.currentScreen,
+      enabled: !restricted,
       click: () => {
         handleCaptureCurrentScreen();
       },
     },
     {
       label: "Capture Screen Area",
-      accelerator: "Control+Shift+3",
-      enabled: !isRestrictedRoute,
+      accelerator: SHORTCUTS.area,
+      enabled: !restricted,
       click: () => {
         handleScreenshotCapture("region");
+      },
+    },
+    {
+      label: "Capture Window",
+      enabled: !restricted,
+      click: () => {
+        handleScreenshotCapture("window");
       },
     },
     { type: "separator" },
@@ -490,8 +484,8 @@ function updateTrayMenu() {
       label: isSessionActive
         ? "■ Stop Capture Session"
         : "● Start Capture Session",
-      accelerator: "F9",
-      enabled: !isRestrictedRoute,
+      accelerator: SHORTCUTS.session,
+      enabled: !restricted,
       click: () => {
         handleCaptureSessionToggle();
       },
@@ -508,7 +502,7 @@ function updateTrayMenu() {
     { type: "separator" },
     {
       label: "View My Snaps",
-      enabled: !isRestrictedRoute,
+      enabled: !restricted,
       click: async () => {
         try {
           // Show the main window first
@@ -646,80 +640,30 @@ async function showMainWindow() {
 }
 
 async function createWindowCaptureOverlay() {
-  const { screen } = electron;
-  const primaryDisplay = screen.getPrimaryDisplay();
-  const { width, height, x, y } = primaryDisplay.bounds;
-
-  // Capture screenshot first to use as background
-  const { dataUrl } = await captureService.captureScreenshot({
-    mode: "fullscreen",
-  });
-
-  // Get all available windows before creating overlay
-  const availableWindows = await captureService.getAvailableWindows();
-
-  windowCaptureOverlay = new BrowserWindow({
-    width,
-    height,
-    x,
-    y,
-    transparent: true,
-    frame: false,
-    alwaysOnTop: true,
-    resizable: false,
-    movable: false,
-    hasShadow: false,
-    enableLargerThanScreen: true,
-    backgroundColor: "#00000000", // Fully transparent background
-    webPreferences: {
-      nodeIntegration: false,
-      contextIsolation: true,
-      preload: path.join(__dirname, "preload.js"),
-    },
-  });
-
-  // Set always on top but don't use fullscreen mode (which can break transparency on macOS)
-  windowCaptureOverlay.setAlwaysOnTop(true, "screen-saver", 1);
-  windowCaptureOverlay.setVisibleOnAllWorkspaces(true, {
-    visibleOnFullScreen: true,
-  });
-  // setVisibleOnAllWorkspaces can hide the dock icon on macOS — restore it immediately
-  if (process.platform === "darwin") app.dock?.show();
-
-  // Load the window capture page
-  if (isProd) {
-    await windowCaptureOverlay.loadURL("app://./window-capture");
-  } else {
-    const port = process.argv[2];
-    await windowCaptureOverlay.loadURL(
-      `http://localhost:${port}/window-capture`
-    );
-  }
-
-  // Send background screenshot and available windows to the renderer
-  windowCaptureOverlay.webContents.once("did-finish-load", () => {
-    windowCaptureOverlay?.webContents.send("background-screenshot", {
-      dataUrl,
-    });
-    windowCaptureOverlay?.webContents.send(
-      "available-windows",
-      availableWindows
-    );
-  });
-
-  // Handle window close — restore dock icon hidden by setVisibleOnAllWorkspaces
-  windowCaptureOverlay.on("closed", () => {
-    windowCaptureOverlay = null;
-    if (process.platform === "darwin") app.dock?.show();
+  await captureOverlayService.openWindowPicker(async (displayId) => {
+    const { image } = await captureService.grabDisplay(displayId);
+    const windows = await captureService.getAvailableWindows();
+    return { backgroundDataUrl: image.toDataURL(), windows };
   });
 }
 
-function closeAreaCaptureOverlays() {
-  for (const overlay of areaCaptureOverlays) {
-    if (!overlay.isDestroyed()) overlay.close();
-  }
-  areaCaptureOverlays = [];
-  if (process.platform === "darwin") app.dock?.show();
+function cancelCaptureOverlay() {
+  captureOverlayService.close();
+  restoreMainWindowAfterCapture();
+  mainWindow?.focus();
+}
+
+function configureCaptureOverlays() {
+  captureOverlayService.configure({
+    preloadPath: path.join(__dirname, "preload.js"),
+    loadRoute: (window, route) =>
+      window.loadURL(
+        isProd
+          ? `app://.${route}`
+          : `http://localhost:${process.argv[2]}${route}`
+      ),
+    onCancel: cancelCaptureOverlay,
+  });
 }
 
 async function createSessionHudWindow() {
@@ -822,70 +766,22 @@ function closeSessionHudWindow() {
   }
 }
 
-async function createAreaCaptureOverlay() {
-  const { screen } = electron;
-  const displays = screen.getAllDisplays();
-
-  // Create one overlay per display — a single spanning window is unreliable
-  // on macOS because Electron constrains BrowserWindows to one screen.
-  for (const display of displays) {
-    const { x, y, width, height } = display.bounds;
-    const scaleFactor = display.scaleFactor || 1;
-
-    const overlay = new BrowserWindow({
-      width,
-      height,
-      x,
-      y,
-      transparent: true,
-      frame: false,
-      alwaysOnTop: true,
-      resizable: false,
-      movable: false,
-      hasShadow: false,
-      enableLargerThanScreen: true,
-      backgroundColor: "#00000000",
-      webPreferences: {
-        nodeIntegration: false,
-        contextIsolation: true,
-        preload: path.join(__dirname, "preload.js"),
-      },
-    });
-
-    overlay.setAlwaysOnTop(true, "screen-saver", 1);
-    overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-
-    if (isProd) {
-      await overlay.loadURL("app://./area-capture");
-    } else {
-      const port = process.argv[2];
-      await overlay.loadURL(`http://localhost:${port}/area-capture`);
-    }
-
-    overlay.webContents.once("did-finish-load", () => {
-      overlay.webContents.send("area-capture-ready", {
-        displayId: display.id,
-        scaleFactor,
-        // origin of this overlay in screen coordinates
-        originOffset: { x, y },
-      });
-    });
-
-    overlay.on("closed", () => {
-      areaCaptureOverlays = areaCaptureOverlays.filter((w) => w !== overlay);
-      if (process.platform === "darwin") app.dock?.show();
-    });
-
-    areaCaptureOverlays.push(overlay);
-  }
-
-  if (process.platform === "darwin") app.dock?.show();
+function showScreenshotError(error: unknown) {
+  dialog.showErrorBox(
+    "Screenshot Error",
+    error instanceof Error && error.message
+      ? error.message
+      : "Failed to capture screenshot. Please try again."
+  );
 }
 
 async function handleScreenshotCapture(
   mode: "fullscreen" | "window" | "region" | "all-screens" | "specific-screen",
   screenId?: string
 ) {
+  // The overlay already on screen owns the next capture.
+  if (captureOverlayService.isOpen) return;
+
   try {
     // For window mode, create a transparent overlay for window selection
     if (mode === "window") {
@@ -906,7 +802,7 @@ async function handleScreenshotCapture(
       await new Promise((resolve) => setTimeout(resolve, 100));
 
       // Create transparent overlay window for area selection
-      await createAreaCaptureOverlay();
+      await captureOverlayService.openArea();
       return;
     }
 
@@ -933,13 +829,8 @@ async function handleScreenshotCapture(
 
     const { dataUrl } = await captureService.captureScreenshot(captureOptions);
 
-    // Store screenshot data globally so annotate page can retrieve it
-    pendingScreenshot = { dataUrl, mode };
-
-    // Navigate to annotate page using client-side navigation (preserves app state)
-    if (mainWindow && mainWindow.webContents) {
-      mainWindow.webContents.send("navigate", "/annotate");
-    }
+    // Opens the editor with client-side navigation (preserves app state)
+    pendingCapture.deliver(dataUrl, mode, mainWindow?.webContents);
 
     // Then show and focus the window, restoring maximized/fullscreen state
     restoreMainWindowAfterCapture();
@@ -948,12 +839,7 @@ async function handleScreenshotCapture(
     log.error("[Tray] Failed to capture screenshot:", error);
     restoreMainWindowAfterCapture();
     mainWindow?.focus();
-    dialog.showErrorBox(
-      "Screenshot Error",
-      error instanceof Error && error.message
-        ? error.message
-        : "Failed to capture screenshot. Please try again."
-    );
+    showScreenshotError(error);
   }
 }
 
@@ -969,16 +855,14 @@ async function handleCurrentAppScreenCapture(displayId: number) {
     displayId,
     true
   );
-  pendingScreenshot = { dataUrl, mode: "specific-screen" };
-
-  if (mainWindow && mainWindow.webContents) {
-    mainWindow.webContents.send("navigate", "/annotate");
-  }
+  pendingCapture.deliver(dataUrl, "specific-screen", mainWindow?.webContents);
   restoreMainWindowAfterCapture();
   mainWindow?.focus();
 }
 
 async function handleCaptureCurrentScreen() {
+  if (captureOverlayService.isOpen) return;
+
   try {
     const allDisplays = screen.getAllDisplays();
 
@@ -1037,6 +921,7 @@ function handleCaptureSessionToggle() {
           mainWindow.webContents.send("collector:session-stopped", session);
         }
         updateTrayMenu();
+        syncGlobalShortcuts();
         return;
       }
 
@@ -1118,6 +1003,7 @@ function handleCaptureSessionToggle() {
     }
   }
   updateTrayMenu();
+  syncGlobalShortcuts();
 }
 
 /**
@@ -1508,6 +1394,12 @@ if (app && app.requestSingleInstanceLock) {
       // Remove the menu bar entirely for Windows/Linux
       Menu.setApplicationMenu(null);
 
+      configureCaptureOverlays();
+
+      // Listen before the window loads: the first route report decides whether
+      // capture shortcuts are registered.
+      trackRendererRoute();
+
       // Create main window
       await createMainWindow();
 
@@ -1524,7 +1416,7 @@ if (app && app.requestSingleInstanceLock) {
       createSystemTray();
 
       // Register global keyboard shortcuts
-      registerGlobalShortcuts();
+      syncGlobalShortcuts();
 
       // Listen for display changes to update tray menu and self-heal preferences
       screen.on("display-added", (_event, _display) => {
@@ -1586,7 +1478,7 @@ if (app && app.on) {
 
   // Unregister all shortcuts before quit
   app.on("will-quit", () => {
-    globalShortcut.unregisterAll();
+    electron.globalShortcut.unregisterAll();
   });
 }
 
@@ -1741,15 +1633,21 @@ function _stopOAuthCallbackServer() {
   }
 }
 
+// Renderer notifies main of the current page so tray and shortcuts can update
+function trackRendererRoute() {
+  ipcMain.on("route:change", (event, route: string) => {
+    // Overlay and HUD windows run the same app and report their own routes
+    if (event.sender !== mainWindow?.webContents) return;
+    currentRoute = route;
+    updateTrayMenu();
+    // Before the tray exists, startup has not registered shortcuts yet
+    if (tray) syncGlobalShortcuts();
+  });
+}
+
 // Setup IPC Handlers function
 function setupIPCHandlers() {
   if (!ipcMain) return;
-
-  // Route tracking — renderer notifies main of current page so tray can update
-  ipcMain.on("route:change", (_event, route: string) => {
-    currentRoute = route;
-    updateTrayMenu();
-  });
 
   // Auth handlers
   ipcMain.handle("user:create", async (_event, { name, email, password }) => {
@@ -2826,22 +2724,16 @@ function setupIPCHandlers() {
   // Legacy capture handler (kept for backward compatibility)
   ipcMain.handle(
     "capture:screenshot",
-    async (_event, { mode, windowId, bounds, originOffset }) => {
+    async (event, { mode, windowId, bounds, viewport }) => {
       try {
+        // The sender identifies the display; read it before closing overlays
+        const target = captureOverlayService.getAreaTarget(event.sender.id);
+        const region = target ? { ...target, viewport } : undefined;
+
         // Close overlay windows before capturing so they don't appear in the screenshot
-        let hadOverlay = false;
-        if (windowCaptureOverlay) {
-          windowCaptureOverlay.close();
-          windowCaptureOverlay = null;
-          if (process.platform === "darwin") app.dock?.show();
-          hadOverlay = true;
-        }
-        if (areaCaptureOverlays.length > 0) {
-          closeAreaCaptureOverlays();
-          hadOverlay = true;
-        }
-        // Wait for the OS compositor to fully remove overlays from screen
-        if (hadOverlay) {
+        if (captureOverlayService.isOpen) {
+          captureOverlayService.close();
+          // Wait for the OS compositor to fully remove overlays from screen
           await new Promise((resolve) => setTimeout(resolve, 150));
         }
 
@@ -2849,41 +2741,20 @@ function setupIPCHandlers() {
           mode,
           windowId,
           bounds,
-          originOffset,
+          region,
         });
-
-        // Store screenshot data globally
-        pendingScreenshot = { dataUrl: result.dataUrl, mode };
 
         // Navigate to annotate page using client-side navigation (preserves app state)
         restoreMainWindowAfterCapture();
         mainWindow?.focus();
-        if (mainWindow && mainWindow.webContents) {
-          mainWindow.webContents.send("navigate", "/annotate");
-        }
-
-        // Also send the screenshot via IPC event as a
-        // reliable backup in case the renderer's getPendingScreenshot fires
-        // before pendingScreenshot was set (race condition safeguard)
-        mainWindow?.webContents.send("screenshot-captured", {
-          dataUrl: result.dataUrl,
-          mode,
-        });
+        pendingCapture.deliver(result.dataUrl, mode, mainWindow?.webContents);
 
         return { success: true, data: result };
       } catch (error) {
         log.error("[IPC Capture] Error:", error);
         // Close overlay and show main window even on error
-        if (windowCaptureOverlay) {
-          windowCaptureOverlay.close();
-          windowCaptureOverlay = null;
-          if (process.platform === "darwin") app.dock?.show();
-        }
-        if (areaCaptureOverlays.length > 0) {
-          closeAreaCaptureOverlays();
-        }
-        restoreMainWindowAfterCapture();
-        mainWindow?.focus();
+        cancelCaptureOverlay();
+        showScreenshotError(error);
         const errorMessage =
           error instanceof Error
             ? error.message
@@ -3018,12 +2889,7 @@ function setupIPCHandlers() {
   // Handle window selection from overlay
   ipcMain.handle("capture:select-window", async (_event, { windowId }) => {
     try {
-      // Close the overlay
-      if (windowCaptureOverlay) {
-        windowCaptureOverlay.close();
-        windowCaptureOverlay = null;
-        if (process.platform === "darwin") app.dock?.show();
-      }
+      captureOverlayService.close();
 
       // Wait a bit for overlay to close
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -3034,15 +2900,10 @@ function setupIPCHandlers() {
         windowId,
       });
 
-      // Store screenshot data globally
-      pendingScreenshot = { dataUrl: result.dataUrl, mode: "window" };
-
       // Navigate to annotate page using client-side navigation (preserves app state)
       restoreMainWindowAfterCapture();
       mainWindow?.focus();
-      if (mainWindow && mainWindow.webContents) {
-        mainWindow.webContents.send("navigate", "/annotate");
-      }
+      pendingCapture.deliver(result.dataUrl, "window", mainWindow?.webContents);
 
       return { success: true, data: result };
     } catch (error) {
@@ -3050,6 +2911,7 @@ function setupIPCHandlers() {
       // Show main window even on error
       restoreMainWindowAfterCapture();
       mainWindow?.focus();
+      showScreenshotError(error);
       const errorMessage =
         error instanceof Error ? error.message : "An unexpected error occurred";
       log.error("IPC Handler error:", error);
@@ -3057,15 +2919,17 @@ function setupIPCHandlers() {
     }
   });
 
-  // Handle cancel from window capture overlay
+  // The window picker fetches its data once mounted, so it cannot miss it
+  ipcMain.handle("capture:get-window-picker", () => {
+    const data = captureOverlayService.getPickerData();
+    return data
+      ? { success: true, data }
+      : { success: false, error: "No window picker is open" };
+  });
+
+  // Handle cancel from either capture overlay
   ipcMain.handle("capture:cancel-window-select", () => {
-    if (windowCaptureOverlay) {
-      windowCaptureOverlay.close();
-      windowCaptureOverlay = null;
-      if (process.platform === "darwin") app.dock?.show();
-    }
-    restoreMainWindowAfterCapture();
-    mainWindow?.focus();
+    cancelCaptureOverlay();
     return { success: true };
   });
 
@@ -3151,11 +3015,8 @@ function setupIPCHandlers() {
   );
 
   ipcMain.handle("capture:get-pending", async () => {
-    if (pendingScreenshot) {
-      const data = pendingScreenshot;
-      pendingScreenshot = null; // Clear after retrieval
-      return { success: true, data };
-    }
+    const data = pendingCapture.take();
+    if (data) return { success: true, data };
     return { success: false, error: "No pending screenshot" };
   });
 
@@ -3921,6 +3782,7 @@ function setupIPCHandlers() {
   ipcMain.handle("collector:start-session", () => {
     try {
       const session = debugCollector.startSession();
+      syncGlobalShortcuts();
       return { success: true, data: session };
     } catch (error) {
       return { success: false, error: (error as Error).message };
@@ -3930,6 +3792,7 @@ function setupIPCHandlers() {
   ipcMain.handle("collector:stop-session", () => {
     try {
       const session = debugCollector.stopSession();
+      syncGlobalShortcuts();
       return { success: true, data: session };
     } catch (error) {
       return { success: false, error: (error as Error).message };

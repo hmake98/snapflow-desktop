@@ -56,7 +56,7 @@ Verb: taking a screenshot. Noun: the resulting image.
 The debug-collector subsystem (`main/services/debug-collector/`). Captures session timelines — events, snapshots, screenshots — for bug reports. See `collector:*` IPC channels.
 
 **Overlay**:
-A frameless `BrowserWindow` used for area selection or the session HUD.
+A frameless `BrowserWindow` used for area selection, window picking, or the session HUD.
 
 **Connector**:
 A per-Workspace configured link to an external tracker (GitHub or Zoho Projects) that Snaps can be synced to. Table: `connectors`.

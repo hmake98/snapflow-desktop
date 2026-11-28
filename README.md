@@ -121,22 +121,7 @@ snapflow-desktop/
 ├── main/
 │   ├── main.ts                  # Electron entry, IPC handlers, OAuth callbacks
 │   ├── preload.ts               # Context bridge (window.api)
-│   ├── services/
-│   │   ├── ai.ts                # AI session description (Groq/OpenAI/Gemini/Anthropic)
-│   │   ├── auth.ts              # Supabase auth (session management)
-│   │   ├── capture.ts           # Screenshot capture (full screen, region, window, multi-screen)
-│   │   ├── clipboard.ts         # Bug report clipboard formatting
-│   │   ├── connectors.ts        # GitHub/Zoho connector CRUD + issue/bug sync + screenshot embedding
-│   │   ├── debug-collector/     # Session capture — event tracking, screenshots, timeline (powers session-hud + AI review)
-│   │   ├── github.ts            # GitHub OAuth (token exchange, user, repos)
-│   │   ├── issues.ts            # Snap CRUD (local + cloud)
-│   │   ├── onboarding.ts        # Onboarding progress (persistent, per-user)
-│   │   ├── settings.ts          # App settings (electron-store)
-│   │   ├── sync.ts              # Supabase Storage sync
-│   │   ├── tenant.ts            # Organization management
-│   │   ├── updater.ts           # Auto-update (electron-updater)
-│   │   ├── workspace.ts         # Workspace + invite + pending_invites
-│   │   └── zoho.ts              # Zoho OAuth & bug creation/update/delete
+│   ├── services/            # Business logic, one per domain — see main/docs/services.md
 │   ├── utils/
 │   │   ├── secure-config.ts     # Bootstrap secrets → encrypt → electron-store
 │   │   ├── supabase.ts          # getSupabase() / getSupabaseAdmin()

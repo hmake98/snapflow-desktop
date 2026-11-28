@@ -9,24 +9,26 @@ import {
 } from "electron";
 import log from "electron-log";
 import { storageManager } from "../utils/storage";
+import {
+  findScreenSource,
+  selectionToCrop,
+  type Rect,
+  type Size,
+} from "../utils/capture-geometry";
 import { EventEmitter } from "events";
 
 interface CaptureOptions {
   mode: "fullscreen" | "window" | "region" | "all-screens" | "specific-screen";
   windowId?: string;
   screenId?: string;
-  bounds?: {
-    x: number;
-    y: number;
-    width: number;
-    height: number;
+  /** Region mode: the selection in CSS pixels of the overlay it was drawn on. */
+  bounds?: Rect;
+  /** Region mode: where that overlay is. Defaults to the whole primary display. */
+  region?: {
+    displayId: number;
+    windowBounds: Rect;
+    viewport: Size;
   };
-  /**
-   * Virtual desktop origin of the overlay window (top-left corner in screen
-   * coordinates). Provided when the overlay spans multiple displays so the
-   * region capture can map selection coords back to the correct display.
-   */
-  originOffset?: { x: number; y: number };
 }
 
 export class CaptureService extends EventEmitter {
@@ -136,10 +138,15 @@ export class CaptureService extends EventEmitter {
       for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
         const sources = await desktopCapturer.getSources({
           types: ["screen", "window"],
-          thumbnailSize: {
-            width: Math.floor(width * scaleFactor),
-            height: Math.floor(height * scaleFactor),
-          },
+          // A window can sit on any display, so a window capture is sized to
+          // the largest one rather than the primary.
+          thumbnailSize:
+            options.mode === "window"
+              ? this.getLargestDisplaySize()
+              : {
+                  width: Math.floor(width * scaleFactor),
+                  height: Math.floor(height * scaleFactor),
+                },
           fetchWindowIcons: false,
         });
 
@@ -185,58 +192,22 @@ export class CaptureService extends EventEmitter {
 
       // Handle region capture
       if (options.mode === "region" && options.bounds) {
-        // The area-capture overlay is created one window per display (see
-        // createAreaCaptureOverlay in main.ts), and originOffset is set to
-        // that exact display's bounds.x/y. The renderer then scales the
-        // selection by *its own* window.devicePixelRatio — which always
-        // matches the display that window sits on — so bounds are already
-        // physical pixels relative to that display's own origin.
-        //
-        // That means the target display is known exactly via originOffset;
-        // no guessing from a scale-converted selection centroid is needed
-        // (a "primary display's scaleFactor as best guess" here would pick
-        // the wrong display, or the right display but wrong crop rect, on a
-        // mixed-DPI multi-monitor setup, e.g. Retina main + external 1x).
-        const originX = options.originOffset?.x ?? 0;
-        const originY = options.originOffset?.y ?? 0;
-
         const allDisplays = screen.getAllDisplays();
         const targetDisplay =
-          allDisplays.find(
-            (d) => d.bounds.x === originX && d.bounds.y === originY
-          ) ?? screen.getPrimaryDisplay();
+          allDisplays.find((d) => d.id === options.region?.displayId) ??
+          primaryDisplay;
 
-        const scaleFactor = targetDisplay.scaleFactor || 1;
+        const { image } = await this.grabDisplay(targetDisplay.id);
 
-        // Re-fetch sources sized to the target display
-        const regionSources = await desktopCapturer.getSources({
-          types: ["screen"],
-          thumbnailSize: {
-            width: Math.floor(targetDisplay.bounds.width * scaleFactor),
-            height: Math.floor(targetDisplay.bounds.height * scaleFactor),
-          },
-          fetchWindowIcons: false,
+        const cropRect = selectionToCrop({
+          selection: options.bounds,
+          viewport: options.region?.viewport ?? targetDisplay.bounds,
+          windowBounds: options.region?.windowBounds ?? targetDisplay.bounds,
+          displayBounds: targetDisplay.bounds,
+          imageSize: image.getSize(),
         });
 
-        const regionSource =
-          regionSources.find((s) =>
-            s.id.includes(targetDisplay.id.toString())
-          ) || regionSources.find((s) => s.id.startsWith("screen"));
-
-        if (!regionSource) {
-          throw new Error("No source found for region capture");
-        }
-
-        // bounds are already physical pixels relative to the target
-        // display's own origin — no further offset/scale conversion needed.
-        const cropRect = {
-          x: Math.max(0, Math.floor(options.bounds.x)),
-          y: Math.max(0, Math.floor(options.bounds.y)),
-          width: Math.floor(options.bounds.width),
-          height: Math.floor(options.bounds.height),
-        };
-
-        const croppedImage = regionSource.thumbnail.crop(cropRect);
+        const croppedImage = image.crop(cropRect);
         const regionBuffer = croppedImage.toPNG();
 
         clipboard.writeImage(croppedImage);
@@ -369,9 +340,7 @@ export class CaptureService extends EventEmitter {
           fetchWindowIcons: false,
         });
 
-        const source =
-          sources.find((s) => s.id.includes(display.id.toString())) ||
-          sources.find((s) => s.id.startsWith("screen"));
+        const source = findScreenSource(sources, display.id);
 
         if (!source) {
           log.warn("[Capture] No source found for display:", display.id);
@@ -460,6 +429,53 @@ export class CaptureService extends EventEmitter {
     }
   }
 
+  private getLargestDisplaySize(): Size {
+    const sizes = screen.getAllDisplays().map((d) => ({
+      width: Math.floor(d.bounds.width * (d.scaleFactor || 1)),
+      height: Math.floor(d.bounds.height * (d.scaleFactor || 1)),
+    }));
+    return {
+      width: Math.max(...sizes.map((s) => s.width)),
+      height: Math.max(...sizes.map((s) => s.height)),
+    };
+  }
+
+  /** The current contents of one display, leaving the clipboard alone. */
+  async grabDisplay(displayId: number) {
+    const targetDisplay = screen
+      .getAllDisplays()
+      .find((d) => d.id === displayId);
+
+    if (!targetDisplay) {
+      throw new Error(`Display with ID ${displayId} not found`);
+    }
+
+    const scaleFactor = targetDisplay.scaleFactor || 1;
+
+    const sources = await desktopCapturer.getSources({
+      types: ["screen"],
+      thumbnailSize: {
+        width: Math.floor(targetDisplay.bounds.width * scaleFactor),
+        height: Math.floor(targetDisplay.bounds.height * scaleFactor),
+      },
+      fetchWindowIcons: false,
+    });
+
+    const targetSource = findScreenSource(sources, displayId);
+
+    if (!targetSource) {
+      throw new Error("No screen source found");
+    }
+
+    if (targetSource.thumbnail.isEmpty()) {
+      throw new Error(
+        "Screenshot capture returned an empty image. Ensure Screen Recording permission is granted in System Settings and try again."
+      );
+    }
+
+    return { display: targetDisplay, image: targetSource.thumbnail };
+  }
+
   /**
    * Capture a specific screen by display ID.
    * @param cropDock  When true, crops the dock area while keeping the menu bar.
@@ -470,33 +486,10 @@ export class CaptureService extends EventEmitter {
     cropDock = false
   ): Promise<{ dataUrl: string; buffer: Buffer }> {
     try {
-      const displays = screen.getAllDisplays();
-      const targetDisplay = displays.find((d) => d.id === displayId);
-
-      if (!targetDisplay) {
-        throw new Error(`Display with ID ${displayId} not found`);
-      }
-
+      const grabbed = await this.grabDisplay(displayId);
+      const targetDisplay = grabbed.display;
       const scaleFactor = targetDisplay.scaleFactor || 1;
-
-      const sources = await desktopCapturer.getSources({
-        types: ["screen"],
-        thumbnailSize: {
-          width: Math.floor(targetDisplay.bounds.width * scaleFactor),
-          height: Math.floor(targetDisplay.bounds.height * scaleFactor),
-        },
-        fetchWindowIcons: false,
-      });
-
-      const targetSource =
-        sources.find((s) => s.id.includes(displayId.toString())) ||
-        sources.find((s) => s.id.startsWith("screen"));
-
-      if (!targetSource) {
-        throw new Error("No screen source found");
-      }
-
-      let image = targetSource.thumbnail;
+      let image = grabbed.image;
 
       if (cropDock) {
         // workArea excludes the dock (and menu bar). We want to keep the menu

@@ -1,6 +1,6 @@
 # IPC map — `main/main.ts`
 
-113 IPC channels across 21 namespaces (renamed from `background.ts`; verify this count against `grep -c 'ipcMain\.handle(' main/main.ts` if it's been a while — it drifts as features land). **Use this instead of reading `main.ts`.** Once you find the channel by name, `grep -n "namespace:action" main/main.ts` lands you on the exact handler.
+115 IPC channels across 21 namespaces (renamed from `background.ts`; verify this count against `grep -c 'ipcMain\.handle(' main/main.ts` if it's been a while — it drifts as features land). **Use this instead of reading `main.ts`.** Once you find the channel by name, `grep -n "namespace:action" main/main.ts` lands you on the exact handler.
 
 ## Conventions
 
@@ -42,6 +42,7 @@
 - `capture:get-default-screen`
 - `capture:get-displays`
 - `capture:get-pending`
+- `capture:get-window-picker`
 - `capture:get-windows`
 - `capture:save`
 - `capture:screenshot`
