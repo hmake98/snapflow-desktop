@@ -30,6 +30,9 @@ interface AppState {
   activeWorkspace: Workspace | null;
   setActiveWorkspace: (workspace: Workspace | null) => void;
 
+  // Workspaces already pulled from cloud for the signed-in account
+  syncedWorkspaces: Set<string>;
+
   /**
    * Reset ALL state to initial values — call on logout or account switch so no
    * stale data from the previous user leaks into the next session.
@@ -82,12 +85,16 @@ export const useStore = create<AppState>((set) => ({
   activeWorkspace: null,
   setActiveWorkspace: (activeWorkspace) => set({ activeWorkspace }),
 
+  // Cloud pull tracking
+  syncedWorkspaces: new Set(),
+
   // Reset everything — use on logout / account switch
   resetStore: () =>
     set({
       user: null,
       currentUserRole: null,
       activeWorkspace: null,
+      syncedWorkspaces: new Set(),
       issues: [],
       connectors: [],
       isLoading: false,

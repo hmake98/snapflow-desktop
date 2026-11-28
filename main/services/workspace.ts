@@ -635,7 +635,7 @@ export class WorkspaceService {
         "[Workspace Service] Error fetching user workspace memberships:",
         memberError.message
       );
-      return [];
+      throw new Error(memberError.message);
     }
 
     if (!memberRows || memberRows.length === 0) return [];
@@ -652,7 +652,7 @@ export class WorkspaceService {
         "[Workspace Service] Error fetching workspace details:",
         wsError.message
       );
-      return [];
+      throw new Error(wsError.message);
     }
 
     // Step 3: Merge role and tenant name into each workspace

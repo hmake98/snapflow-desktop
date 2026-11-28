@@ -32,6 +32,7 @@ import { useStore } from "../store/useStore";
 import { LocalImage } from "../components/ui/LocalImage";
 import { AppShell } from "../components/layout";
 import { useSyncQueue } from "../hooks/useSyncQueue";
+import { resolveActiveWorkspace } from "../utils/active-workspace";
 import type { Issue } from "../types";
 
 // A Snap is a Session if type says so, or (for rows created before the
@@ -76,10 +77,6 @@ function formatBugReportMarkdown(report: BugReport): string {
   return lines.join("\n");
 }
 
-// Tracks workspaces that have already been synced from cloud this session.
-// Module-level so it survives page navigation remounts.
-const syncedWorkspaces = new Set<string>();
-
 const DELETED_FILES_WARNING =
   "Deleting a snap removes its files from SnapFlow cloud storage, so screenshots embedded in GitHub or Zoho items from those files will stop loading and cannot be restored, even if the tracker item is kept.";
 
@@ -107,7 +104,6 @@ export default function HomePage() {
   // Connectors loaded once at page level; passed as a prop to sync dropdowns
   // so that 12 cards don't each make their own IPC call on mount.
   const [connectors, setConnectors] = useState<any[]>([]);
-  const [_workspaceId, setWorkspaceId] = useState<string>("");
   const [filter, setFilter] = useState<"all" | "screenshot" | "session">("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "github" | "zoho">(
     "all"
@@ -272,10 +268,9 @@ export default function HomePage() {
         return;
       }
 
-      const [issuesResult, connectorsResult] = await Promise.all([
-        window.api.listIssues(effectiveUserId, wsId),
-        window.api.listConnectors(wsId),
-      ]);
+      // Connectors come from the server; local snaps must not wait for them.
+      const connectorsRequest = window.api.listConnectors(wsId);
+      const issuesResult = await window.api.listIssues(effectiveUserId, wsId);
 
       // Discard if a newer fetch has already started (workspace switched again)
       if (myToken !== fetchIdRef.current) return;
@@ -283,15 +278,18 @@ export default function HomePage() {
       if (issuesResult.success) {
         setIssues(issuesResult.data || []);
       }
+      setLoading(false);
+
+      const connectorsResult = await connectorsRequest;
+      if (myToken !== fetchIdRef.current) return;
       if (connectorsResult.success) {
         setConnectors(connectorsResult.data || []);
       }
 
-      setLoading(false);
-
-      // Pull from cloud only on first visit per workspace per session.
+      // Pull from cloud only on first visit per workspace per signed-in account.
       // Subsequent navigations back to home skip this — local data is already
       // up to date. onAutoSyncCompleted handles refreshes when something changes.
+      const { syncedWorkspaces } = useStore.getState();
       if (!syncedWorkspaces.has(wsId)) {
         syncedWorkspaces.add(wsId);
         try {
@@ -299,6 +297,9 @@ export default function HomePage() {
             effectiveUserId,
             wsId
           );
+          if (!cloudResult?.success) {
+            syncedWorkspaces.delete(wsId); // allow retry next visit on failure
+          }
           // Discard if workspace switched while we were pulling
           if (myToken !== fetchIdRef.current) return;
           if (cloudResult?.success && cloudResult.data?.syncedCount) {
@@ -360,27 +361,19 @@ export default function HomePage() {
 
       setUser(userResult.data);
 
-      if (!onboardingResult.success || !onboardingResult.data?.isComplete) {
+      if (onboardingResult.success && !onboardingResult.data?.isComplete) {
         router.push("/onboarding");
         return;
       }
 
-      // If _app.tsx already set the active workspace, honour it — don't
-      // override with wsResult.data[0] which might be a different workspace.
-      if (wsResult.success && wsResult.data?.length) {
-        if (!activeWorkspace) {
-          // First load — pick the first workspace and activate it.
-          const first = wsResult.data[0];
-          setActiveWorkspace(first);
-          setWorkspaceId(first.id);
-          window.api.setActiveWorkspace(first.id);
-          // The effect on activeWorkspace?.id will fire and call loadSnapsForWorkspace.
-        } else {
-          // activeWorkspace is already set by _app.tsx; just sync the local workspaceId.
-          setWorkspaceId(activeWorkspace.id);
-          // loadSnapsForWorkspace was already triggered by the activeWorkspace?.id effect.
-          // Nothing more to do here.
-        }
+      // If _app.tsx already set the active workspace, honour it. Otherwise
+      // activate one; the activeWorkspace?.id effect then loads its snaps.
+      if (useStore.getState().activeWorkspace) return;
+      const workspace = await resolveActiveWorkspace(wsResult);
+      if (workspace) {
+        setActiveWorkspace(workspace);
+      } else {
+        setLoading(false);
       }
     } catch (error) {
       console.error("[Home] Failed to load data:", error);

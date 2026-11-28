@@ -48,7 +48,6 @@ const {
   shell,
   screen,
   systemPreferences,
-  net,
 } = electron;
 
 // Catch any genuinely unhandled promise rejections so they don't crash the app.
@@ -2122,8 +2121,8 @@ function setupIPCHandlers() {
       if (!userId) {
         throw new Error("User not authenticated");
       }
-      if (!net.isOnline()) {
-        throw new Error("Offline: workspaces cannot be loaded");
+      if (!sessionManager.isServerReachable()) {
+        throw new Error("Server unreachable: workspaces cannot be loaded");
       }
       const workspaces = await workspaceService.getUserWorkspaces(userId);
       return { success: true, data: workspaces };
@@ -2380,9 +2379,9 @@ function setupIPCHandlers() {
         };
       }
 
-      // Onboarding cannot be checked or done offline, so don't send a signed-in
-      // user there or hold the splash screen on requests that cannot succeed.
-      if (!net.isOnline()) {
+      // Onboarding cannot be checked or done without the server, so don't send a
+      // signed-in user there or hold the splash screen waiting for it.
+      if (!sessionManager.isServerReachable()) {
         return {
           success: true,
           data: {

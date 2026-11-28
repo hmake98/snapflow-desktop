@@ -6,6 +6,7 @@ import { SplashScreen } from "../components/ui/SplashScreen";
 import { ToastHost } from "../components/ui/Toast";
 import { useStore } from "../store/useStore";
 import { useNetworkStatus } from "../hooks/useNetworkStatus";
+import { resolveActiveWorkspace } from "../utils/active-workspace";
 import type { UserRole } from "../types";
 
 import "../styles/globals.css";
@@ -168,13 +169,8 @@ function MyApp({ Component, pageProps }: AppProps) {
             setUser(freshUser.data);
           }
 
-          if (workspacesResult.success && workspacesResult.data?.length) {
-            // Restore the previously active workspace (main process tracks it)
-            // or fall back to the first workspace in the list.
-            const activeResult = await window.api.getActiveWorkspaceId?.();
-            const savedId = activeResult?.success ? activeResult.data : null;
-            const list = workspacesResult.data;
-            const toActivate = list.find((w) => w.id === savedId) ?? list[0];
+          const toActivate = await resolveActiveWorkspace(workspacesResult);
+          if (toActivate) {
             setActiveWorkspace(toActivate);
             setCurrentUserRole((toActivate.role ?? "member") as UserRole);
           }

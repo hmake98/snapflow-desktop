@@ -188,6 +188,39 @@ describe("session across launches", () => {
     expect(sessionManager.getUserId()).toBe(remoteUser.id);
   });
 
+  it.each([
+    [
+      "does not answer",
+      (_url: string, init?: RequestInit) =>
+        new Promise((_resolve, reject) =>
+          init?.signal?.addEventListener("abort", () =>
+            reject(Object.assign(new Error("aborted"), { name: "AbortError" }))
+          )
+        ),
+    ],
+    [
+      "cannot be connected to",
+      () => Promise.reject(new Error("net::ERR_NAME_NOT_RESOLVED")),
+    ],
+  ])(
+    "reports the server unreachable while it %s, until it answers",
+    async (_, fetch) => {
+      seedSession(nowSeconds() - 2 * HOUR);
+      network.fetch.mockImplementation(fetch);
+      const { sessionManager } = await load();
+
+      void sessionManager.initialize();
+      await vi.advanceTimersByTimeAsync(2_100);
+      expect(sessionManager.isServerReachable()).toBe(false);
+
+      serverOnline();
+      await vi.advanceTimersByTimeAsync(3 * 60_000);
+
+      expect(sessionManager.isServerReachable()).toBe(true);
+      expect(sessionManager.getUserId()).toBe(remoteUser.id);
+    }
+  );
+
   it("is ready immediately when signed out", async () => {
     const { sessionManager } = await load();
 

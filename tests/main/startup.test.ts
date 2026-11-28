@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   ensureListening: vi.fn(),
   exchangeCodeForToken: vi.fn(),
   saveHomePrefs: vi.fn(),
+  isServerReachable: vi.fn(),
 }));
 
 vi.mock("electron", () => {
@@ -60,7 +61,6 @@ vi.mock("electron", () => {
       shell: { openExternal: mocks.openExternal },
       screen: { on: noop },
       globalShortcut: { register: () => true, unregisterAll: noop },
-      net: { isOnline: () => true },
     },
   };
 });
@@ -107,6 +107,7 @@ vi.mock("../../main/utils/session", () => ({
     getSessionExpiryTime: () => null,
     setUser: mocks.setUser,
     clearUser: mocks.clearUser,
+    isServerReachable: mocks.isServerReachable,
   },
 }));
 vi.mock("../../main/services/auth", () => ({
@@ -190,6 +191,7 @@ describe("main process startup and sign-in", () => {
     mocks.ensureListening.mockResolvedValue(undefined);
     mocks.clearUser.mockResolvedValue(undefined);
     mocks.setSession.mockResolvedValue({ user: person });
+    mocks.isServerReachable.mockReturnValue(true);
     mocks.setUser.mockImplementation(async (user) => {
       app.user = user;
     });
@@ -279,6 +281,20 @@ describe("main process startup and sign-in", () => {
 
     expect(result).toEqual({ success: false, error: "Port 3000 is in use" });
     expect(mocks.openExternal).not.toHaveBeenCalled();
+  });
+
+  it("answers without the server while it cannot be reached", async () => {
+    mocks.isServerReachable.mockReturnValue(false);
+    await start();
+    app.user = person;
+
+    expect(await invoke("onboarding:get-status")).toMatchObject({
+      success: true,
+      data: { isComplete: true },
+    });
+    expect(await invoke("workspace:get-user-workspaces")).toMatchObject({
+      success: false,
+    });
   });
 
   it("clears the previous account's workspace on sign-out", async () => {

@@ -50,6 +50,7 @@ class SessionManager {
   private listenerAttached = false;
   private isClearing = false;
   private initializationComplete = false;
+  private serverUnavailable = false;
   // Bumped on sign-in and sign-out so a slow startup restore cannot undo them.
   private accountVersion = 0;
   private sessionEndedHandler: (() => void) | null = null;
@@ -94,6 +95,7 @@ class SessionManager {
         (await Promise.race([restored, waited])) === "waiting" &&
         version === this.accountVersion
       ) {
+        this.serverUnavailable = true;
         await this.restoreFromCache();
       }
     } finally {
@@ -112,7 +114,10 @@ class SessionManager {
       result = await supabase.auth.getSession();
     } catch (err) {
       log.warn("[Session] getSession threw, going offline:", err);
-      if (version === this.accountVersion) await this.restoreFromCache();
+      if (version === this.accountVersion) {
+        this.serverUnavailable = true;
+        await this.restoreFromCache();
+      }
       return;
     }
     if (version !== this.accountVersion) return;
@@ -120,6 +125,7 @@ class SessionManager {
     const { data, error } = result;
     if (error && isAuthRetryableFetchError(error)) {
       log.warn("[Session] Network unreachable at startup, going offline");
+      this.serverUnavailable = true;
       await this.restoreFromCache();
       return;
     }
@@ -134,6 +140,7 @@ class SessionManager {
 
     let user = await authService.getCurrentUser();
     if (version !== this.accountVersion) return;
+    this.serverUnavailable = false;
 
     if (!user) {
       // The server may have rejected the session, which removes it.
@@ -200,6 +207,7 @@ class SessionManager {
         case "TOKEN_REFRESHED":
           // Tokens are already written back to electron-store by the SDK adapter.
           // Update the expiry time in our cache.
+          this.serverUnavailable = false;
           this.writeExpiry(session?.expires_at);
           break;
 
@@ -236,6 +244,7 @@ class SessionManager {
    */
   async setUser(user: AuthUser): Promise<void> {
     this.accountVersion++;
+    this.serverUnavailable = false;
     await this.applyUser(user);
     this.attachAuthListener();
 
@@ -260,6 +269,11 @@ class SessionManager {
 
   isInitialized(): boolean {
     return this.initializationComplete;
+  }
+
+  /** False while offline, or while startup has yet to reach the server. */
+  isServerReachable(): boolean {
+    return net.isOnline() && !this.serverUnavailable;
   }
 
   /**

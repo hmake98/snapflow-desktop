@@ -10,6 +10,7 @@ describe("signOut", () => {
     logout.mockReset();
     vi.stubGlobal("window", { api: { logout } });
     useStore.getState().setActiveWorkspace({ id: "ws-previous" } as Workspace);
+    useStore.getState().syncedWorkspaces.add("ws-previous");
   });
 
   afterEach(() => vi.unstubAllGlobals());
@@ -21,6 +22,7 @@ describe("signOut", () => {
 
     expect(logout).toHaveBeenCalledTimes(1);
     expect(useStore.getState().activeWorkspace).toBeNull();
+    expect(useStore.getState().syncedWorkspaces.size).toBe(0);
   });
 
   it("forgets the workspace even if ending the session fails", async () => {
