@@ -2525,7 +2525,7 @@ function setupIPCHandlers() {
             description: updates.description,
             tags: updates.tags,
           }),
-          trackerSyncService.pushEdit(issueId, previous),
+          trackerSyncService.pushEdit(previous, issue),
         ]);
       }
 

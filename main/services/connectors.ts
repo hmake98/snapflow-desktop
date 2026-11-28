@@ -26,7 +26,6 @@ export interface TrackerLink {
   url?: string;
   connectorId?: string;
   fingerprint?: TrackerFingerprint;
-  tags?: string[];
 }
 
 export interface TrackerSnap {
@@ -45,16 +44,16 @@ export interface TrackerSnap {
   };
 }
 
-/** The snap's text as it was before a local edit */
+/** The snap's text and tags as they were before a local edit */
 export interface PreviousSnapText {
   title: string;
   description?: string;
+  tags?: string[];
 }
 
 export interface TrackerUpdate {
   fingerprint: TrackerFingerprint;
-  tags?: string[];
-  updated: Array<"title" | "description" | "labels">;
+  updated: Array<"title" | "description">;
   /** Fields left as they are on the tracker */
   kept: Array<"title" | "description">;
 }
@@ -66,11 +65,6 @@ function fingerprintOf(text: string | null | undefined): string {
 
 export function keptNotice(name: string, kept: TrackerUpdate["kept"]) {
   return `${name} ${kept.join(" and ")} left unchanged, as it may have been edited there`;
-}
-
-function labelsMissingFrom(labels: string[], others: string[]) {
-  const names = new Set(others.map((label) => label.toLowerCase()));
-  return labels.filter((label) => !names.has(label.toLowerCase()));
 }
 
 function changedFields(issue: TrackerSnap, previous: PreviousSnapText) {
@@ -566,7 +560,7 @@ export class ConnectorService {
   /**
    * Update an existing GitHub issue without replacing anything edited there.
    * A title or body is written only while GitHub still holds what SnapFlow
-   * last wrote, and labels are only added or removed one by one.
+   * last wrote, and labels are only added, never removed.
    */
   private async updateGitHubIssue(
     connector: Connector,
@@ -589,38 +583,17 @@ export class ConnectorService {
     const updated: TrackerUpdate["updated"] = [];
     const kept: TrackerUpdate["kept"] = [];
 
-    const tags = issue.tags ?? [];
-    const pushedTags = link.tags ?? [];
-    let added = labelsMissingFrom(tags, pushedTags);
-    const removed = labelsMissingFrom(pushedTags, tags);
-
     const current =
-      changed.title || changed.body || added.length > 0
+      changed.title || changed.body
         ? (await axios.get(issueUrl, request)).data
         : undefined;
 
-    let labelsChanged = false;
-    if (added.length > 0) {
-      added = labelsMissingFrom(
-        added,
-        (current.labels ?? []).map((label: { name: string }) => label.name)
-      );
-    }
+    const previousTags = previous.tags ?? [];
+    const added = (issue.tags ?? []).filter(
+      (tag) => !previousTags.includes(tag)
+    );
     if (added.length > 0) {
       await axios.post(`${issueUrl}/labels`, { labels: added }, request);
-      labelsChanged = true;
-    }
-    for (const tag of removed) {
-      try {
-        await axios.delete(
-          `${issueUrl}/labels/${encodeURIComponent(tag)}`,
-          request
-        );
-        labelsChanged = true;
-      } catch (error) {
-        // Already removed on GitHub
-        if (error.response?.status !== 404) throw error;
-      }
     }
 
     const patch: { title?: string; body?: string } = {};
@@ -658,9 +631,8 @@ export class ConnectorService {
         updated.push("description");
       }
     }
-    if (labelsChanged) updated.push("labels");
 
-    return { fingerprint, tags, updated, kept };
+    return { fingerprint, updated, kept };
   }
 
   /**
@@ -763,7 +735,6 @@ export class ConnectorService {
             title: fingerprintOf(response.data.title ?? issue.title),
             body: fingerprintOf(storedBody),
           },
-          tags: issue.tags ?? [],
           updated: [],
           kept: [],
         };

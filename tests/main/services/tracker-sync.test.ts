@@ -39,26 +39,34 @@ const github = {
 
 describe("saving a snap linked to GitHub", () => {
   let remote: { title: string; body: string };
+  let labelRequests: string[][];
   let id: string;
 
-  async function save(updates: { title?: string; description?: string }) {
+  async function save(updates: {
+    title?: string;
+    description?: string;
+    tags?: string[];
+  }) {
     const previous = issueService.getIssueById(id);
-    await issueService.updateIssue(id, updates);
-    return trackerSyncService.pushEdit(id, previous);
+    const edited = await issueService.updateIssue(id, updates);
+    return trackerSyncService.pushEdit(previous, edited);
   }
 
   beforeEach(async () => {
     vi.resetAllMocks();
     vi.spyOn(connectorService, "getConnectorById").mockResolvedValue(github);
-    http.post.mockImplementation(async (_url: string, data: any) => {
+    labelRequests = [];
+    http.post.mockImplementation(async (url: string, data: any) => {
+      if (url.endsWith("/labels")) {
+        labelRequests.push(data.labels);
+        return { data: [] };
+      }
       remote = { title: data.title, body: data.body };
       return {
         data: { ...remote, number: 7, html_url: "acme/app/issues/7" },
       };
     });
-    http.get.mockImplementation(async () => ({
-      data: { ...remote, labels: [] },
-    }));
+    http.get.mockImplementation(async () => ({ data: { ...remote } }));
     http.patch.mockImplementation(async (_url: string, data: any) => {
       Object.assign(remote, data);
       return { data: { ...remote } };
@@ -99,18 +107,35 @@ describe("saving a snap linked to GitHub", () => {
     expect(remote.body).toContain("On save");
   });
 
-  it("reports only what syncing again changed", async () => {
-    await issueService.updateIssue(id, { title: "Crash on save" });
+  it("sends each added tag with the edit that added it", async () => {
+    await Promise.all([
+      save({ title: "Crash on save" }),
+      save({ tags: ["ui"] }),
+    ]);
+
+    expect(labelRequests).toEqual([["ui"]]);
+  });
+
+  it("reports what syncing again changed, and that labels were not sent", async () => {
+    await issueService.updateIssue(id, {
+      title: "Crash on save",
+      tags: ["ui"],
+    });
 
     const changed = await trackerSyncService.syncToGitHub(id, github);
     const unchanged = await trackerSyncService.syncToGitHub(id, github);
     remote.body = "Rewritten by a developer";
     const kept = await trackerSyncService.syncToGitHub(id, github);
 
-    expect(changed.message).toBe("GitHub title updated");
-    expect(unchanged.message).toBe("No changes made to the GitHub issue");
-    expect(kept.message).toBe(
-      "GitHub description left unchanged, as it may have been edited there"
+    expect(changed.message).toBe(
+      "GitHub title updated. Labels were not re-synced"
     );
+    expect(unchanged.message).toBe(
+      "No changes made to the GitHub issue. Labels were not re-synced"
+    );
+    expect(kept.message).toBe(
+      "GitHub description left unchanged, as it may have been edited there. Labels were not re-synced"
+    );
+    expect(labelRequests).toEqual([]);
   });
 });

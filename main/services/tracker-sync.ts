@@ -1,4 +1,4 @@
-import { issueService } from "./issues";
+import { issueService, type Snap } from "./issues";
 import {
   connectorService,
   keptNotice,
@@ -16,10 +16,14 @@ function syncMessage(
 
   const sentences: string[] = [];
   if (updated.length > 0) {
-    sentences.push(`${name} ${updated.join(", ")} updated`);
+    sentences.push(`${name} ${updated.join(" and ")} updated`);
   }
   if (kept.length > 0) sentences.push(keptNotice(name, kept));
-  return sentences.join(". ") || `No changes made to the ${name} ${record}`;
+  if (sentences.length === 0) {
+    sentences.push(`No changes made to the ${name} ${record}`);
+  }
+  if (name === "GitHub") sentences.push("Labels were not re-synced");
+  return sentences.join(". ");
 }
 
 export class TrackerSyncService {
@@ -34,17 +38,21 @@ export class TrackerSyncService {
     return result;
   }
 
-  pushEdit(snapId: string, previous: PreviousSnapText): Promise<string[]> {
-    return this.inOrder(snapId, async () => {
-      const snap = issueService.getIssueById(snapId);
+  pushEdit(previous: PreviousSnapText, edited: Snap): Promise<string[]> {
+    return this.inOrder(edited.id, async () => {
+      const snap = issueService.getIssueById(edited.id);
       if (!snap?.syncedTo?.length) return [];
 
       const { updates, warnings } = await connectorService.pushEditToTrackers(
-        snap,
+        { ...snap, tags: edited.tags },
         previous
       );
-      for (const update of updates) {
-        await issueService.recordTrackerWrite(snapId, update.platform, update);
+      for (const { platform, fingerprint } of updates) {
+        await issueService.recordTrackerFingerprint(
+          edited.id,
+          platform,
+          fingerprint
+        );
       }
       return warnings;
     });
@@ -62,7 +70,6 @@ export class TrackerSyncService {
         url: result.url,
         connectorId: connector.id,
         fingerprint: result.fingerprint,
-        tags: result.tags,
       });
 
       return { ...result, message: syncMessage("GitHub", "issue", result) };
