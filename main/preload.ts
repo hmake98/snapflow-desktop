@@ -164,13 +164,15 @@ const api = {
     mode: "fullscreen" | "window" | "region";
     windowId?: string;
     bounds?: { x: number; y: number; width: number; height: number };
-    originOffset?: { x: number; y: number };
+    /** CSS size of the overlay page that `bounds` was drawn on. */
+    viewport?: { width: number; height: number };
   }) => ipcRenderer.invoke("capture:screenshot", options),
   checkCapturePermission: () => ipcRenderer.invoke("capture:check-permission"),
   getAvailableWindows: () => ipcRenderer.invoke("capture:get-windows"),
   saveCapture: (issueId: string, buffer: ArrayBuffer) =>
     ipcRenderer.invoke("capture:save", { issueId, buffer }),
   getPendingScreenshot: () => ipcRenderer.invoke("capture:get-pending"),
+  getWindowPicker: () => ipcRenderer.invoke("capture:get-window-picker"),
   selectWindow: (windowId: string) =>
     ipcRenderer.invoke("capture:select-window", { windowId }),
   cancelWindowSelect: () => ipcRenderer.invoke("capture:cancel-window-select"),
@@ -345,42 +347,21 @@ const api = {
 
   // Event listeners
   onScreenshotCaptured: (
-    callback: (data: { dataUrl: string; mode: string }) => void
+    callback: (data: { id: number; dataUrl: string; mode: string }) => void
   ) => {
     const subscription = (
       _event: IpcRendererEvent,
-      data: { dataUrl: string; mode: string }
+      data: { id: number; dataUrl: string; mode: string }
     ) => callback(data);
     ipcRenderer.on("screenshot-captured", subscription);
     return () =>
       ipcRenderer.removeListener("screenshot-captured", subscription);
-  },
-  onBackgroundScreenshot: (
-    callback: (data: { dataUrl: string; mode: string }) => void
-  ) => {
-    const subscription = (
-      _event: IpcRendererEvent,
-      data: { dataUrl: string; mode: string }
-    ) => callback(data);
-    ipcRenderer.on("background-screenshot", subscription);
-    return () =>
-      ipcRenderer.removeListener("background-screenshot", subscription);
   },
   onNavigate: (callback: (route: string) => void) => {
     const subscription = (_event: IpcRendererEvent, route: string) =>
       callback(route);
     ipcRenderer.on("navigate", subscription);
     return () => ipcRenderer.removeListener("navigate", subscription);
-  },
-  onAvailableWindows: (
-    callback: (windows: Array<{ id: string; name: string }>) => void
-  ) => {
-    const subscription = (
-      _event: IpcRendererEvent,
-      windows: Array<{ id: string; name: string }>
-    ) => callback(windows);
-    ipcRenderer.on("available-windows", subscription);
-    return () => ipcRenderer.removeListener("available-windows", subscription);
   },
   onUpdateStatus: (
     callback: (status: { event: string; data?: unknown }) => void

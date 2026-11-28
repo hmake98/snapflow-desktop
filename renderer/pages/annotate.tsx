@@ -4,15 +4,39 @@ import { useRouter } from "next/router";
 import { Button } from "../components/ui/Button";
 import { Input } from "../components/ui/Input";
 import { useStore } from "../store/useStore";
+import { subscribeToCaptures, type Capture } from "../utils/capture-inbox";
+import { fitToContainer, fullResolutionExport } from "../utils/editor-geometry";
 
 export default function AnnotatePage() {
+  const [capture, setCapture] = useState<Capture | null>(null);
+
+  useEffect(() => subscribeToCaptures(window.api, setCapture), []);
+
+  // A new capture gets a fresh editor, so nothing from the previous one carries
+  // over to it.
+  return (
+    <AnnotateEditor
+      key={capture?.id ?? "waiting"}
+      screenshot={capture?.dataUrl ?? null}
+    />
+  );
+}
+
+function autoTitle(): string {
+  const now = new Date();
+  return `Screenshot ${now.toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true })}`;
+}
+
+function AnnotateEditor({
+  screenshot,
+}: Readonly<{ screenshot: string | null }>) {
   const router = useRouter();
   const { activeWorkspace } = useStore();
   const stageRef = useRef<any>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const mountedRef = useRef(true);
 
-  const [screenshot, setScreenshot] = useState<string | null>(null);
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(() => (screenshot ? autoTitle() : ""));
   const [description, setDescription] = useState("");
   const [saving, setSaving] = useState(false);
   const [currentUser, setCurrentUser] = useState<any>(null);
@@ -88,17 +112,17 @@ export default function AnnotatePage() {
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [editingTextValue, setEditingTextValue] = useState("");
 
-  // Run once on mount: load user, load Konva, fetch pending screenshot, set up IPC listener
+  // Run once on mount: load user and Konva
   useEffect(() => {
     // Load user first - this is critical for saving screenshots
     loadUser();
 
     // Dynamically load react-konva to avoid SSR issues
-    let mounted = true;
+    mountedRef.current = true;
 
     import("react-konva")
       .then((konvaModule) => {
-        if (!mounted) return;
+        if (!mountedRef.current) return;
         setStage(konvaModule.Stage);
         setLayer(konvaModule.Layer);
         setKonvaImage(konvaModule.Image);
@@ -114,42 +138,8 @@ export default function AnnotatePage() {
         window.api.showNotification("Error", "Failed to load image editor");
       });
 
-    // Listen for screenshot captured via IPC event (sent by main process after
-    // navigating to this page — acts as the primary delivery mechanism)
-    const autoTitle = () => {
-      const now = new Date();
-      return `Screenshot ${now.toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true })}`;
-    };
-
-    const cleanup = window.api.onScreenshotCaptured((data: any) => {
-      setScreenshot(data.dataUrl);
-      setTitle((prev) => prev || autoTitle());
-    });
-
-    // Also poll getPendingScreenshot as a fallback in case the IPC event
-    // was missed (e.g., page loaded before event was sent)
-    const checkPendingScreenshot = async () => {
-      try {
-        const result = await window.api.getPendingScreenshot();
-        if (result.success && result.data) {
-          setScreenshot(result.data.dataUrl);
-          setTitle((prev) => prev || autoTitle());
-        }
-      } catch (error) {
-        console.error("[Annotate] Error getting pending screenshot:", error);
-      }
-    };
-    checkPendingScreenshot();
-
-    // Set up global function for direct injection (backup method)
-    (window as any).__setScreenshot = (data: any) => {
-      setScreenshot(data.dataUrl);
-    };
-
     return () => {
-      mounted = false;
-      cleanup();
-      delete (window as any).__setScreenshot;
+      mountedRef.current = false;
     };
   }, []);
 
@@ -203,23 +193,16 @@ export default function AnnotatePage() {
       const paddingX = 64; // horizontal padding
       const paddingY = 64; // vertical padding
 
-      const maxWidth = Math.max(containerWidth - paddingX, 400);
-      const maxHeight = Math.max(containerHeight - paddingY, 300);
-
-      // Account for device pixel ratio - the image is captured at native resolution
-      // but should be displayed at CSS pixel dimensions
-      const devicePixelRatio = window.devicePixelRatio || 1;
-      const cssWidth = img.width / devicePixelRatio;
-      const cssHeight = img.height / devicePixelRatio;
-
-      const scaleX = maxWidth / cssWidth;
-      const scaleY = maxHeight / cssHeight;
-      const scale = Math.min(scaleX, scaleY, 1);
-
-      setDimensions({
-        width: Math.floor(cssWidth * scale),
-        height: Math.floor(cssHeight * scale),
-      });
+      setDimensions(
+        fitToContainer(
+          img,
+          {
+            width: Math.max(containerWidth - paddingX, 400),
+            height: Math.max(containerHeight - paddingY, 300),
+          },
+          window.devicePixelRatio || 1
+        )
+      );
     };
     img.src = screenshot;
   }, [screenshot]);
@@ -237,21 +220,16 @@ export default function AnnotatePage() {
       const paddingX = 64;
       const paddingY = 64;
 
-      const maxWidth = Math.max(containerWidth - paddingX, 400);
-      const maxHeight = Math.max(containerHeight - paddingY, 300);
-
-      const devicePixelRatio = window.devicePixelRatio || 1;
-      const cssWidth = image.width / devicePixelRatio;
-      const cssHeight = image.height / devicePixelRatio;
-
-      const scaleX = maxWidth / cssWidth;
-      const scaleY = maxHeight / cssHeight;
-      const scale = Math.min(scaleX, scaleY, 1);
-
-      setDimensions({
-        width: Math.floor(cssWidth * scale),
-        height: Math.floor(cssHeight * scale),
-      });
+      setDimensions(
+        fitToContainer(
+          image,
+          {
+            width: Math.max(containerWidth - paddingX, 400),
+            height: Math.max(containerHeight - paddingY, 300),
+          },
+          window.devicePixelRatio || 1
+        )
+      );
     };
 
     window.addEventListener("resize", handleResize);
@@ -480,7 +458,7 @@ export default function AnnotatePage() {
       return;
     }
 
-    if (!stageRef.current) {
+    if (!stageRef.current || !image) {
       window.api.showNotification("Error", "Editor not ready");
       return;
     }
@@ -492,7 +470,7 @@ export default function AnnotatePage() {
       const dataUrl = stage.toDataURL({
         mimeType: "image/png",
         quality: 1,
-        pixelRatio: 2,
+        ...fullResolutionExport(image, dimensions.width),
       });
 
       // Convert base64 data URL to ArrayBuffer without using fetch()
@@ -546,7 +524,8 @@ export default function AnnotatePage() {
           "Screenshot Saved",
           "Screenshot saved successfully"
         );
-        router.push("/home");
+        // A capture taken during the save has replaced this editor; stay on it
+        if (mountedRef.current) router.push("/home");
       } else {
         window.api.showNotification(
           "Save Failed",
