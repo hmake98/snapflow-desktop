@@ -197,35 +197,17 @@ export class CaptureService extends EventEmitter {
           allDisplays.find((d) => d.id === options.region?.displayId) ??
           primaryDisplay;
 
-        // Re-fetch sources sized to the target display
-        const regionSources = await desktopCapturer.getSources({
-          types: ["screen"],
-          thumbnailSize: {
-            width: Math.floor(
-              targetDisplay.bounds.width * (targetDisplay.scaleFactor || 1)
-            ),
-            height: Math.floor(
-              targetDisplay.bounds.height * (targetDisplay.scaleFactor || 1)
-            ),
-          },
-          fetchWindowIcons: false,
-        });
-
-        const regionSource = findScreenSource(regionSources, targetDisplay.id);
-
-        if (!regionSource) {
-          throw new Error("No source found for region capture");
-        }
+        const { image } = await this.grabDisplay(targetDisplay.id);
 
         const cropRect = selectionToCrop({
           selection: options.bounds,
           viewport: options.region?.viewport ?? targetDisplay.bounds,
           windowBounds: options.region?.windowBounds ?? targetDisplay.bounds,
           displayBounds: targetDisplay.bounds,
-          imageSize: regionSource.thumbnail.getSize(),
+          imageSize: image.getSize(),
         });
 
-        const croppedImage = regionSource.thumbnail.crop(cropRect);
+        const croppedImage = image.crop(cropRect);
         const regionBuffer = croppedImage.toPNG();
 
         clipboard.writeImage(croppedImage);

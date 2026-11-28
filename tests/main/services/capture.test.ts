@@ -93,6 +93,24 @@ describe("capturing on two monitors", () => {
     });
     expect(first.crop).not.toHaveBeenCalled();
   });
+
+  it("rejects an area capture when its monitor returns no image", async () => {
+    const empty = { ...image("empty", 0, 0), isEmpty: () => true };
+    electron.sources = [
+      { id: "screen:0:0", display_id: "2", thumbnail: second },
+      { id: "screen:1:0", display_id: "1", thumbnail: empty },
+    ];
+    const bounds = electron.displays[0].bounds;
+
+    await expect(
+      captureService.captureScreenshot({
+        mode: "region",
+        bounds: { x: 10, y: 20, width: 300, height: 200 },
+        region: { displayId: 1, windowBounds: bounds, viewport: bounds },
+      })
+    ).rejects.toThrow("empty image");
+    expect(electron.clipboard).not.toHaveBeenCalled();
+  });
 });
 
 describe("capturing on one monitor", () => {
