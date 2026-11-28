@@ -24,7 +24,6 @@
     "lint:fix": "eslint . --ext .js,.jsx,.ts,.tsx --fix",
     "type-check": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest",
     "prepare": "husky"
   },
   "dependencies": {

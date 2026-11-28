@@ -106,7 +106,6 @@ npm run format           # Prettier (write)
 npm run format:check     # Prettier (check only)
 npm run type-check       # TypeScript (no emit)
 npm test                 # unit tests (Vitest)
-npm run test:watch       # unit tests, re-run on change
 
 npm run version:patch   # bump patch version in package.json (local only, doesn't trigger CI)
 npm run version:minor   # bump minor version
