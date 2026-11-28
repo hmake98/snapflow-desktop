@@ -148,7 +148,9 @@ vi.mock("../../main/services/settings", () => ({
 vi.mock("../../main/services/debug-collector", () => ({
   sessionManager: { getActiveSession: () => null },
 }));
-vi.mock("../../main/services/issues", () => ({ issueService: {} }));
+vi.mock("../../main/services/issues", () => ({
+  issueService: { removeRecordedText: async () => {} },
+}));
 vi.mock("../../main/services/capture", () => ({ captureService: {} }));
 vi.mock("../../main/services/connectors", () => ({
   connectorService: { getConnectors: async () => [] },

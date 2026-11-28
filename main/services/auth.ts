@@ -5,7 +5,7 @@
  * All network calls go through the custom fetch in supabase.ts. Supabase
  * wraps its failures, so we never need to catch raw network errors here.
  *
- * Public surface used by session.ts and background.ts:
+ * Public surface used by session.ts and main.ts:
  *   createUser / login / logout / getCurrentUser / updateUser /
  *   requestPasswordReset / setNewPassword /
  *   changePassword / deleteUser / githubSignIn / exchangeCodeForSession /
@@ -260,7 +260,7 @@ class AuthService {
       const { data, error } = await supabase.auth.getUser();
 
       if (error) {
-        // status === 0 means network unreachable (AbortError path from our custom fetch)
+        // status === 0 means the server could not be reached
         if (error.status === 0) {
           log.warn("[Auth] getUser: server unreachable, returning null");
           return null;

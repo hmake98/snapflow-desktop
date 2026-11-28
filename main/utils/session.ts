@@ -306,7 +306,7 @@ class SessionManager {
 
   /**
    * Synchronous pre-flight check — reads from cache without any network call.
-   * Used by background.ts to decide the initial route before initialize() runs.
+   * Used by main.ts to pick the initial route without waiting for initialize().
    */
   hasStoredSession(): boolean {
     return (sessionStore as any).get("userId") !== null;

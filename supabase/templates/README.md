@@ -6,12 +6,12 @@ Four HTML email templates for the Supabase project. Each one is branded for Snap
 
 ## Templates
 
-| File                  | Supabase template slot | Trigger                                                   |
-| --------------------- | ---------------------- | --------------------------------------------------------- |
-| `confirm-signup.html` | **Confirm signup**     | User creates a new account                                |
-| `invite-user.html`    | **Invite user**        | Admin invites a team member to a workspace                |
-| `magic-link.html`     | **Magic Link**         | OTP / passwordless sign-in (also used as invite fallback) |
-| `reset-password.html` | **Reset Password**     | User requests a password reset                            |
+| File                | Supabase template slot | Trigger                                                   |
+| ------------------- | ---------------------- | --------------------------------------------------------- |
+| `confirmation.html` | **Confirm signup**     | User creates a new account                                |
+| `invite.html`       | **Invite user**        | Admin invites a team member to a workspace                |
+| `magic_link.html`   | **Magic Link**         | OTP / passwordless sign-in (also used as invite fallback) |
+| `recovery.html`     | **Reset Password**     | User requests a password reset                            |
 
 ---
 
@@ -78,7 +78,7 @@ protocols:
       - snapflow
 ```
 
-And handled in `main/background.ts` via `app.on('open-url')` (macOS) and `app.on('second-instance')` (Windows/Linux). No changes needed there.
+And handled in `main/main.ts` via `app.on('open-url')` (macOS) and `app.on('second-instance')` (Windows/Linux). No changes needed there.
 
 ---
 
@@ -89,14 +89,18 @@ User clicks link in email
         ↓
 Supabase verifies token
         ↓
-Redirects to snapflow://auth/callback?access_token=...&refresh_token=...&type=...
+Redirects to snapflow://auth/callback#access_token=...&refresh_token=...&type=...
         ↓
 OS hands the deep link to the SnapFlow desktop app
         ↓
-main/background.ts handleOAuthCallback() exchanges the code / sets the session
+main/main.ts handleOAuthCallback() exchanges the code / sets the session
         ↓
-Renderer is navigated to /home (or /onboarding for new accounts)
+Renderer is navigated to /reset-password (password reset links), otherwise to
+/join-workspace, /home or /onboarding
 ```
+
+An expired or already-used link signs nobody in; its error is shown if the
+sign-in screen is open.
 
 ---
 

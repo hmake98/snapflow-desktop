@@ -131,18 +131,7 @@ snapflow-desktop/
 │       └── create-window.ts     # BrowserWindow factory
 │
 ├── renderer/
-│   ├── pages/
-│   │   ├── _app.tsx             # Global providers, auth guard, network status
-│   │   ├── home.tsx             # Snaps dashboard
-│   │   ├── auth.tsx             # Login / signup
-│   │   ├── onboarding.tsx       # Guided setup (org → workspace → connectors)
-│   │   ├── join-workspace.tsx   # Invite acceptance with multi-invite chaining
-│   │   ├── settings.tsx         # Account, connectors, sync, workspace settings
-│   │   ├── annotate.tsx         # Image annotation editor
-│   │   ├── annotate-session.tsx # AI-assisted session review and annotation
-│   │   ├── session-hud.tsx      # Live session capture HUD (elapsed time, screenshot/event counts)
-│   │   ├── area-capture.tsx     # Area screenshot capture
-│   │   └── window-capture.tsx   # Window screenshot capture
+│   ├── pages/               # One file per route — see renderer/docs/pages.md
 │   ├── components/
 │   │   ├── layout/              # AppShell, PageContent, PageHeader, Section, CenteredLayout
 │   │   ├── ui/                  # Button, Card, Dialog, Select, Avatar, ProfileDropdown, WorkspaceSwitcher, …
