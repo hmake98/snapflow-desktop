@@ -830,18 +830,9 @@ export class ConnectorService {
         error.response?.status ?? (error.cause as any)?.response?.status;
       if (status !== 401 || !config.refreshToken) throw error;
 
+      let accessToken: string;
       try {
-        const accessToken = await zohoService.refreshAccessToken(
-          config.refreshToken
-        );
-
-        // Update the connector with the new token
-        await this.updateConnector(connector.id, {
-          config: { ...config, accessToken },
-        });
-        connector.config = { ...config, accessToken };
-
-        return await call(accessToken);
+        accessToken = await zohoService.refreshAccessToken(config.refreshToken);
       } catch (refreshError) {
         log.error("[Zoho] Failed to refresh access token:", refreshError);
         throw new Error(
@@ -849,6 +840,16 @@ export class ConnectorService {
           { cause: refreshError }
         );
       }
+      connector.config = { ...config, accessToken };
+
+      // Update the connector with the new token
+      try {
+        await this.updateConnector(connector.id, { config: connector.config });
+      } catch (saveError) {
+        log.warn("[Zoho] Could not save refreshed access token:", saveError);
+      }
+
+      return await call(accessToken);
     }
   }
 

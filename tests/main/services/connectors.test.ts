@@ -264,19 +264,51 @@ describe("a snap linked to Zoho", () => {
     expect(zoho.updateBug).not.toHaveBeenCalled();
   });
 
-  it("refreshes an expired token and retries", async () => {
-    const connector = {
-      ...zohoConnector,
-      config: { ...zohoConnector.config, refreshToken: "refresh" },
-    } as unknown as Connector;
-    vi.spyOn(service, "updateConnector").mockResolvedValue(connector);
-    zoho.refreshAccessToken.mockResolvedValue("fresh");
-    zoho.deleteBug.mockRejectedValueOnce(
-      new Error("expired", { cause: { response: { status: 401 } } })
-    );
+  describe("with an expired token", () => {
+    let connector: Connector;
 
-    await service.deleteZohoBug(connector, "9");
+    beforeEach(() => {
+      connector = {
+        ...zohoConnector,
+        config: { ...zohoConnector.config, refreshToken: "refresh" },
+      } as unknown as Connector;
+      vi.spyOn(service, "updateConnector").mockResolvedValue(connector);
+      zoho.refreshAccessToken.mockResolvedValue("fresh");
+      zoho.deleteBug.mockRejectedValueOnce(
+        new Error("expired", { cause: { response: { status: 401 } } })
+      );
+    });
 
-    expect(zoho.deleteBug).toHaveBeenLastCalledWith("fresh", "p", "j", "9");
+    it("refreshes it and retries", async () => {
+      await service.deleteZohoBug(connector, "9");
+
+      expect(zoho.deleteBug).toHaveBeenLastCalledWith("fresh", "p", "j", "9");
+    });
+
+    it("retries even when the new token cannot be saved", async () => {
+      vi.mocked(service.updateConnector).mockRejectedValue(
+        new Error("Failed to update connector")
+      );
+
+      await service.deleteZohoBug(connector, "9");
+
+      expect(zoho.deleteBug).toHaveBeenLastCalledWith("fresh", "p", "j", "9");
+    });
+
+    it("reports why the retry failed", async () => {
+      zoho.deleteBug.mockRejectedValueOnce(new Error("Bug not found"));
+
+      await expect(service.deleteZohoBug(connector, "9")).rejects.toThrow(
+        "Bug not found"
+      );
+    });
+
+    it("asks to reconnect when it cannot be refreshed", async () => {
+      zoho.refreshAccessToken.mockRejectedValue(new Error("revoked"));
+
+      await expect(service.deleteZohoBug(connector, "9")).rejects.toThrow(
+        "Please reconnect in Settings"
+      );
+    });
   });
 });
