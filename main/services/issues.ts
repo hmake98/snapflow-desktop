@@ -1,6 +1,7 @@
 import Store from "electron-store";
 import { generateIssueId } from "../utils/id-generator";
 import { storageManager } from "../utils/storage";
+import { withoutTypedText } from "./debug-collector/recorded-activity";
 import log from "electron-log";
 
 interface SessionSnapData {
@@ -47,12 +48,28 @@ export interface Snap {
 // Backwards compatibility alias
 type Issue = Snap;
 
-const store = new Store<{ snaps: Snap[] }>({
+const store = new Store<{ snaps: Snap[]; typedTextRemoved: boolean }>({
   name: "snapflow-snaps",
   defaults: {
     snaps: [],
+    typedTextRemoved: false,
   },
 });
+
+/** The snap itself when its session activity holds no typed text. */
+function cleanSnap<T extends { sessionData?: unknown }>(snap: T): T {
+  const sessionData = withoutTypedText(snap.sessionData);
+  return sessionData === snap.sessionData ? snap : { ...snap, sessionData };
+}
+
+/** Every local file a snap refers to. */
+function snapFiles(snap: Snap): string[] {
+  return [
+    snap.filePath,
+    snap.thumbnailPath,
+    ...(snap.sessionData?.screenshotPaths ?? []),
+  ].filter(Boolean);
+}
 
 export class SnapService {
   async createSessionSnap(
@@ -75,7 +92,7 @@ export class SnapService {
       syncedTo: [],
       userId,
       workspaceId,
-      sessionData,
+      sessionData: withoutTypedText(sessionData),
     };
 
     const snaps = (store as any).get("snaps");
@@ -149,11 +166,11 @@ export class SnapService {
       throw new Error("Snap not found");
     }
 
-    const updatedSnap = {
+    const updatedSnap = cleanSnap<Snap>({
       ...snaps[index],
       ...updates,
       id: snapId, // Ensure ID doesn't change
-    };
+    });
 
     snaps[index] = updatedSnap;
 
@@ -170,21 +187,49 @@ export class SnapService {
    * cloud during sync), bypassing local ID generation.
    */
   async createSnapWithId(snap: Snap): Promise<Snap> {
+    const cleaned = cleanSnap(snap);
     const snaps = (store as any).get("snaps");
-    snaps.push(snap);
+    snaps.push(cleaned);
     (store as any).set("snaps", snaps);
-    await storageManager.saveMetadata(snap.id, snap);
-    return snap;
+    await storageManager.saveMetadata(cleaned.id, cleaned);
+    return cleaned;
+  }
+
+  /**
+   * One-time cleanup of typed text saved by earlier versions, in the snap
+   * store and in every meta.json on disk.
+   */
+  async removeRecordedText(): Promise<void> {
+    if ((store as any).get("typedTextRemoved")) return;
+
+    const snaps = (store as any).get("snaps");
+    (store as any).set("snaps", snaps.map(cleanSnap));
+    await storageManager.updateAllMetadata(cleanSnap);
+
+    (store as any).set("typedTextRemoved", true);
   }
 
   async deleteSnap(snapId: string): Promise<void> {
-    const snaps = (store as any).get("snaps");
-    const filteredSnaps = snaps.filter((snap) => snap.id !== snapId);
+    const snaps: Snap[] = (store as any).get("snaps");
+    const target = snaps.find((snap) => snap.id === snapId);
+    const others = snaps.filter((snap) => snap.id !== snapId);
 
-    (store as any).set("snaps", filteredSnaps);
+    // Unlist first so that a sync running now cannot write the snap's files back.
+    (store as any).set("snaps", others);
 
-    // Delete from file system
-    await storageManager.deleteIssue(snapId);
+    try {
+      await storageManager.deleteIssue(
+        snapId,
+        target ? snapFiles(target) : [],
+        ([] as string[]).concat(...others.map(snapFiles))
+      );
+    } catch (error) {
+      // Keep the snap listed so that deleting it can be tried again.
+      if (target) {
+        (store as any).set("snaps", (store as any).get("snaps").concat(target));
+      }
+      throw error;
+    }
   }
 
   async updateSyncStatus(

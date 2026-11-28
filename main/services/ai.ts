@@ -78,7 +78,6 @@ export interface WindowContext {
 
 export interface GenerateDescriptionParams {
   screenshotPaths: string[];
-  typedTexts: string[];
   shortcuts: string[];
   clickCount: number;
   durationMs: number;
@@ -476,16 +475,6 @@ Severity guide: critical = crash/data loss/security; high = core feature broken;
         );
         contextParts.push(
           `Applications: ${unique.map((c) => (c.url ? `${c.appName} (${c.url})` : c.appName)).join(", ")}`
-        );
-      }
-      const meaningful = params.typedTexts.filter(
-        (t) =>
-          t.replace(/\s/g, "").length >= 2 &&
-          new Set(t.replace(/\s/g, "").split("")).size > 1
-      );
-      if (meaningful.length > 0) {
-        contextParts.push(
-          `Text typed: ${meaningful.map((t) => `"${t}"`).join(", ")}`
         );
       }
       const shortcuts = params.shortcuts.filter(
