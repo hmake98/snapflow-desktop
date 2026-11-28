@@ -35,6 +35,10 @@ export function useSyncQueue(
             );
             if (r.success) {
               removeFromSyncQueue(item.id);
+              window.api.showNotification(
+                "GitHub Sync",
+                r.data?.message || "GitHub sync finished"
+              );
               onQueueItemProcessed();
             }
           } else if (item.type === "syncToCloud") {
@@ -53,6 +57,10 @@ export function useSyncQueue(
             );
             if (r.success) {
               removeFromSyncQueue(item.id);
+              window.api.showNotification(
+                "Zoho Sync",
+                r.data?.message || "Zoho sync finished"
+              );
               onQueueItemProcessed();
             }
           }
