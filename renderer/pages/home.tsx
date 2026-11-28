@@ -393,8 +393,8 @@ export default function HomePage() {
       updateIssue(issue.id, { syncStatus: "syncing" });
       const result = await window.api.syncIssue(issue.id, connectorId);
       if (result.success) {
-        const message = result.data?.message || "Successfully synced to GitHub";
-        window.api.showNotification("Synced to GitHub", message);
+        const message = result.data?.message || "GitHub sync finished";
+        window.api.showNotification("GitHub Sync", message);
         // Lightweight refresh — no need to re-run auth/onboarding checks.
         loadSnapsForWorkspace(activeWorkspace?.id);
       } else {
@@ -1179,8 +1179,8 @@ export default function HomePage() {
       const result = await window.api.syncIssueToZoho(issue.id, connectorId);
       if (result.success) {
         window.api.showNotification(
-          "Synced to Zoho",
-          "Issue successfully synced to Zoho Projects"
+          "Zoho Sync",
+          result.data?.message || "Zoho sync finished"
         );
         // Lightweight refresh — skip auth/onboarding.
         loadSnapsForWorkspace(activeWorkspace?.id);

@@ -14,6 +14,7 @@ import { shortcutService, SHORTCUTS } from "./services/shortcuts";
 import { PendingCapture } from "./utils/pending-capture";
 import { connectorService } from "./services/connectors";
 import { snapDeletionService } from "./services/snap-deletion";
+import { trackerSyncService } from "./services/tracker-sync";
 import { updaterService } from "./services/updater";
 import { syncService } from "./services/sync";
 import { tenantService } from "./services/tenant";
@@ -2509,34 +2510,23 @@ function setupIPCHandlers() {
     try {
       const previous = issueService.getIssueById(issueId);
       const issue = await issueService.updateIssue(issueId, updates);
-      let warnings: string[] = [];
 
       // Propagate updates to external platforms if title/description/tags changed
       const hasMetadataUpdates =
         updates.title || updates.description || updates.tags;
 
-      // Update Supabase with metadata changes
-      if (hasMetadataUpdates) {
-        await syncService.updateSnapMetadata(issueId, issue.userId, {
-          title: updates.title,
-          description: updates.description,
-          tags: updates.tags,
-        });
-      }
+      let warnings: string[] = [];
 
-      if (hasMetadataUpdates && issue.syncedTo?.length) {
-        const result = await connectorService.pushEditToTrackers(
-          issue,
-          previous
-        );
-        for (const { platform, fingerprint } of result.updates) {
-          await issueService.recordTrackerFingerprint(
-            issueId,
-            platform,
-            fingerprint
-          );
-        }
-        warnings = result.warnings;
+      if (hasMetadataUpdates) {
+        [, warnings] = await Promise.all([
+          // Update Supabase with metadata changes
+          syncService.updateSnapMetadata(issueId, issue.userId, {
+            title: updates.title,
+            description: updates.description,
+            tags: updates.tags,
+          }),
+          trackerSyncService.pushEdit(issueId, previous),
+        ]);
       }
 
       // Trigger auto-sync to cloud (fire-and-forget)
@@ -3103,33 +3093,9 @@ function setupIPCHandlers() {
 
       await issueService.updateSyncStatus(issueId, "syncing");
 
-      const result = await connectorService.syncToGitHub(connector, {
-        title: issue.title,
-        description: issue.description,
-        filePath: issue.filePath,
-        cloudFileUrl: issue.cloudFileUrl,
-        syncedTo: issue.syncedTo,
-        tags: issue.tags,
-        sessionData: (issue as any).sessionData,
-      });
+      const result = await trackerSyncService.syncToGitHub(issueId, connector);
 
-      await issueService.updateSyncStatus(issueId, "synced", {
-        platform: "github",
-        externalId: result.issueNumber.toString(),
-        url: result.url,
-        connectorId: connectorId,
-        fingerprint: result.fingerprint,
-      });
-
-      return {
-        success: true,
-        data: {
-          ...result,
-          message: result.isUpdate
-            ? "GitHub issue updated successfully"
-            : "GitHub issue created successfully",
-        },
-      };
+      return { success: true, data: result };
     } catch (error) {
       await issueService.updateSyncStatus(issueId, "failed");
       const errorMessage =
@@ -3162,33 +3128,9 @@ function setupIPCHandlers() {
 
         await issueService.updateSyncStatus(issueId, "syncing");
 
-        const result = await connectorService.syncToZoho(connector, {
-          title: issue.title,
-          description: issue.description,
-          filePath: issue.filePath,
-          cloudFileUrl: issue.cloudFileUrl,
-          syncedTo: issue.syncedTo,
-          tags: issue.tags,
-          sessionData: (issue as any).sessionData,
-        });
+        const result = await trackerSyncService.syncToZoho(issueId, connector);
 
-        await issueService.updateSyncStatus(issueId, "synced", {
-          platform: "zoho",
-          externalId: result.bugId,
-          url: result.url,
-          connectorId,
-          fingerprint: result.fingerprint,
-        });
-
-        return {
-          success: true,
-          data: {
-            ...result,
-            message: result.isUpdate
-              ? "Zoho bug updated successfully"
-              : "Zoho bug created successfully",
-          },
-        };
+        return { success: true, data: result };
       } catch (error) {
         await issueService.updateSyncStatus(issueId, "failed");
         const errorMessage =

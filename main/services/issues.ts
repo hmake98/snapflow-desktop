@@ -3,7 +3,7 @@ import { generateIssueId } from "../utils/id-generator";
 import { storageManager } from "../utils/storage";
 import { withoutTypedText } from "./debug-collector/recorded-activity";
 import log from "electron-log";
-import type { TrackerFingerprint, TrackerLink } from "./connectors";
+import type { TrackerLink } from "./connectors";
 
 interface SessionSnapData {
   sessionId: string;
@@ -43,6 +43,20 @@ export interface Snap {
 
 // Backwards compatibility alias
 type Issue = Snap;
+
+type TrackerWrite = Pick<TrackerLink, "fingerprint" | "tags">;
+
+function mergeTrackerLink(
+  link: TrackerLink,
+  written: Partial<TrackerLink>
+): TrackerLink {
+  return {
+    ...link,
+    ...written,
+    fingerprint: { ...link.fingerprint, ...written.fingerprint },
+    tags: written.tags ?? link.tags,
+  };
+}
 
 const store = new Store<{ snaps: Snap[]; typedTextRemoved: boolean }>({
   name: "snapflow-snaps",
@@ -251,7 +265,11 @@ export class SnapService {
         (sync) => sync.platform === syncInfo.platform
       );
       if (existingIndex !== -1) {
-        snaps[index].syncedTo![existingIndex] = syncInfo;
+        const existing = snaps[index].syncedTo![existingIndex];
+        snaps[index].syncedTo![existingIndex] =
+          existing.externalId === syncInfo.externalId
+            ? mergeTrackerLink(existing, syncInfo)
+            : syncInfo;
       } else {
         snaps[index].syncedTo!.push(syncInfo);
       }
@@ -265,10 +283,10 @@ export class SnapService {
     return snaps[index];
   }
 
-  async recordTrackerFingerprint(
+  async recordTrackerWrite(
     snapId: string,
     platform: string,
-    fingerprint: TrackerFingerprint
+    { fingerprint, tags }: TrackerWrite
   ): Promise<void> {
     const snap = this.getSnapById(snapId);
     if (!snap?.syncedTo) return;
@@ -276,7 +294,7 @@ export class SnapService {
     await this.updateSnap(snapId, {
       syncedTo: snap.syncedTo.map((link) =>
         link.platform === platform
-          ? { ...link, fingerprint: { ...link.fingerprint, ...fingerprint } }
+          ? mergeTrackerLink(link, { fingerprint, tags })
           : link
       ),
     });

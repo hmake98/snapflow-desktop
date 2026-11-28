@@ -6,11 +6,17 @@ const issues = vi.hoisted(() => ({
   deleteIssue: vi.fn(),
 }));
 const sync = vi.hoisted(() => ({ deleteFromCloud: vi.fn() }));
-const http = vi.hoisted(() => ({ patch: vi.fn(), delete: vi.fn() }));
+const connectors = vi.hoisted(() => ({
+  removeFromTrackers: vi.fn(),
+  closeGitHubIssue: vi.fn(),
+  deleteZohoBug: vi.fn(),
+}));
 
 vi.mock("../../../main/services/issues", () => ({ issueService: issues }));
 vi.mock("../../../main/services/sync", () => ({ syncService: sync }));
-vi.mock("axios", () => ({ default: http }));
+vi.mock("../../../main/services/connectors", () => ({
+  connectorService: connectors,
+}));
 
 describe("deleting a synced snap", () => {
   beforeEach(() => vi.resetAllMocks());
@@ -31,8 +37,9 @@ describe("deleting a synced snap", () => {
     expect(issues.deleteIssue.mock.invocationCallOrder[0]).toBeLessThan(
       sync.deleteFromCloud.mock.invocationCallOrder[0]
     );
-    expect(http.patch).not.toHaveBeenCalled();
-    expect(http.delete).not.toHaveBeenCalled();
+    for (const trackerWrite of Object.values(connectors)) {
+      expect(trackerWrite).not.toHaveBeenCalled();
+    }
     expect(result).toEqual({
       trackerLinks: syncedTo,
       warnings: ["Cloud copies may remain"],

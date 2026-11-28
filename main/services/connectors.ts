@@ -26,6 +26,7 @@ export interface TrackerLink {
   url?: string;
   connectorId?: string;
   fingerprint?: TrackerFingerprint;
+  tags?: string[];
 }
 
 export interface TrackerSnap {
@@ -44,15 +45,16 @@ export interface TrackerSnap {
   };
 }
 
-/** The snap's text and tags as they were before a local edit */
+/** The snap's text as it was before a local edit */
 export interface PreviousSnapText {
   title: string;
   description?: string;
-  tags?: string[];
 }
 
 export interface TrackerUpdate {
   fingerprint: TrackerFingerprint;
+  tags?: string[];
+  updated: Array<"title" | "description" | "labels">;
   /** Fields left as they are on the tracker */
   kept: Array<"title" | "description">;
 }
@@ -60,6 +62,15 @@ export interface TrackerUpdate {
 function fingerprintOf(text: string | null | undefined): string {
   const normalized = (text ?? "").replace(/\r\n/g, "\n").trim();
   return createHash("sha256").update(normalized).digest("hex");
+}
+
+export function keptNotice(name: string, kept: TrackerUpdate["kept"]) {
+  return `${name} ${kept.join(" and ")} left unchanged, as it may have been edited there`;
+}
+
+function labelsMissingFrom(labels: string[], others: string[]) {
+  const names = new Set(others.map((label) => label.toLowerCase()));
+  return labels.filter((label) => !names.has(label.toLowerCase()));
 }
 
 function changedFields(issue: TrackerSnap, previous: PreviousSnapText) {
@@ -574,65 +585,82 @@ export class ConnectorService {
         "Content-Type": "application/json",
       },
     };
-    const fingerprint: TrackerFingerprint = { ...link.fingerprint };
+    const fingerprint: TrackerFingerprint = {};
+    const updated: TrackerUpdate["updated"] = [];
     const kept: TrackerUpdate["kept"] = [];
 
-    if (changed.title || changed.body) {
-      const { data: current } = await axios.get(issueUrl, request);
-      const patch: { title?: string; body?: string } = {};
-
-      if (changed.title) {
-        const held = fingerprintOf(current.title);
-        if (held === fingerprintOf(issue.title)) {
-          fingerprint.title = held;
-        } else if (
-          held === (link.fingerprint?.title ?? fingerprintOf(previous.title))
-        ) {
-          patch.title = issue.title;
-        } else {
-          kept.push("title");
-        }
-      }
-
-      if (changed.body) {
-        if (fingerprintOf(current.body) === link.fingerprint?.body) {
-          const body = await this.githubBody(connector, issue, issueNumber);
-          if (fingerprintOf(body) !== link.fingerprint.body) patch.body = body;
-        } else {
-          kept.push("description");
-        }
-      }
-
-      if (Object.keys(patch).length > 0) {
-        const { data } = await axios.patch(issueUrl, patch, request);
-        if (patch.title !== undefined) {
-          fingerprint.title = fingerprintOf(data.title ?? patch.title);
-        }
-        if (patch.body !== undefined) {
-          fingerprint.body = fingerprintOf(data.body ?? patch.body);
-        }
-      }
-    }
-
     const tags = issue.tags ?? [];
-    const previousTags = previous.tags ?? [];
-    const added = tags.filter((tag) => !previousTags.includes(tag));
+    const pushedTags = link.tags ?? [];
+    let added = labelsMissingFrom(tags, pushedTags);
+    const removed = labelsMissingFrom(pushedTags, tags);
+
+    const current =
+      changed.title || changed.body || added.length > 0
+        ? (await axios.get(issueUrl, request)).data
+        : undefined;
+
+    let labelsChanged = false;
+    if (added.length > 0) {
+      added = labelsMissingFrom(
+        added,
+        (current.labels ?? []).map((label: { name: string }) => label.name)
+      );
+    }
     if (added.length > 0) {
       await axios.post(`${issueUrl}/labels`, { labels: added }, request);
+      labelsChanged = true;
     }
-    for (const tag of previousTags.filter((t) => !tags.includes(t))) {
+    for (const tag of removed) {
       try {
         await axios.delete(
           `${issueUrl}/labels/${encodeURIComponent(tag)}`,
           request
         );
+        labelsChanged = true;
       } catch (error) {
         // Already removed on GitHub
         if (error.response?.status !== 404) throw error;
       }
     }
 
-    return { fingerprint, kept };
+    const patch: { title?: string; body?: string } = {};
+
+    if (changed.title) {
+      const held = fingerprintOf(current.title);
+      if (held === fingerprintOf(issue.title)) {
+        fingerprint.title = held;
+      } else if (
+        held === (link.fingerprint?.title ?? fingerprintOf(previous.title))
+      ) {
+        patch.title = issue.title;
+      } else {
+        kept.push("title");
+      }
+    }
+
+    if (changed.body) {
+      if (fingerprintOf(current.body) === link.fingerprint?.body) {
+        const body = await this.githubBody(connector, issue, issueNumber);
+        if (fingerprintOf(body) !== link.fingerprint.body) patch.body = body;
+      } else {
+        kept.push("description");
+      }
+    }
+
+    if (Object.keys(patch).length > 0) {
+      const { data } = await axios.patch(issueUrl, patch, request);
+      if (patch.title !== undefined) {
+        fingerprint.title = fingerprintOf(data.title ?? patch.title);
+        updated.push("title");
+      }
+      if (patch.body !== undefined) {
+        fingerprint.body = fingerprintOf(data.body ?? patch.body);
+        updated.push("description");
+      }
+    }
+    if (labelsChanged) updated.push("labels");
+
+    return { fingerprint, tags, updated, kept };
   }
 
   /**
@@ -735,6 +763,8 @@ export class ConnectorService {
             title: fingerprintOf(response.data.title ?? issue.title),
             body: fingerprintOf(storedBody),
           },
+          tags: issue.tags ?? [],
+          updated: [],
           kept: [],
         };
       }
@@ -913,11 +943,14 @@ export class ConnectorService {
   ): Promise<TrackerUpdate> {
     const config = connector.config as ZohoConnectorConfig;
     const bugId = link.externalId;
-    const fingerprint: TrackerFingerprint = { ...link.fingerprint };
+    const fingerprint: TrackerFingerprint = {};
+    const updated: TrackerUpdate["updated"] = [];
     const kept: TrackerUpdate["kept"] = [];
 
     // Zoho has no tags, only title and description
-    if (!changed.title && !changed.body) return { fingerprint, kept };
+    if (!changed.title && !changed.body) {
+      return { fingerprint, updated, kept };
+    }
 
     const current = await this.withZohoToken(connector, (accessToken) =>
       zohoService.getBug(accessToken, config.portalId, config.projectId, bugId)
@@ -960,15 +993,21 @@ export class ConnectorService {
         )
       );
       const stored = await this.readZohoFingerprint(connector, bugId);
-      if (updates.title !== undefined && stored.title) {
-        fingerprint.title = stored.title;
+      if (updates.title !== undefined) {
+        if (stored.title) fingerprint.title = stored.title;
+        if (stored.title !== fingerprintOf(current.title)) {
+          updated.push("title");
+        }
       }
-      if (updates.description !== undefined && stored.body) {
-        fingerprint.body = stored.body;
+      if (updates.description !== undefined) {
+        if (stored.body) fingerprint.body = stored.body;
+        if (stored.body !== fingerprintOf(current.description)) {
+          updated.push("description");
+        }
       }
     }
 
-    return { fingerprint, kept };
+    return { fingerprint, updated, kept };
   }
 
   /**
@@ -1020,6 +1059,7 @@ export class ConnectorService {
         url: result.url,
         isUpdate: false,
         fingerprint: await this.readZohoFingerprint(connector, result.bugId),
+        updated: [],
         kept: [],
       };
     } catch (error) {
@@ -1054,13 +1094,10 @@ export class ConnectorService {
     issue: TrackerSnap,
     previous: PreviousSnapText
   ): Promise<{
-    updates: Array<{ platform: string; fingerprint: TrackerFingerprint }>;
+    updates: Array<TrackerUpdate & { platform: string }>;
     warnings: string[];
   }> {
-    const updates: Array<{
-      platform: string;
-      fingerprint: TrackerFingerprint;
-    }> = [];
+    const updates: Array<TrackerUpdate & { platform: string }> = [];
     const warnings: string[] = [];
     const changed = changedFields(issue, previous);
 
@@ -1091,14 +1128,9 @@ export class ConnectorService {
           );
         }
 
-        updates.push({
-          platform: link.platform,
-          fingerprint: update.fingerprint,
-        });
+        updates.push({ ...update, platform: link.platform });
         if (update.kept.length > 0) {
-          warnings.push(
-            `${name} ${update.kept.join(" and ")} left unchanged, as it may have been edited there`
-          );
+          warnings.push(keptNotice(name, update.kept));
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

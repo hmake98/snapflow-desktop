@@ -47,19 +47,25 @@ const snap = {
 /** A GitHub issue that remembers what is written to it */
 function fakeGitHubIssue() {
   const issue = { title: "", body: "", labels: [] as string[] };
+  const response = () => ({
+    ...issue,
+    labels: issue.labels.map((name) => ({ name })),
+  });
   http.post.mockImplementation(async (url: string, data: any) => {
     if (url.endsWith("/labels")) {
       issue.labels.push(...data.labels);
       return { data: [] };
     }
     Object.assign(issue, JSON.parse(JSON.stringify(data)));
-    return { data: { ...issue, number: 7, html_url: "acme/app/issues/7" } };
+    return {
+      data: { ...response(), number: 7, html_url: "acme/app/issues/7" },
+    };
   });
   http.patch.mockImplementation(async (_url: string, data: any) => {
     Object.assign(issue, data);
-    return { data: { ...issue } };
+    return { data: response() };
   });
-  http.get.mockImplementation(async () => ({ data: { ...issue } }));
+  http.get.mockImplementation(async () => ({ data: response() }));
   http.delete.mockImplementation(async (url: string) => {
     const label = decodeURIComponent(url.split("/").pop());
     issue.labels = issue.labels.filter((l) => l !== label);
@@ -79,6 +85,7 @@ async function syncedSnap(service: ConnectorService) {
         url: result.url,
         connectorId: "gh",
         fingerprint: result.fingerprint,
+        tags: result.tags,
       },
     ],
   };
@@ -158,6 +165,42 @@ describe("editing a snap linked to GitHub", () => {
 
     expect(remote.title).toBe("Crash on save");
     expect(remote.body).toBe(body);
+  });
+
+  it("sends tags that never arrived when synced again", async () => {
+    const remote = fakeGitHubIssue();
+    const linked = await syncedSnap(service);
+    remote.labels.push("priority");
+
+    const result = await service.syncToGitHub(github, {
+      ...linked,
+      tags: ["ui"],
+    });
+
+    expect(remote.labels).toEqual(["priority", "ui"]);
+    expect(result.updated).toEqual(["labels"]);
+  });
+
+  it("does not restore a label a developer removed", async () => {
+    const remote = fakeGitHubIssue();
+    const linked = await syncedSnap(service);
+    remote.labels = [];
+
+    const result = await service.syncToGitHub(github, linked);
+
+    expect(remote.labels).toEqual([]);
+    expect(result.updated).toEqual([]);
+  });
+
+  it("only adds missing labels to an older link", async () => {
+    const remote = fakeGitHubIssue();
+    const linked = await syncedSnap(service);
+    delete linked.syncedTo[0].tags;
+    remote.labels = ["bug", "priority"];
+
+    await service.pushEditToTrackers({ ...linked, tags: ["ui"] }, linked);
+
+    expect(remote.labels).toEqual(["bug", "priority", "ui"]);
   });
 
   it("does not replace edits when synced again", async () => {
