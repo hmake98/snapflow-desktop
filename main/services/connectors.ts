@@ -56,6 +56,7 @@ export interface TrackerUpdate {
   updated: Array<"title" | "description">;
   /** Fields left as they are on the tracker */
   kept: Array<"title" | "description">;
+  unconfirmed: Array<"title" | "description">;
 }
 
 function fingerprintOf(text: string | null | undefined): string {
@@ -65,6 +66,14 @@ function fingerprintOf(text: string | null | undefined): string {
 
 export function keptNotice(name: string, kept: TrackerUpdate["kept"]) {
   return `${name} ${kept.join(" and ")} left unchanged, as it may have been edited there`;
+}
+
+export function unconfirmedNotice(
+  name: string,
+  unconfirmed: TrackerUpdate["unconfirmed"]
+) {
+  const them = unconfirmed.length > 1 ? "those fields" : "that field";
+  return `${name} ${unconfirmed.join(" and ")} sent but could not be confirmed, so later updates to ${them} may be left unchanged`;
 }
 
 function changedFields(issue: TrackerSnap, previous: PreviousSnapText) {
@@ -632,7 +641,7 @@ export class ConnectorService {
       }
     }
 
-    return { fingerprint, updated, kept };
+    return { fingerprint, updated, kept, unconfirmed: [] };
   }
 
   /**
@@ -737,6 +746,7 @@ export class ConnectorService {
           },
           updated: [],
           kept: [],
+          unconfirmed: [],
         };
       }
     } catch (error) {
@@ -917,10 +927,11 @@ export class ConnectorService {
     const fingerprint: TrackerFingerprint = {};
     const updated: TrackerUpdate["updated"] = [];
     const kept: TrackerUpdate["kept"] = [];
+    const unconfirmed: TrackerUpdate["unconfirmed"] = [];
 
     // Zoho has no tags, only title and description
     if (!changed.title && !changed.body) {
-      return { fingerprint, updated, kept };
+      return { fingerprint, updated, kept, unconfirmed };
     }
 
     const current = await this.withZohoToken(connector, (accessToken) =>
@@ -965,20 +976,28 @@ export class ConnectorService {
       );
       const stored = await this.readZohoFingerprint(connector, bugId);
       if (updates.title !== undefined) {
-        if (stored.title) fingerprint.title = stored.title;
-        if (stored.title !== fingerprintOf(current.title)) {
-          updated.push("title");
+        if (!stored.title) {
+          unconfirmed.push("title");
+        } else {
+          fingerprint.title = stored.title;
+          if (stored.title !== fingerprintOf(current.title)) {
+            updated.push("title");
+          }
         }
       }
       if (updates.description !== undefined) {
-        if (stored.body) fingerprint.body = stored.body;
-        if (stored.body !== fingerprintOf(current.description)) {
-          updated.push("description");
+        if (!stored.body) {
+          unconfirmed.push("description");
+        } else {
+          fingerprint.body = stored.body;
+          if (stored.body !== fingerprintOf(current.description)) {
+            updated.push("description");
+          }
         }
       }
     }
 
-    return { fingerprint, updated, kept };
+    return { fingerprint, updated, kept, unconfirmed };
   }
 
   /**
@@ -1025,13 +1044,22 @@ export class ConnectorService {
         })
       );
 
+      const fingerprint = await this.readZohoFingerprint(
+        connector,
+        result.bugId
+      );
+      const unconfirmed: TrackerUpdate["unconfirmed"] = [];
+      if (!fingerprint.title) unconfirmed.push("title");
+      if (!fingerprint.body) unconfirmed.push("description");
+
       return {
         bugId: result.bugId,
         url: result.url,
         isUpdate: false,
-        fingerprint: await this.readZohoFingerprint(connector, result.bugId),
+        fingerprint,
         updated: [],
         kept: [],
+        unconfirmed,
       };
     } catch (error) {
       log.error("[Zoho] Sync error:", error);
@@ -1102,6 +1130,9 @@ export class ConnectorService {
         updates.push({ ...update, platform: link.platform });
         if (update.kept.length > 0) {
           warnings.push(keptNotice(name, update.kept));
+        }
+        if (update.unconfirmed.length > 0) {
+          warnings.push(unconfirmedNotice(name, update.unconfirmed));
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

@@ -12,6 +12,12 @@ const http = vi.hoisted(() => ({
   delete: vi.fn(),
 }));
 
+const zoho = vi.hoisted(() => ({
+  createBug: vi.fn(),
+  getBug: vi.fn(),
+  updateBug: vi.fn(),
+}));
+
 vi.mock("axios", () => ({ default: http }));
 vi.mock("electron-store", () => ({
   default: class {
@@ -27,7 +33,7 @@ vi.mock("electron-store", () => ({
 vi.mock("../../../main/utils/storage", () => ({
   storageManager: { saveMetadata: vi.fn(), deleteIssue: vi.fn() },
 }));
-vi.mock("../../../main/services/zoho", () => ({ zohoService: {} }));
+vi.mock("../../../main/services/zoho", () => ({ zohoService: zoho }));
 vi.mock("../../../main/utils/supabase", () => ({ getSupabase: vi.fn() }));
 
 const github = {
@@ -80,7 +86,7 @@ describe("saving a snap linked to GitHub", () => {
       "It crashes"
     );
     id = snap.id;
-    await trackerSyncService.syncToGitHub(id, github);
+    await trackerSyncService.syncToGitHub(id, github, vi.fn());
   });
 
   it("keeps sending edits after saves overlap", async () => {
@@ -116,16 +122,31 @@ describe("saving a snap linked to GitHub", () => {
     expect(labelRequests).toEqual([["ui"]]);
   });
 
+  it("keeps sending edits after a manual sync and a cloud pull", async () => {
+    let cloud = issueService.getIssueById(id).syncedTo;
+    await issueService.updateIssue(id, { description: "On save" });
+
+    await trackerSyncService.syncToGitHub(id, github, () => {
+      cloud = issueService.getIssueById(id).syncedTo;
+    });
+    await issueService.updateIssue(id, { syncedTo: cloud });
+    const warnings = await save({ description: "On every save" });
+
+    expect(warnings).toEqual([]);
+    expect(remote.body).toContain("On every save");
+  });
+
   it("reports what syncing again changed, and that labels were not sent", async () => {
     await issueService.updateIssue(id, {
       title: "Crash on save",
       tags: ["ui"],
     });
 
-    const changed = await trackerSyncService.syncToGitHub(id, github);
-    const unchanged = await trackerSyncService.syncToGitHub(id, github);
+    const sync = () => trackerSyncService.syncToGitHub(id, github, vi.fn());
+    const changed = await sync();
+    const unchanged = await sync();
     remote.body = "Rewritten by a developer";
-    const kept = await trackerSyncService.syncToGitHub(id, github);
+    const kept = await sync();
 
     expect(changed.message).toBe(
       "GitHub title updated. Labels were not re-synced"
@@ -137,5 +158,66 @@ describe("saving a snap linked to GitHub", () => {
       "GitHub description left unchanged, as it may have been edited there. Labels were not re-synced"
     );
     expect(labelRequests).toEqual([]);
+  });
+});
+
+describe("a Zoho write that cannot be read back", () => {
+  const connector = {
+    id: "zo",
+    type: "zoho",
+    enabled: true,
+    config: { portalId: "p", projectId: "j", accessToken: "token" },
+  } as unknown as Connector;
+  let id: string;
+
+  beforeEach(async () => {
+    vi.resetAllMocks();
+    vi.spyOn(connectorService, "getConnectorById").mockResolvedValue(connector);
+    zoho.createBug.mockResolvedValue({ bugId: "9", url: "bug/9" });
+    const snap = await issueService.createSnap(
+      "user",
+      "Crash",
+      "screenshot",
+      "",
+      "It crashes"
+    );
+    id = snap.id;
+  });
+
+  it("is reported when the bug is created", async () => {
+    zoho.getBug.mockRejectedValue(new Error("offline"));
+
+    const result = await trackerSyncService.syncToZoho(id, connector, vi.fn());
+
+    expect(result.message).toBe(
+      "Zoho bug created successfully. Zoho title and description sent but could not be confirmed, so later updates to those fields may be left unchanged"
+    );
+  });
+
+  it.each([
+    ["edit", "title"],
+    ["manual sync", "title and description"],
+  ])("is reported after a %s", async (path, fields) => {
+    const bug = { title: "Crash", description: "It crashes" };
+    zoho.getBug.mockResolvedValue(bug);
+    await trackerSyncService.syncToZoho(id, connector, vi.fn());
+    zoho.getBug
+      .mockResolvedValueOnce(bug)
+      .mockRejectedValue(new Error("offline"));
+    const previous = issueService.getIssueById(id);
+    const edited = await issueService.updateIssue(id, {
+      title: "Crash on save",
+    });
+
+    const message =
+      path === "edit"
+        ? (await trackerSyncService.pushEdit(previous, edited)).join(". ")
+        : (await trackerSyncService.syncToZoho(id, connector, vi.fn())).message;
+
+    expect(zoho.updateBug).toHaveBeenCalled();
+    expect(message).toContain(
+      `Zoho ${fields} sent but could not be confirmed, so later updates`
+    );
+    expect(message).not.toContain("updated");
   });
 });

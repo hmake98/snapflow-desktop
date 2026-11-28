@@ -2,27 +2,39 @@ import { issueService, type Snap } from "./issues";
 import {
   connectorService,
   keptNotice,
+  unconfirmedNotice,
   type PreviousSnapText,
   type TrackerUpdate,
 } from "./connectors";
 import type { Connector } from "../../renderer/types";
 
+type PushToCloud = (userId: string, workspaceId?: string) => void;
+
 function syncMessage(
   name: "GitHub" | "Zoho",
   record: "issue" | "bug",
-  { isUpdate, updated, kept }: TrackerUpdate & { isUpdate: boolean }
+  {
+    isUpdate,
+    updated,
+    kept,
+    unconfirmed,
+  }: TrackerUpdate & { isUpdate: boolean }
 ): string {
-  if (!isUpdate) return `${name} ${record} created successfully`;
-
   const sentences: string[] = [];
+  if (!isUpdate) sentences.push(`${name} ${record} created successfully`);
   if (updated.length > 0) {
     sentences.push(`${name} ${updated.join(" and ")} updated`);
   }
   if (kept.length > 0) sentences.push(keptNotice(name, kept));
+  if (unconfirmed.length > 0) {
+    sentences.push(unconfirmedNotice(name, unconfirmed));
+  }
   if (sentences.length === 0) {
     sentences.push(`No changes made to the ${name} ${record}`);
   }
-  if (name === "GitHub") sentences.push("Labels were not re-synced");
+  if (isUpdate && name === "GitHub") {
+    sentences.push("Labels were not re-synced");
+  }
   return sentences.join(". ");
 }
 
@@ -58,7 +70,7 @@ export class TrackerSyncService {
     });
   }
 
-  syncToGitHub(snapId: string, connector: Connector) {
+  syncToGitHub(snapId: string, connector: Connector, pushToCloud: PushToCloud) {
     return this.inOrder(snapId, async () => {
       const snap = issueService.getIssueById(snapId);
       if (!snap) throw new Error("Issue not found");
@@ -72,11 +84,13 @@ export class TrackerSyncService {
         fingerprint: result.fingerprint,
       });
 
+      pushToCloud(snap.userId, snap.workspaceId);
+
       return { ...result, message: syncMessage("GitHub", "issue", result) };
     });
   }
 
-  syncToZoho(snapId: string, connector: Connector) {
+  syncToZoho(snapId: string, connector: Connector, pushToCloud: PushToCloud) {
     return this.inOrder(snapId, async () => {
       const snap = issueService.getIssueById(snapId);
       if (!snap) throw new Error("Issue not found");
@@ -89,6 +103,8 @@ export class TrackerSyncService {
         connectorId: connector.id,
         fingerprint: result.fingerprint,
       });
+
+      pushToCloud(snap.userId, snap.workspaceId);
 
       return { ...result, message: syncMessage("Zoho", "bug", result) };
     });

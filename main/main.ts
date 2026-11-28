@@ -1641,6 +1641,28 @@ function _stopOAuthCallbackServer() {
   }
 }
 
+// Trigger auto-sync to cloud (fire-and-forget)
+function pushSnapsToCloud(userId: string, workspaceId?: string) {
+  syncService
+    .syncAllToCloud(userId, workspaceId)
+    .then((result) => {
+      // Always notify renderer so the UI reflects the updated syncStatus,
+      // even on partial failures (some items may have synced successfully).
+      if (mainWindow && mainWindow.webContents) {
+        mainWindow.webContents.send("auto-sync-completed", {
+          userId,
+          syncedCount: result.syncedCount,
+        });
+      }
+      if (!result.success) {
+        log.warn("[AutoSync] Sync had errors:", result.errors);
+      }
+    })
+    .catch((err) =>
+      log.warn("[AutoSync] Background cloud sync failed:", err.message)
+    );
+}
+
 // Renderer notifies main of the current page so tray and shortcuts can update
 function trackRendererRoute() {
   ipcMain.on("route:change", (event, route: string) => {
@@ -2461,26 +2483,8 @@ function setupIPCHandlers() {
           workspaceId
         );
 
-        // Trigger auto-sync to cloud (fire-and-forget)
         // Pass workspaceId directly to avoid async DB lookup and potential mismatch
-        syncService
-          .syncAllToCloud(userId, workspaceId)
-          .then((result) => {
-            // Always notify renderer so the UI reflects the updated syncStatus,
-            // even on partial failures (some items may have synced successfully).
-            if (mainWindow && mainWindow.webContents) {
-              mainWindow.webContents.send("auto-sync-completed", {
-                userId,
-                syncedCount: result.syncedCount,
-              });
-            }
-            if (!result.success) {
-              log.warn("[AutoSync] Sync had errors:", result.errors);
-            }
-          })
-          .catch((err) =>
-            log.warn("[AutoSync] Background cloud sync failed:", err.message)
-          );
+        pushSnapsToCloud(userId, workspaceId);
 
         return { success: true, data: issue };
       } catch (error) {
@@ -2529,24 +2533,7 @@ function setupIPCHandlers() {
         ]);
       }
 
-      // Trigger auto-sync to cloud (fire-and-forget)
-      syncService
-        .syncAllToCloud(issue.userId, issue.workspaceId)
-        .then((result) => {
-          // Always notify renderer so the UI reflects updated syncStatus.
-          if (mainWindow && mainWindow.webContents) {
-            mainWindow.webContents.send("auto-sync-completed", {
-              userId: issue.userId,
-              syncedCount: result.syncedCount,
-            });
-          }
-          if (!result.success) {
-            log.warn("[AutoSync] Sync had errors:", result.errors);
-          }
-        })
-        .catch((err) =>
-          log.warn("[AutoSync] Background cloud sync failed:", err.message)
-        );
+      pushSnapsToCloud(issue.userId, issue.workspaceId);
 
       return {
         success: true,
@@ -3093,7 +3080,11 @@ function setupIPCHandlers() {
 
       await issueService.updateSyncStatus(issueId, "syncing");
 
-      const result = await trackerSyncService.syncToGitHub(issueId, connector);
+      const result = await trackerSyncService.syncToGitHub(
+        issueId,
+        connector,
+        pushSnapsToCloud
+      );
 
       return { success: true, data: result };
     } catch (error) {
@@ -3128,7 +3119,11 @@ function setupIPCHandlers() {
 
         await issueService.updateSyncStatus(issueId, "syncing");
 
-        const result = await trackerSyncService.syncToZoho(issueId, connector);
+        const result = await trackerSyncService.syncToZoho(
+          issueId,
+          connector,
+          pushSnapsToCloud
+        );
 
         return { success: true, data: result };
       } catch (error) {
