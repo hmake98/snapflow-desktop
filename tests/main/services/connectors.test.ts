@@ -555,4 +555,24 @@ describe("a session snap sent to GitHub", () => {
     expect(issue.body).toContain(`![Screenshot](${link})`);
     expect(edited.notUploaded).toEqual(["shot.png"]);
   });
+
+  it("keeps a private repository's image link when a re-upload fails", async () => {
+    vi.resetAllMocks();
+    const service = localService();
+    const issue = fakeGitHubIssue();
+    const link =
+      "https://raw.githubusercontent.com/acme/app/main/.snapflow-screenshots/issue-7-my%20shot.png?token=ABC123";
+    http.put.mockResolvedValueOnce({
+      data: { content: { download_url: link } },
+    });
+    const sent = { title: "Crash", filePath: "/library/my shot.png" };
+    const first = await service.syncToGitHub(github, sent);
+    http.put.mockRejectedValue(new Error("rate limited"));
+
+    const edited = await editDescription(service, sent, first);
+
+    expect(issue.body).toContain("Edited text");
+    expect(issue.body).toContain(`![Screenshot](${link})`);
+    expect(edited.notUploaded).toEqual(["my shot.png"]);
+  });
 });

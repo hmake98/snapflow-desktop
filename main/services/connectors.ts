@@ -457,9 +457,15 @@ export class ConnectorService {
       const name = path.basename(file);
       const shown =
         url ??
-        linked.find((link) =>
-          link.endsWith(`/.snapflow-screenshots/issue-${issueNumber}-${name}`)
-        );
+        linked.find((link) => {
+          try {
+            return decodeURIComponent(new URL(link).pathname).endsWith(
+              `/.snapflow-screenshots/issue-${issueNumber}-${name}`
+            );
+          } catch {
+            return false;
+          }
+        });
       if (shown) urls.push(shown);
       if (!url) notUploaded.push(name);
     }
