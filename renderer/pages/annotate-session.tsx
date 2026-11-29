@@ -46,15 +46,7 @@ interface DebugScreenshot {
   windowMeta?: WindowMeta;
 }
 
-/** Structured bug report returned by the AI service */
-interface BugReport {
-  title: string;
-  summary: string;
-  steps: string[];
-  expected: string;
-  actual: string;
-  severity: "critical" | "high" | "medium" | "low";
-}
+type Severity = "critical" | "high" | "medium" | "low";
 
 interface SessionEnvironment {
   os: string;
@@ -240,12 +232,8 @@ export default function AnnotateSessionPage() {
   const [screenshots, setScreenshots] = useState<LoadedScreenshot[]>([]);
   const [groupedEntries, setGroupedEntries] = useState<GroupedEntry[]>([]);
   const [title, setTitle] = useState("");
-  const [titleWasEdited, setTitleWasEdited] = useState(false);
   const [description, setDescription] = useState("");
-  const [bugReport, setBugReport] = useState<BugReport | null>(null);
-  const [severity, setSeverity] = useState<BugReport["severity"] | null>(null);
-  const [aiGenerating, setAiGenerating] = useState(false);
-  const [aiError, setAiError] = useState<string | null>(null);
+  const [severity, setSeverity] = useState<Severity | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -328,117 +316,6 @@ export default function AnnotateSessionPage() {
       setError("Failed to load session data.");
     } finally {
       setLoading(false);
-    }
-  }
-
-  /** Format a BugReport into markdown for the description textarea */
-  function formatBugReportMarkdown(report: BugReport): string {
-    const lines: string[] = [];
-    lines.push(`## Summary\n${report.summary}`);
-    if (report.steps.length > 0) {
-      lines.push(
-        `\n## Steps to Reproduce\n${report.steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}`
-      );
-    }
-    lines.push(`\n## Expected Behavior\n${report.expected}`);
-    lines.push(`\n## Actual Behavior\n${report.actual}`);
-    return lines.join("\n");
-  }
-
-  /** Build a plain-text narrative of the session for AI context */
-  function buildTimelineNarrative(
-    sessionData: SessionData,
-    entryGroups: GroupedEntry[]
-  ): string {
-    const lines: string[] = [];
-    const durationSec = Math.round(
-      ((sessionData.end_time ?? Date.now()) - sessionData.start_time) / 1000
-    );
-    lines.push(
-      `Session duration: ${Math.floor(durationSec / 60)}m ${durationSec % 60}s`
-    );
-    if (sessionData.environment) {
-      lines.push(
-        `Environment: ${sessionData.environment.os} · ${sessionData.environment.screen} · App v${sessionData.environment.appVersion}`
-      );
-    }
-    lines.push("---");
-    for (const entry of entryGroups) {
-      const t = formatRelative(entry.timestamp, sessionData.start_time);
-      if (entry.kind === "navigation") {
-        const loc = entry.to.url
-          ? `${entry.to.appName} — ${entry.to.url}`
-          : `${entry.to.appName} — "${entry.to.windowTitle}"`;
-        lines.push(`${t}  ↳ Navigated to: ${loc}`);
-      } else if (entry.kind === "click") {
-        const btn =
-          entry.button === 2
-            ? "Right-clicked"
-            : entry.button === 3
-              ? "Middle-clicked"
-              : "Left-clicked";
-        lines.push(`${t}  🖱 ${btn}`);
-      } else if (entry.kind === "shortcut") {
-        lines.push(`${t}  ⌨ Key: ${entry.combo}`);
-      } else if (entry.kind === "screenshot") {
-        lines.push(`${t}  📸 Screenshot captured`);
-      }
-    }
-    return lines.join("\n");
-  }
-
-  /** Sends the session to the AI provider; only ever run from the button. */
-  async function generateWithAi() {
-    if (!session) return;
-
-    setAiGenerating(true);
-    setAiError(null);
-
-    try {
-      const shortcuts = groupedEntries
-        .filter(
-          (g): g is Extract<GroupedEntry, { kind: "shortcut" }> =>
-            g.kind === "shortcut"
-        )
-        .map((g) => g.combo);
-      const clickCount = groupedEntries.filter(
-        (g) => g.kind === "click"
-      ).length;
-
-      // Collect per-screenshot window metadata
-      const windowContexts = session.screenshots
-        .map((s) => s.windowMeta)
-        .filter((m): m is WindowMeta => !!m);
-
-      // Build a structured text narrative to be the primary AI context
-      const timelineNarrative = buildTimelineNarrative(session, groupedEntries);
-
-      const result = await window.api.aiGenerateDescription({
-        screenshotPaths: session.screenshots.map((s) => s.file_path),
-        shortcuts,
-        clickCount,
-        durationMs: (session.end_time ?? Date.now()) - session.start_time,
-        windowContexts: windowContexts.length > 0 ? windowContexts : undefined,
-        timeline: timelineNarrative,
-        environment: session.environment,
-      });
-
-      if (result?.success && result.data) {
-        const report = result.data as BugReport;
-        setBugReport(report);
-        setSeverity(report.severity);
-        setDescription(formatBugReportMarkdown(report));
-        // Pre-fill title only if the user hasn't edited it yet
-        if (!titleWasEdited && report.title) {
-          setTitle(report.title);
-        }
-      } else {
-        setAiError(result?.error ?? "AI generation failed.");
-      }
-    } catch {
-      setAiError("Failed to reach AI service.");
-    } finally {
-      setAiGenerating(false);
     }
   }
 
@@ -721,10 +598,7 @@ export default function AnnotateSessionPage() {
                   type="text"
                   placeholder="e.g. Login flow – forgot password bug"
                   value={title}
-                  onChange={(e) => {
-                    setTitle(e.target.value);
-                    setTitleWasEdited(true);
-                  }}
+                  onChange={(e) => setTitle(e.target.value)}
                   className="input text-sm w-full"
                 />
               </div>
@@ -756,138 +630,22 @@ export default function AnnotateSessionPage() {
                     </button>
                   ))}
                 </div>
-                {bugReport && (
-                  <p className="text-2xs text-gray-600 mt-1">
-                    AI suggested · click to change
-                  </p>
-                )}
               </div>
-
-              {/* AI-generated structured sections (collapsible preview) */}
-              {bugReport && (
-                <div className="rounded-lg border border-gray-800 bg-gray-900/40 text-2xs text-gray-400 divide-y divide-gray-800/60 flex-shrink-0">
-                  {bugReport.steps.length > 0 && (
-                    <div className="px-3 py-2">
-                      <p className="text-2xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">
-                        Steps to Reproduce
-                      </p>
-                      <ol className="space-y-0.5 list-none">
-                        {bugReport.steps.map((step, i) => (
-                          <li key={i} className="flex gap-2">
-                            <span className="text-gray-600 flex-shrink-0 w-3.5 text-right">
-                              {i + 1}.
-                            </span>
-                            <span className="text-gray-400 leading-snug">
-                              {step}
-                            </span>
-                          </li>
-                        ))}
-                      </ol>
-                    </div>
-                  )}
-                  <div className="px-3 py-2 grid grid-cols-2 gap-x-3 gap-y-1.5">
-                    <div>
-                      <p className="text-2xs font-semibold text-gray-500 uppercase tracking-wider mb-0.5">
-                        Expected
-                      </p>
-                      <p className="text-gray-400 leading-snug">
-                        {bugReport.expected}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-2xs font-semibold text-gray-500 uppercase tracking-wider mb-0.5">
-                        Actual
-                      </p>
-                      <p className="text-gray-400 leading-snug">
-                        {bugReport.actual}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              )}
 
               {/* Description */}
               <div className="flex flex-col gap-1.5 flex-1 min-h-0">
-                <div className="flex items-center justify-between">
-                  <label className="text-2xs font-semibold text-gray-500 uppercase tracking-wider">
-                    Description
-                  </label>
-                  <button
-                    onClick={generateWithAi}
-                    disabled={aiGenerating}
-                    className="flex items-center gap-1 text-2xs text-blue-400 hover:text-blue-300 disabled:opacity-40 disabled:pointer-events-none transition-colors"
-                  >
-                    {aiGenerating ? (
-                      <>
-                        <svg
-                          className="w-3 h-3 animate-spin"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                        >
-                          <circle
-                            className="opacity-25"
-                            cx="12"
-                            cy="12"
-                            r="10"
-                            stroke="currentColor"
-                            strokeWidth="4"
-                          />
-                          <path
-                            className="opacity-75"
-                            fill="currentColor"
-                            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-                          />
-                        </svg>
-                        Analysing…
-                      </>
-                    ) : (
-                      <>
-                        <svg
-                          className="w-3 h-3"
-                          fill="none"
-                          stroke="currentColor"
-                          viewBox="0 0 24 24"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2}
-                            d="M13 10V3L4 14h7v7l9-11h-7z"
-                          />
-                        </svg>
-                        {bugReport ? "Regenerate" : "Generate with AI"}
-                      </>
-                    )}
-                  </button>
-                </div>
+                <label className="text-2xs font-semibold text-gray-500 uppercase tracking-wider">
+                  Description
+                </label>
                 <div className="relative flex-1 min-h-[320px]">
                   <textarea
                     placeholder="Describe what was being tested, any bugs observed, or the purpose of this session…"
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    disabled={aiGenerating}
                     className="input text-sm resize-y leading-relaxed w-full h-full min-h-[320px]"
                     style={{ minHeight: "320px" }}
                   />
-                  {aiGenerating && (
-                    <div className="absolute inset-0 flex items-center justify-center gap-2 bg-gray-900/80 rounded-lg">
-                      <div className="w-3.5 h-3.5 border-2 border-blue-500/30 border-t-blue-500 rounded-full animate-spin" />
-                      <span className="text-xs text-gray-400">
-                        Analysing with AI…
-                      </span>
-                    </div>
-                  )}
                 </div>
-                {aiError && (
-                  <p className="text-2xs text-amber-500/70" title={aiError}>
-                    AI unavailable — edit manually
-                  </p>
-                )}
-                {!aiError && !aiGenerating && bugReport && description && (
-                  <p className="text-2xs text-gray-600">
-                    AI-generated · you can edit freely
-                  </p>
-                )}
               </div>
             </div>
           </div>

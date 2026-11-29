@@ -25,12 +25,11 @@ import { zohoService } from "./services/zoho";
 import { githubService } from "./services/github";
 import { profileService } from "./services/profile";
 import { trackerApps } from "./data/tracker-apps";
+import { removeSavedAiKeys } from "./data/remove-ai-keys";
 import { clipboardService } from "./services/clipboard";
 import { sessionManager as debugCollector } from "./services/debug-collector";
-import { summarizeTimeline } from "./services/debug-collector/recorded-activity";
 import { captureScreenSettings, homeScreenSettings } from "./services/settings";
 import type { HomeScreenPrefs } from "./services/settings";
-import { aiService, AiService } from "./services/ai";
 import { storageManager } from "./utils/storage";
 import {
   libraryFileFromUrl,
@@ -1086,6 +1085,8 @@ if (app && app.requestSingleInstanceLock) {
           callback({ error: -2 }); // FAILED
         }
       });
+
+      removeSavedAiKeys(app.getPath("userData"));
 
       // Runs before anything can read saved sessions
       await issueService.removeRecordedText().catch((err) => {
@@ -2637,170 +2638,6 @@ function setupIPCHandlers() {
         pendingSessionStore.clear();
 
         return { success: true, data: snap };
-      } catch (error) {
-        return { success: false, error: (error as Error).message };
-      }
-    }
-  );
-
-  // ── AI: generate session description from screenshots + activity ──────────
-
-  ipcMain.handle(
-    "ai:generate-description",
-    async (
-      _,
-      params: {
-        screenshotPaths: string[];
-        shortcuts: string[];
-        clickCount: number;
-        durationMs: number;
-        windowContexts?: Array<{
-          appName: string;
-          windowTitle: string;
-          url?: string;
-        }>;
-        timeline?: string;
-        environment?: { os: string; screen: string; appVersion: string };
-      }
-    ) => {
-      try {
-        const report = await aiService.generateSessionDescription(params);
-        return { success: true, data: report };
-      } catch (error) {
-        log.warn("[AI] Failed to generate description:", error);
-        return { success: false, error: AiService.friendlyError(error) };
-      }
-    }
-  );
-
-  // ── AI: generate description directly from a saved snap's session data ──────
-  ipcMain.handle(
-    "ai:generate-description-from-snap",
-    async (_, { snapId }: { snapId: string }) => {
-      try {
-        const snap = issueService.getSnapById(snapId);
-        if (!snap) {
-          return { success: false, error: "Snap not found" };
-        }
-
-        const sd = (snap as any).sessionData as
-          | {
-              screenshotPaths?: string[];
-              duration?: number;
-              eventCount?: number;
-              timeline?: unknown[];
-            }
-          | undefined;
-
-        if (!sd) {
-          return { success: false, error: "No session data on this snap" };
-        }
-
-        const { clickCount, shortcuts } = summarizeTimeline(sd.timeline);
-
-        const report = await aiService.generateSessionDescription({
-          screenshotPaths: sd.screenshotPaths ?? [],
-          shortcuts: shortcuts.slice(0, 10),
-          clickCount,
-          durationMs: sd.duration ?? 0,
-          windowContexts: (sd as any).windowContexts as
-            | Array<{ appName: string; windowTitle: string; url?: string }>
-            | undefined,
-        });
-
-        return { success: true, data: report };
-      } catch (error) {
-        log.warn("[AI] Failed to generate description from snap:", error);
-        return { success: false, error: AiService.friendlyError(error) };
-      }
-    }
-  );
-
-  // ── AI: generate / refine description for a single screenshot ──────────────
-  ipcMain.handle(
-    "ai:generate-screenshot-description",
-    async (
-      _,
-      input: {
-        filePath?: string;
-        dataUrl?: string;
-        snapId?: string;
-        userNotes?: string;
-      }
-    ) => {
-      try {
-        let resolved: {
-          filePath?: string;
-          dataUrl?: string;
-          userNotes?: string;
-        } = {
-          filePath: input.filePath,
-          dataUrl: input.dataUrl,
-          userNotes: input.userNotes,
-        };
-        if (!resolved.filePath && !resolved.dataUrl && input.snapId) {
-          const snap = issueService.getSnapById(input.snapId);
-          if (!snap) {
-            return { success: false, error: "Snap not found" };
-          }
-          resolved.filePath = snap.filePath;
-        }
-        const description =
-          await aiService.generateScreenshotDescription(resolved);
-        return { success: true, data: description };
-      } catch (error) {
-        log.warn("[AI] Failed to generate screenshot description:", error);
-        return { success: false, error: AiService.friendlyError(error) };
-      }
-    }
-  );
-
-  ipcMain.handle("ai:is-configured", () => {
-    return { success: true, data: aiService.isConfigured() };
-  });
-
-  ipcMain.handle("ai:get-all-status", () => {
-    return { success: true, data: aiService.getAllStatus() };
-  });
-
-  ipcMain.handle("ai:get-key", (_, { provider }: { provider: string }) => {
-    const p = provider as import("./services/ai").Provider;
-    return { success: true, data: aiService.getMaskedKey(p) };
-  });
-
-  ipcMain.handle(
-    "ai:set-key",
-    (_, { provider, key }: { provider: string; key: string }) => {
-      try {
-        aiService.setApiKey(provider as import("./services/ai").Provider, key);
-        return { success: true };
-      } catch (error) {
-        return { success: false, error: (error as Error).message };
-      }
-    }
-  );
-
-  ipcMain.handle("ai:clear-key", (_, { provider }: { provider: string }) => {
-    try {
-      aiService.clearApiKey(provider as import("./services/ai").Provider);
-      return { success: true };
-    } catch (error) {
-      return { success: false, error: (error as Error).message };
-    }
-  });
-
-  ipcMain.handle("ai:get-active-provider", () => {
-    return { success: true, data: aiService.getActiveProvider() };
-  });
-
-  ipcMain.handle(
-    "ai:set-active-provider",
-    (_, { provider }: { provider: string }) => {
-      try {
-        aiService.setActiveProvider(
-          provider as import("./services/ai").Provider
-        );
-        return { success: true };
       } catch (error) {
         return { success: false, error: (error as Error).message };
       }

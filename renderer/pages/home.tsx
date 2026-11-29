@@ -41,43 +41,6 @@ import {
   visiblePage,
 } from "../utils/snap-library";
 
-// ─── BugReport (mirrors main/services/ai.ts) ──────────────────────────────────
-
-interface BugReport {
-  title: string;
-  summary: string;
-  steps: string[];
-  expected: string;
-  actual: string;
-  severity: "critical" | "high" | "medium" | "low";
-}
-
-/** Render a structured BugReport (returned by the AI service for session
- *  snaps) into the markdown blob we store in `description`. */
-function formatBugReportMarkdown(report: BugReport): string {
-  const lines: string[] = [];
-  lines.push(`## Summary\n${report.summary ?? ""}`);
-  if (Array.isArray(report.steps) && report.steps.length > 0) {
-    lines.push(
-      `\n## Steps to Reproduce\n${report.steps
-        .map((s, i) => `${i + 1}. ${s}`)
-        .join("\n")}`
-    );
-  }
-  if (report.expected) {
-    lines.push(`\n## Expected Behavior\n${report.expected}`);
-  }
-  if (report.actual) {
-    lines.push(`\n## Actual Behavior\n${report.actual}`);
-  }
-  if (report.severity) {
-    const sev =
-      report.severity.charAt(0).toUpperCase() + report.severity.slice(1);
-    lines.push(`\n## Severity\n${sev}`);
-  }
-  return lines.join("\n");
-}
-
 const DELETED_FILES_WARNING =
   "Screenshots already sent to GitHub or Zoho are kept there with the tracker item.";
 
@@ -135,10 +98,6 @@ export default function HomePage() {
 
   const [isPastingBug, setIsPastingBug] = useState(false);
   const [activeCarouselIdx, setActiveCarouselIdx] = useState(0);
-  const [isGeneratingDescription, setIsGeneratingDescription] = useState(false);
-  const [generateDescriptionError, setGenerateDescriptionError] = useState<
-    string | null
-  >(null);
 
   /**
    * Monotonically-incrementing fetch token.
@@ -342,7 +301,6 @@ export default function HomePage() {
     setIsEditingDescription(false);
     setEditedDescription("");
     setActiveCarouselIdx(0);
-    setGenerateDescriptionError(null);
   };
 
   const handleDeleteIssue = async () => {
@@ -1942,7 +1900,6 @@ export default function HomePage() {
               setIsEditingDescription(false);
               setEditedDescription("");
               setActiveCarouselIdx(0);
-              setGenerateDescriptionError(null);
             }
           }}
         >
@@ -2102,134 +2059,15 @@ export default function HomePage() {
                         <label className="text-sm font-semibold text-gray-400 uppercase tracking-wide">
                           Description
                         </label>
-                        <div className="flex items-center gap-2">
-                          {(() => {
-                            // AI button visibility rules:
-                            //  • Session snaps: original behaviour — show when
-                            //    no description exists yet; the timeline gives
-                            //    the AI the context it needs.
-                            //  • Screenshot snaps: only show when the user has
-                            //    written a proper description (≥20 chars). A
-                            //    screenshot alone can't tell the AI what's
-                            //    actually wrong, so we require notes first.
-                            if (isEditingDescription) return null;
-                            const isSession = !!(previewIssue as any)
-                              .sessionData;
-                            const trimmed = (
-                              previewIssue.description ?? ""
-                            ).trim();
-                            const showButton = isSession
-                              ? trimmed.length === 0
-                              : trimmed.length >= 20;
-                            if (!showButton) return null;
-                            const label = isSession
-                              ? "Auto Generate"
-                              : "Improve with AI";
-                            const busyLabel = isSession
-                              ? "Generating…"
-                              : "Refining…";
-                            return (
-                              <button
-                                disabled={isGeneratingDescription}
-                                onClick={async () => {
-                                  setIsGeneratingDescription(true);
-                                  setGenerateDescriptionError(null);
-                                  try {
-                                    const result = isSession
-                                      ? await window.api.aiGenerateDescriptionFromSnap(
-                                          previewIssue.id
-                                        )
-                                      : await window.api.aiGenerateScreenshotDescription(
-                                          {
-                                            filePath: previewIssue.filePath,
-                                            userNotes:
-                                              previewIssue.description ?? "",
-                                          }
-                                        );
-                                    if (result?.success && result.data) {
-                                      const text = isSession
-                                        ? formatBugReportMarkdown(
-                                            result.data as BugReport
-                                          )
-                                        : (result.data as string);
-                                      await handleUpdateDescription(
-                                        previewIssue.id,
-                                        text
-                                      );
-                                    } else {
-                                      setGenerateDescriptionError(
-                                        result?.error ?? "AI generation failed."
-                                      );
-                                    }
-                                  } catch {
-                                    setGenerateDescriptionError(
-                                      "Failed to reach AI service."
-                                    );
-                                  } finally {
-                                    setIsGeneratingDescription(false);
-                                  }
-                                }}
-                                className="flex items-center gap-1 text-xs text-purple-400 hover:text-purple-300 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                              >
-                                {isGeneratingDescription ? (
-                                  <>
-                                    <svg
-                                      className="w-3 h-3 animate-spin"
-                                      fill="none"
-                                      viewBox="0 0 24 24"
-                                    >
-                                      <circle
-                                        className="opacity-25"
-                                        cx="12"
-                                        cy="12"
-                                        r="10"
-                                        stroke="currentColor"
-                                        strokeWidth="4"
-                                      />
-                                      <path
-                                        className="opacity-75"
-                                        fill="currentColor"
-                                        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-                                      />
-                                    </svg>
-                                    {busyLabel}
-                                  </>
-                                ) : (
-                                  <>
-                                    <svg
-                                      className="w-3 h-3"
-                                      fill="none"
-                                      stroke="currentColor"
-                                      viewBox="0 0 24 24"
-                                    >
-                                      <path
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                        strokeWidth={2}
-                                        d="M13 10V3L4 14h7v7l9-11h-7z"
-                                      />
-                                    </svg>
-                                    {label}
-                                  </>
-                                )}
-                              </button>
-                            );
-                          })()}
-                          {!isEditingDescription && (
-                            <button
-                              onClick={startEditingDescription}
-                              className="text-xs text-gray-500 hover:text-gray-200 transition-colors"
-                            >
-                              {previewIssue.description ? "Edit" : "Add"}
-                            </button>
-                          )}
-                        </div>
+                        {!isEditingDescription && (
+                          <button
+                            onClick={startEditingDescription}
+                            className="text-xs text-gray-500 hover:text-gray-200 transition-colors"
+                          >
+                            {previewIssue.description ? "Edit" : "Add"}
+                          </button>
+                        )}
                       </div>
-                      {generateDescriptionError && (
-                        <p className="text-xs text-red-400 mb-1.5">
-                          {generateDescriptionError}
-                        </p>
-                      )}
                       {isEditingDescription ? (
                         <div className="space-y-2">
                           <textarea

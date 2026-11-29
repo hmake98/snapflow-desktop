@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   getConnectors: vi.fn(),
   startSession: vi.fn(),
   showMessageBox: vi.fn(),
+  removeSavedAiKeys: vi.fn(),
 }));
 
 vi.mock("electron", () => {
@@ -206,7 +207,9 @@ vi.mock("../../main/services/zoho", () => ({
   },
 }));
 vi.mock("../../main/services/clipboard", () => ({ clipboardService: {} }));
-vi.mock("../../main/services/ai", () => ({ aiService: {}, AiService: {} }));
+vi.mock("../../main/data/remove-ai-keys", () => ({
+  removeSavedAiKeys: mocks.removeSavedAiKeys,
+}));
 
 const invoke = (channel: string, args?: unknown) =>
   app.handlers.get(channel)!({}, args);
@@ -331,6 +334,12 @@ describe("main process startup without a server", () => {
       { id: "SF-1", userId: "old-user", workspaceId: "ws-a" },
     ]);
     expect(app.stores.get("snapflow-supabase-storage")!.size).toBe(0);
+  });
+
+  it("deletes AI provider keys an earlier version saved", async () => {
+    await start();
+
+    expect(mocks.removeSavedAiKeys).toHaveBeenCalledWith("/tmp/snapflow-test");
   });
 
   it("offers no capture actions during onboarding", async () => {

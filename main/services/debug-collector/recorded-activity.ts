@@ -15,9 +15,6 @@ export const RECORDABLE_KEYS: readonly string[] = [
   ...FUNCTION_KEYS,
 ];
 
-/** Keys too common in ordinary navigation to be worth listing in a report. */
-const UNLISTED_SHORTCUTS = ["Tab", "Escape", ...ARROW_KEYS];
-
 interface ActivityEntry {
   event?: { type?: string; data?: { key?: string } } | null;
 }
@@ -51,29 +48,4 @@ export function withoutTypedText<T>(sessionData: T): T {
       ? { eventCount: Math.max(0, data.eventCount - removed) }
       : {}),
   } as T;
-}
-
-/** Click count and action keys of a saved timeline, for report generation. */
-export function summarizeTimeline(timeline: unknown[] | undefined): {
-  clickCount: number;
-  shortcuts: string[];
-} {
-  let clickCount = 0;
-  const shortcuts: string[] = [];
-
-  for (const entry of (timeline ?? []).filter(isRecordable)) {
-    const event = (entry as ActivityEntry).event;
-    if (event?.type === "click") clickCount++;
-    if (event?.type !== "keypress") continue;
-
-    const key = event.data.key === "NumpadEnter" ? "Enter" : event.data.key;
-    if (
-      UNLISTED_SHORTCUTS.indexOf(key) === -1 &&
-      shortcuts.indexOf(key) === -1
-    ) {
-      shortcuts.push(key);
-    }
-  }
-
-  return { clickCount, shortcuts };
 }

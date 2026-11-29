@@ -41,7 +41,6 @@ A desktop app for screenshots and capture sessions, with workspaces and sync to 
 | Capture    | Full screen, current screen, selected area, or a window. Captures are copied to the clipboard.              |
 | Sessions   | A series of screenshots with a timeline of clicks, scrolls and action keys, controlled from a floating HUD. |
 | Annotate   | Pen, arrows, boxes, circles and text, with colour, stroke width, fill and undo.                             |
-| AI drafts  | Optional bug report drafts from Groq, OpenAI, Google Gemini or Anthropic Claude, using your own API key.    |
 | Organise   | Tags, search, type and tracker filters, sorting, and grid or list views.                                    |
 | Trackers   | Create and update GitHub issues and Zoho Projects bugs from a snap.                                         |
 | Workspaces | An organisation (tenant) with one or more workspaces, kept on your computer.                                |
@@ -114,10 +113,6 @@ No OAuth client secret is used or shipped. `npm run build:pack` embeds `GITHUB_C
 
 Tokens and the Zoho app details are stored encrypted on your computer. Zoho sign-in receives its callback on port **3000**, so it must be free while you connect.
 
-### AI providers
-
-Add an API key under **Settings → AI** and choose the active provider. These keys are entered in the app, not in `.env`.
-
 ## Capture and edit
 
 ### Shortcuts
@@ -145,14 +140,12 @@ A capture opens in the editor. Choose a tool, mark up the image, enter a title a
 | Delete selection | `Delete` or `Backspace` |
 | Return to Select | `Esc`                   |
 
-With an AI key configured, write at least 20 characters of notes and choose **Improve with AI** to turn them into a structured report.
-
 ### Record a session
 
 1. Press `F9`.
 2. Reproduce the problem. Take screenshots with `Ctrl+Shift+S` or the HUD's **Snap** button.
 3. Press `F9` again or choose **Stop**.
-4. Review the screenshots and timeline, edit the title and description, and save. **Generate with AI** drafts the report for you.
+4. Review the screenshots and timeline, edit the title, severity and description, and save.
 
 A session that ends with no screenshots skips the review step.
 
@@ -185,17 +178,15 @@ There are no teammates, invites or shared workspaces yet: they return with a tea
 
 ## Privacy and data
 
-| Data                     | Where it goes                                                                                                  |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| Screenshots and metadata | The `SnapFlow` folder in your home directory                                                                   |
-| Profile and workspaces   | The app's data folder on your computer                                                                         |
-| Tracker tokens           | Stored encrypted in the app's data folder on your computer                                                     |
-| Session activity         | Click positions and buttons, scrolls, `Enter`, `Escape`, `Tab`, arrow and `F1`–`F12` keys                      |
-| Window details           | Application name and window title noted with session screenshots                                               |
-| Typed text               | Not recorded                                                                                                   |
-| AI requests              | Sent to your chosen provider only when you choose an AI action, with screenshots and related notes or activity |
-| AI keys                  | Stored encrypted in the app's settings on your computer                                                        |
-| Tracker content          | GitHub or Zoho, when you send or update a snap                                                                 |
+| Data                     | Where it goes                                                                             |
+| ------------------------ | ----------------------------------------------------------------------------------------- |
+| Screenshots and metadata | The `SnapFlow` folder in your home directory                                              |
+| Profile and workspaces   | The app's data folder on your computer                                                    |
+| Tracker tokens           | Stored encrypted in the app's data folder on your computer                                |
+| Session activity         | Click positions and buttons, scrolls, `Enter`, `Escape`, `Tab`, arrow and `F1`–`F12` keys |
+| Window details           | Application name and window title noted with session screenshots                          |
+| Typed text               | Not recorded                                                                              |
+| Tracker content          | GitHub or Zoho, when you send or update a snap                                            |
 
 Screenshots capture whatever is visible, so check what is on screen before capturing and sharing. Nothing is backed up for you: keep a backup of the `SnapFlow` folder and the app's data folder (for example Time Machine). Screenshots sent to GitHub stay in the repository's history.
 
@@ -253,7 +244,6 @@ flowchart LR
   Main --> Keys[(OS keychain: encrypted tokens)]
   Main --> GH[GitHub Issues]
   Main --> ZO[Zoho Projects]
-  Main -.optional.-> AI[AI provider]
 ```
 
 Built with Electron, Nextron, Next.js, React, TypeScript, Tailwind CSS, Zustand, Konva and Radix UI. Versions are listed in [`package.json`](package.json).

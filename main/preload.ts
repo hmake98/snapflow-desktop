@@ -273,43 +273,6 @@ const api = {
       workspaceId,
     }),
 
-  // AI: session description generation
-  aiGenerateDescription: (params: {
-    screenshotPaths: string[];
-    shortcuts: string[];
-    clickCount: number;
-    durationMs: number;
-    windowContexts?: Array<{
-      appName: string;
-      windowTitle: string;
-      url?: string;
-    }>;
-    /** Full chronological activity narrative (text-primary AI strategy) */
-    timeline?: string;
-    /** Host environment from session start */
-    environment?: { os: string; screen: string; appVersion: string };
-  }) => ipcRenderer.invoke("ai:generate-description", params),
-  aiGenerateDescriptionFromSnap: (snapId: string) =>
-    ipcRenderer.invoke("ai:generate-description-from-snap", { snapId }),
-  aiGenerateScreenshotDescription: (input: {
-    filePath?: string;
-    dataUrl?: string;
-    /** Tester's rough notes — the AI uses these as the source of truth for
-     *  intent and refines them into a structured bug report. */
-    userNotes?: string;
-  }) => ipcRenderer.invoke("ai:generate-screenshot-description", input),
-  aiIsConfigured: () => ipcRenderer.invoke("ai:is-configured"),
-  aiGetAllStatus: () => ipcRenderer.invoke("ai:get-all-status"),
-  aiGetKey: (provider: string) =>
-    ipcRenderer.invoke("ai:get-key", { provider }),
-  aiSetKey: (provider: string, key: string) =>
-    ipcRenderer.invoke("ai:set-key", { provider, key }),
-  aiClearKey: (provider: string) =>
-    ipcRenderer.invoke("ai:clear-key", { provider }),
-  aiGetActiveProvider: () => ipcRenderer.invoke("ai:get-active-provider"),
-  aiSetActiveProvider: (provider: string) =>
-    ipcRenderer.invoke("ai:set-active-provider", { provider }),
-
   // Event listeners
   onScreenshotCaptured: (
     callback: (data: { id: number; dataUrl: string; mode: string }) => void

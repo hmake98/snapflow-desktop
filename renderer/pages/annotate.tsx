@@ -60,38 +60,6 @@ function AnnotateEditor({
 
   const [saving, setSaving] = useState(false);
   const [currentUser, setCurrentUser] = useState<any>(null);
-  const [aiGenerating, setAiGenerating] = useState(false);
-  const [aiError, setAiError] = useState<string | null>(null);
-
-  /** Minimum trimmed length the description must reach before the AI button
-   *  appears. Below this, the notes don't carry enough intent for the AI to
-   *  do anything useful — and a screenshot alone can't fill the gap. */
-  const MIN_AI_NOTES_LENGTH = 20;
-  const canImproveWithAi =
-    !!screenshot && description.trim().length >= MIN_AI_NOTES_LENGTH;
-
-  const handleImproveWithAi = async () => {
-    if (!canImproveWithAi || aiGenerating) return;
-    setAiGenerating(true);
-    setAiError(null);
-    try {
-      const result = await window.api.aiGenerateScreenshotDescription({
-        dataUrl: screenshot ?? undefined,
-        userNotes: description,
-      });
-      if (!mountedRef.current) return;
-      if (result?.success && result.data) {
-        setDescription(result.data as string);
-      } else {
-        setAiError(result?.error ?? "AI generation failed.");
-      }
-    } catch {
-      setAiError("Failed to reach AI service.");
-    } finally {
-      setAiGenerating(false);
-    }
-  };
-
   // Konva state
   const [Stage, setStage] = useState<any>(null);
   const [Layer, setLayer] = useState<any>(null);
@@ -1053,72 +1021,14 @@ function AnnotateEditor({
 
               {/* Description */}
               <div className="flex-1 min-h-0 flex flex-col">
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-medium text-gray-300">
-                    Description{" "}
-                    <span className="text-gray-600 font-normal">
-                      (optional)
-                    </span>
-                  </label>
-                  {canImproveWithAi && (
-                    <button
-                      type="button"
-                      onClick={handleImproveWithAi}
-                      disabled={aiGenerating}
-                      title="Refine your notes into a structured bug report using the screenshot"
-                      className="flex items-center gap-1 text-2xs text-purple-400 hover:text-purple-300 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                    >
-                      {aiGenerating ? (
-                        <>
-                          <svg
-                            className="w-3 h-3 animate-spin"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                          >
-                            <circle
-                              className="opacity-25"
-                              cx="12"
-                              cy="12"
-                              r="10"
-                              stroke="currentColor"
-                              strokeWidth="4"
-                            />
-                            <path
-                              className="opacity-75"
-                              fill="currentColor"
-                              d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-                            />
-                          </svg>
-                          Refining…
-                        </>
-                      ) : (
-                        <>
-                          <svg
-                            className="w-3 h-3"
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24"
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              strokeWidth={2}
-                              d="M13 10V3L4 14h7v7l9-11h-7z"
-                            />
-                          </svg>
-                          Improve with AI
-                        </>
-                      )}
-                    </button>
-                  )}
-                </div>
-                {aiError && (
-                  <p className="text-2xs text-red-400 mb-1.5">{aiError}</p>
-                )}
+                <label className="block text-xs font-medium text-gray-300 mb-1.5">
+                  Description{" "}
+                  <span className="text-gray-600 font-normal">(optional)</span>
+                </label>
                 <textarea
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Add notes or context — or click Generate with AI to describe the screenshot for you."
+                  placeholder="Add notes or context."
                   rows={14}
                   maxLength={2000}
                   className="flex-1 min-h-[260px] w-full px-3 py-2 bg-gray-800 border border-gray-700 text-gray-100 rounded-lg text-sm resize-y focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-colors hover:border-gray-600 placeholder:text-gray-600"
