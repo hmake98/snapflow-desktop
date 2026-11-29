@@ -2,7 +2,12 @@ import fs from "fs/promises";
 import os from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SnapService, type Snap } from "../../../main/services/issues";
+import {
+  IssueService,
+  SnapService,
+  snapEditsFromWindow,
+  type Snap,
+} from "../../../main/services/issues";
 import { storageManager } from "../../../main/utils/storage";
 
 const saved = vi.hoisted(() => new Map<string, unknown>());
@@ -296,5 +301,49 @@ describe("typed text in session activity", () => {
       ["Enter"],
       ["Enter"],
     ]);
+  });
+});
+
+describe("snap changes from the app window", () => {
+  it("keeps only title, description and tags", () => {
+    expect(
+      snapEditsFromWindow({
+        title: "Renamed",
+        description: "",
+        tags: ["ui"],
+        filePath: "/etc/passwd",
+        thumbnailPath: "/etc/hosts",
+        syncedTo: [],
+        userId: "someone-else",
+      })
+    ).toEqual({ title: "Renamed", description: "", tags: ["ui"] });
+  });
+
+  it("refuses fields of the wrong type", () => {
+    expect(() => snapEditsFromWindow({ title: 5 })).toThrow();
+    expect(() => snapEditsFromWindow({ tags: "ui" })).toThrow();
+    expect(() => snapEditsFromWindow({ tags: [1] })).toThrow();
+  });
+
+  it("creates a snap only from files in the library", async () => {
+    const issues = new IssueService();
+    const image = await capture("SF-new");
+    const outside = path.join(os.tmpdir(), "outside.png");
+
+    await expect(
+      issues.createIssue("user-a", "Outside", "screenshot", outside)
+    ).rejects.toThrow("SnapFlow library");
+    await expect(
+      issues.createIssue("user-a", "Thumb", "screenshot", image, "", outside)
+    ).rejects.toThrow("SnapFlow library");
+    expect(service.getSnaps()).toEqual([]);
+
+    const snap = await issues.createIssue(
+      "user-a",
+      "Inside",
+      "screenshot",
+      image
+    );
+    expect(snap.filePath).toBe(image);
   });
 });

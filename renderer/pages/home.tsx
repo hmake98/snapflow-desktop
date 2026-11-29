@@ -30,6 +30,7 @@ import {
 } from "../components/ui/Dialog";
 import { useStore, watchAccount } from "../store/useStore";
 import { LocalImage } from "../components/ui/LocalImage";
+import { UnsavedSessionBanner } from "../components/ui/UnsavedSessionBanner";
 import { AppShell } from "../components/layout";
 import { useSyncQueue } from "../hooks/useSyncQueue";
 import { activateWorkspace } from "../utils/active-workspace";
@@ -1200,6 +1201,7 @@ export default function HomePage() {
       <AppShell>
         {/* Main Content */}
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+          <UnsavedSessionBanner />
           {/* Toolbar — hidden until the user has snaps */}
           {issues.length > 0 &&
             (() => {

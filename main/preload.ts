@@ -1,10 +1,23 @@
 import { contextBridge, ipcRenderer, IpcRendererEvent } from "electron";
 
+// Channels the window may use directly; everything else goes through a
+// named method on `api` below.
+const SEND_CHANNELS = ["route:change"];
+const LISTEN_CHANNELS = ["session:status"];
+
+function allow(channels: string[], channel: string) {
+  if (!channels.includes(channel)) {
+    throw new Error(`IPC channel not allowed: ${channel}`);
+  }
+}
+
 const handler = {
   send(channel: string, value: unknown) {
+    allow(SEND_CHANNELS, channel);
     ipcRenderer.send(channel, value);
   },
   on(channel: string, callback: (...args: unknown[]) => void) {
+    allow(LISTEN_CHANNELS, channel);
     const subscription = (_event: IpcRendererEvent, ...args: unknown[]) =>
       callback(...args);
     ipcRenderer.on(channel, subscription);
@@ -12,9 +25,6 @@ const handler = {
     return () => {
       ipcRenderer.removeListener(channel, subscription);
     };
-  },
-  invoke(channel: string, ...args: unknown[]) {
-    return ipcRenderer.invoke(channel, ...args);
   },
 };
 
@@ -308,6 +318,7 @@ const api = {
   sessionTakeScreenshot: () => ipcRenderer.invoke("session:take-screenshot"),
   sessionStop: () => ipcRenderer.invoke("session:stop"),
   getPendingSession: () => ipcRenderer.invoke("session:get-pending"),
+  discardSession: () => ipcRenderer.invoke("session:discard"),
   saveSessionSnap: (
     title: string,
     description?: string,

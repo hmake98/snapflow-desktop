@@ -42,6 +42,7 @@ const api = {
   readImageFile: ok(),
   showNotification: vi.fn(),
   deleteIssue: ok({ trackerLinks }),
+  getPendingSession: ok(null),
 };
 
 let container: HTMLDivElement;

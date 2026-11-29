@@ -6,7 +6,11 @@ import { URL } from "url";
 import Store from "electron-store";
 import { createWindow, WindowInstance } from "./helpers";
 import { authService } from "./services/auth";
-import { issueService } from "./services/issues";
+import { issueService, snapEditsFromWindow } from "./services/issues";
+import {
+  pendingSessionStore,
+  type PendingSession,
+} from "./services/pending-session";
 import { captureService } from "./services/capture";
 import { captureOverlayService } from "./services/capture-overlays";
 import { shortcutService, SHORTCUTS } from "./services/shortcuts";
@@ -95,21 +99,7 @@ const pendingCapture = new PendingCapture();
 let accessibilityWarningShown = false;
 let sessionHudWindow: typeof BrowserWindow.prototype | null = null;
 let sessionStatusInterval: ReturnType<typeof setInterval> | null = null;
-let pendingSession: {
-  id: string;
-  start_time: number;
-  end_time: number | null;
-  events: unknown[];
-  screenshots: {
-    id: string;
-    timestamp: number;
-    file_path: string;
-    trigger: string;
-    windowMeta?: { appName: string; windowTitle: string; url?: string };
-  }[];
-  timeline: unknown[];
-  environment?: { os: string; screen: string; appVersion: string };
-} | null = null;
+let pendingSession: PendingSession | null = pendingSessionStore.load();
 let pendingZohoTokens: {
   accessToken: string;
   refreshToken: string;
@@ -968,6 +958,17 @@ function handleCaptureSessionToggle() {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send("collector:session-stopped", session);
         }
+        dialog
+          .showMessageBox({
+            type: "info",
+            title: "Session Not Saved",
+            message: "The session ended without any screenshots",
+            detail:
+              "A session is saved only when it has at least one screenshot. During a session, take one with Ctrl+Shift+S or the screenshot button on the session bar.",
+          })
+          .catch((err) => {
+            log.error("[Session] Failed to show empty-session notice:", err);
+          });
         updateTrayMenu();
         syncGlobalShortcuts();
         return;
@@ -982,6 +983,7 @@ function handleCaptureSessionToggle() {
         timeline,
         environment: session.environment,
       };
+      pendingSessionStore.save(pendingSession);
 
       // Navigate to the session review page.
       // Order matters on macOS:
@@ -2518,8 +2520,9 @@ function setupIPCHandlers() {
     }
   });
 
-  ipcMain.handle("issue:update", async (_event, { issueId, updates }) => {
+  ipcMain.handle("issue:update", async (_event, { issueId, updates: raw }) => {
     try {
+      const updates = snapEditsFromWindow(raw);
       const previous = issueService.getIssueById(issueId);
       const issue = await issueService.updateIssue(issueId, updates);
 
@@ -3231,21 +3234,6 @@ function setupIPCHandlers() {
     }
   );
 
-  ipcMain.handle(
-    "app:open-external-url",
-    async (_event, { url }: { url: string }) => {
-      try {
-        await openWebLink(url);
-        return { success: true };
-      } catch (error) {
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : "Failed to open URL",
-        };
-      }
-    }
-  );
-
   // Validate GitHub connector
   ipcMain.handle(
     "connector:validate-github",
@@ -3738,6 +3726,17 @@ function setupIPCHandlers() {
     return { success: true, data: pendingSession };
   });
 
+  ipcMain.handle("session:discard", async () => {
+    try {
+      const session = pendingSession;
+      pendingSession = null;
+      if (session) await pendingSessionStore.discard(session);
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: (error as Error).message };
+    }
+  });
+
   // Session annotate page: save session as a snap
   ipcMain.handle(
     "session:save-snap",
@@ -3791,8 +3790,8 @@ function setupIPCHandlers() {
           workspaceId
         );
 
-        // Clear pending session after save
         pendingSession = null;
+        pendingSessionStore.clear();
 
         return { success: true, data: snap };
       } catch (error) {
