@@ -147,6 +147,7 @@ let passwordRecoveryUserId: string | null = null;
 // Auth deep links that arrive before startup finishes are held until it does.
 let isStartupComplete = false;
 let pendingAuthLink: string | null = null;
+let hasStartedMainWindow = false;
 
 const oauthCallbackServer = new CallbackServer(createCallbackHandler());
 
@@ -1461,6 +1462,7 @@ if (app && app.requestSingleInstanceLock) {
       trackRendererRoute();
 
       // Create main window
+      hasStartedMainWindow = true;
       await createMainWindow();
 
       // Start session expiry monitor
@@ -4107,6 +4109,7 @@ if (app && app.on) {
 
   // Handle activate event (macOS) - show window when clicking dock icon
   app.on("activate", async () => {
+    if (!hasStartedMainWindow) return;
     if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible()) {
       await showMainWindow();
     }

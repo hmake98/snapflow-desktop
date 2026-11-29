@@ -242,6 +242,15 @@ describe("main process startup and sign-in", () => {
     expect(handlersAfterLoad).toEqual([]);
   });
 
+  it("ignores a Dock click until startup has created its window", async () => {
+    await start(() => void app.listeners.get("activate")!());
+
+    expect(app.events.filter((event) => event === "load")).toHaveLength(1);
+    expect(app.events.indexOf("load")).toBeGreaterThan(
+      app.events.findLastIndex((event) => event.startsWith("handle:"))
+    );
+  });
+
   it("does not sign in an account that still needs confirmation", async () => {
     mocks.createUser.mockResolvedValue({
       user: person,

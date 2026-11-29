@@ -22,7 +22,7 @@ function slugify(text: string): string {
 export default function OnboardingPage() {
   const { zoho: zohoAvailable } = useFeatureFlags();
   const router = useRouter();
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -105,6 +105,7 @@ export default function OnboardingPage() {
       try {
         // Check for member mode from query param or status
         const queryMode = router.query.mode as string;
+        setIsMemberMode(queryMode === "member");
         const result = await window.api.getOnboardingStatus();
         if (!result.success) {
           setError("Failed to load onboarding status");
@@ -583,7 +584,8 @@ export default function OnboardingPage() {
     );
   }
 
-  const stepList = isMemberMode ? [4, 5] : [1, 3, 4, 5];
+  const knownSteps = isMemberMode ? [4, 5] : [1, 3, 4, 5];
+  const stepList = step > 0 ? knownSteps : [];
 
   return (
     <>
@@ -654,7 +656,7 @@ export default function OnboardingPage() {
         </div>
 
         {/* Top nav (back / next) */}
-        {step !== 5 && (
+        {step > 0 && step !== 5 && (
           <div className="flex justify-between items-center mb-4">
             {!isMemberMode ? (
               <Button
