@@ -52,6 +52,97 @@ describe("StorageManager", () => {
     expect(storage.getBaseDir()).toBe(baseDir);
   });
 
+  describe("recognising library files", () => {
+    let outside: string;
+
+    beforeEach(async () => {
+      outside = await fs.mkdtemp(path.join(os.tmpdir(), "snapflow-other-"));
+      await fs.writeFile(path.join(outside, "notes.txt"), "notes");
+    });
+
+    afterEach(async () => {
+      await fs.rm(outside, { recursive: true, force: true });
+    });
+
+    it("accepts a saved capture from any user's folder", async () => {
+      storage.setCurrentUser("user-a");
+      const filePath = await storage.saveCapture(
+        "SF-1",
+        "a.png",
+        Buffer.from("a")
+      );
+      storage.setCurrentUser("user-b");
+
+      expect(storage.isLibraryFile(filePath)).toBe(true);
+    });
+
+    it("accepts captures when the library folder is itself a link", async () => {
+      const link = path.join(outside, "library");
+      await fs.symlink(baseDir, link, "junction");
+      const linked = new StorageManager(link);
+      const filePath = await linked.saveCapture(
+        "SF-1",
+        "a.png",
+        Buffer.from("a")
+      );
+
+      expect(linked.isLibraryFile(filePath)).toBe(true);
+    });
+
+    // Case-sensitive disks treat these as different files.
+    it.runIf(process.platform === "darwin")(
+      "accepts a path that differs only in letter case",
+      async () => {
+        const filePath = await storage.saveCapture(
+          "SF-1",
+          "a.png",
+          Buffer.from("a")
+        );
+
+        expect(storage.isLibraryFile(filePath.toLowerCase())).toBe(true);
+      }
+    );
+
+    it("refuses files elsewhere", () => {
+      const filePath = path.join(outside, "notes.txt");
+
+      expect(storage.isLibraryFile(filePath)).toBe(false);
+      expect(
+        storage.isLibraryFile(
+          `${baseDir}${path.sep}${path.relative(baseDir, filePath)}`
+        )
+      ).toBe(false);
+    });
+
+    it("refuses a folder whose name only starts like the library's", async () => {
+      const sibling = `${baseDir}-copy`;
+      await fs.mkdir(sibling);
+      await fs.writeFile(path.join(sibling, "a.png"), "a");
+
+      expect(storage.isLibraryFile(path.join(sibling, "a.png"))).toBe(false);
+
+      await fs.rm(sibling, { recursive: true, force: true });
+    });
+
+    it("refuses a link inside the library that leads elsewhere", async () => {
+      await fs.symlink(outside, path.join(baseDir, "shortcut"), "junction");
+
+      expect(
+        storage.isLibraryFile(path.join(baseDir, "shortcut", "notes.txt"))
+      ).toBe(false);
+    });
+
+    it("refuses missing, relative and non-text paths", () => {
+      expect(storage.isLibraryFile(path.join(baseDir, "missing.png"))).toBe(
+        false
+      );
+      expect(storage.isLibraryFile(baseDir)).toBe(false);
+      expect(storage.isLibraryFile("capture.png")).toBe(false);
+      expect(storage.isLibraryFile("")).toBe(false);
+      expect(storage.isLibraryFile(undefined)).toBe(false);
+    });
+  });
+
   it("creates the capture folders", async () => {
     await storage.ensureDirectories();
 

@@ -21,6 +21,9 @@ vi.mock("fs/promises", () => ({
     readFile: async () => Buffer.from("image"),
   },
 }));
+vi.mock("../../../main/utils/storage", () => ({
+  storageManager: { isLibraryFile: () => true },
+}));
 vi.mock("../../../main/services/tenant", () => ({
   tenantService: { getTenantByOwner: async () => ({ id: "tenant-1" }) },
 }));
