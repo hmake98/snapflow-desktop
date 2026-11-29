@@ -37,6 +37,7 @@ if (commonDir && !isBare(commonDir)) {
 
   fs.mkdirSync(dir, { recursive: true });
   install("secret-guard.sh", "secret-guard.sh");
+  install("gitleaks.toml", "gitleaks.toml");
   for (const name of hooks) {
     install("clone-hook.sh", name);
     fs.chmodSync(path.join(dir, name), 0o755);

@@ -19,6 +19,9 @@ fail() {
 command -v gitleaks >/dev/null 2>&1 ||
   fail "gitleaks is not installed, so nothing could be checked. Install it (macOS: brew install gitleaks) and try again. See docs/secrets.md."
 
+# The scanner rules sit beside this script, in the repository and in the clone.
+here=$(CDPATH='' cd "$(dirname "$0")" && pwd) || fail "cannot find the scanner rules."
+
 root=$(git rev-parse --show-toplevel) || fail "not inside a git repository."
 cd "$root" || fail "cannot open $root."
 
@@ -29,7 +32,7 @@ trap 'rm -f "$list"' EXIT
 scan() {
   what=$1
   shift
-  output=$(gitleaks "$@" --no-banner --no-color --redact --verbose --exit-code 2 2>&1)
+  output=$(gitleaks "$@" --config "$here/gitleaks.toml" --no-banner --no-color --redact --verbose --exit-code 2 2>&1)
   status=$?
   if [ "$status" -eq 2 ]; then
     printf '%s\n' "$output" >&2

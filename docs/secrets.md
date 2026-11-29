@@ -57,6 +57,8 @@ Run `npm install` again, on a branch that contains the check, to update the inst
 
 Commits and pushes are also refused when the installed check cannot run, for example when gitleaks is missing or cannot finish a scan.
 
+Detection depends on the scanner's rules (the gitleaks defaults plus `scripts/gitleaks.toml`), and some kinds of secret are recognised only beside their variable name.
+
 Content scanning covers text. UTF-16 text and other files that Git treats as binary are checked by file name only, against the list above.
 
 The local check runs before content leaves your machine, so keep hooks enabled: do not use `--no-verify`. The GitHub check reports on content that has already been uploaded.

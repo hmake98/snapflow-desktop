@@ -360,6 +360,20 @@ describe.skipIf(!hasGitleaks)("secret-guard.sh", { timeout: 30_000 }, () => {
       }
     );
 
+    // Synthetic values: Supabase's documented secret key shape and a Groq key.
+    // They are assembled here so that this file holds no matching text.
+    it.each([
+      ["Supabase", `sb_secret_${"NOTAREALKEY".repeat(2)}_00000000`],
+      ["Groq", `gsk_${"NOTAREALKEY".repeat(5)}`],
+    ])("checks a %s secret key without a variable name", (_, key) => {
+      stage("notes.txt", `${key}\n`);
+
+      const committed = run("git", ["commit", "-m", "add notes"]);
+
+      expect(committed.output).toContain("possible secret");
+      expect(committed.status).not.toBe(0);
+    });
+
     it("checks commits in a new linked worktree", () => {
       const worktree = path.join(dir, "worktree");
       git("worktree", "add", "--quiet", "-b", "other", worktree);
