@@ -120,7 +120,7 @@ jobs:
         run: npm run build:pack
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_CLIENT_ID: ${{ vars.GITHUB_CLIENT_ID }}
+          GITHUB_CLIENT_ID: ${{ vars.SNAPFLOW_GITHUB_CLIENT_ID }}
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
       - name: Upload build artifacts
