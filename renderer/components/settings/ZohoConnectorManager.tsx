@@ -206,20 +206,6 @@ export function ZohoConnectorManager() {
       return;
     setPendingAuth((prev) => (prev ? { ...prev, stage: "saving" } : null));
     try {
-      let accessToken = "";
-      let refreshToken = "";
-      let apiDomain = "";
-      try {
-        const tokenResult = await window.api.getZohoAccessToken?.();
-        if (tokenResult?.success) {
-          accessToken = tokenResult.accessToken || "";
-          refreshToken = tokenResult.refreshToken || "";
-          apiDomain = tokenResult.apiDomain || "";
-        }
-      } catch (error) {
-        console.error("Failed to get Zoho access token", error);
-      }
-
       const connectorName =
         pendingAuth.connectorName ||
         `Zoho (${pendingAuth.selectedPortalName} / ${pendingAuth.selectedProjectName})`;
@@ -229,15 +215,10 @@ export function ZohoConnectorManager() {
         type: "zoho",
         enabled: true,
         config: {
-          accessToken,
-          refreshToken,
-          clientId: "",
-          clientSecret: "",
           portalId: pendingAuth.selectedPortalId,
           portalName: pendingAuth.selectedPortalName,
           projectId: pendingAuth.selectedProjectId,
           projectName: pendingAuth.selectedProjectName,
-          apiDomain,
         },
       });
 

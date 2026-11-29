@@ -5,12 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AiService } from "../../../main/services/ai";
 import { clipboardService } from "../../../main/services/clipboard";
 import { ConnectorService } from "../../../main/services/connectors";
-import { syncService } from "../../../main/services/sync";
 import { storageManager } from "../../../main/utils/storage";
 
 const calls = vi.hoisted(() => ({
   ai: vi.fn(),
-  cloudUpload: vi.fn(),
   githubUpload: vi.fn(),
   copy: vi.fn(),
   copyText: vi.fn(),
@@ -53,17 +51,6 @@ vi.mock("openai", () => ({
 vi.mock("axios", () => ({
   default: { get: vi.fn(), put: calls.githubUpload },
 }));
-vi.mock("../../../main/utils/supabase", () => ({
-  getSupabase: () => ({
-    storage: {
-      from: () => ({
-        upload: calls.cloudUpload,
-        getPublicUrl: (url: string) => ({ data: { publicUrl: url } }),
-      }),
-    },
-  }),
-}));
-
 let root: string;
 let saved: string;
 let other: string;
@@ -73,7 +60,6 @@ beforeEach(async () => {
   calls.ai.mockResolvedValue({
     choices: [{ message: { content: '{"title":"Bug"}' } }],
   });
-  calls.cloudUpload.mockResolvedValue({ error: null });
   calls.githubUpload.mockResolvedValue({
     data: { content: { download_url: "https://example.com/capture.png" } },
   });
@@ -145,18 +131,6 @@ describe("AI descriptions", () => {
     expect(AiService.friendlyError(error)).toBe(
       "Screenshot file unavailable — it may have been moved or deleted"
     );
-  });
-});
-
-describe("cloud sync", () => {
-  const upload = (filePath: string) =>
-    (syncService as any).uploadFileToStorage(filePath, "user-a", "SF-1");
-
-  it("uploads only files from the library", async () => {
-    expect(await upload(other)).toBeNull();
-    expect(calls.cloudUpload).not.toHaveBeenCalled();
-
-    expect(await upload(saved)).toBe("user-a/SF-1/capture.png");
   });
 });
 

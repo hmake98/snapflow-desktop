@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-SnapFlow is an Electron-based desktop app for screenshot capture and session capture with issue tracking and cloud sync (GitHub integration + Supabase). Built with **Nextron** (Next.js + Electron), TypeScript, Tailwind CSS, Zustand, and **Supabase** (PostgreSQL + Auth + Storage).
+SnapFlow is an Electron-based desktop app for screenshot capture and session capture with issue tracking (GitHub and Zoho Projects). Built with **Nextron** (Next.js + Electron), TypeScript, Tailwind CSS and Zustand. It has no server and no sign-in: data stays on the computer (`docs/adr/0007-no-server-now-pocketbase-later.md`).
 
 ## Architecture
 
@@ -14,11 +14,10 @@ SnapFlow is an Electron-based desktop app for screenshot capture and session cap
 
 ### Critical Data Flow
 
-- **User Auth**: Supabase Auth (`@supabase/supabase-js`) with JWT tokens and automatic refresh
-- **Session Management**: In-memory + persistent storage via `electron-store` (`main/utils/session.ts`)
+- **User**: a local profile (`main/services/profile.ts`), created on first launch; no sign-in
+- **Records**: tenant, workspaces, connectors and onboarding in `electron-store`, behind the storage interfaces in `main/data/stores.ts`
 - **Local Storage**: Files in user-specific folders: `~/SnapFlow/Users/{userId}/Captures/{year}/{month}/{day}/{issueId}/`
-- **Cloud Storage**: Supabase Storage bucket (`snapflow-public-bucket`) for file sync
-- **Database**: Supabase PostgreSQL with Row-Level Security (RLS) policies
+- **Tracker tokens**: encrypted with `safeStorage`, kept apart from connector records, never sent to the renderer
 - **IPC Pattern**: Renderer → `window.api.*` → Preload → Main Process handlers → Services
 
 ## Development Commands
@@ -35,45 +34,35 @@ npm run type-check       # TypeScript type checking
 **Critical Notes**:
 
 - Dev server uses dynamic port passed as `process.argv[2]` to main process
-- In development, `main/utils/secure-config.ts` reads `.env` from the project root (see `.env.example`); without one, run `npm run seed-secrets` once. There is no `dotenv` dependency
-- Requires `SUPABASE_URL` and `SUPABASE_ANON_KEY` env vars
+- In development, `main/utils/dev-env.ts` reads the one optional value from `.env` in the project root (see `.env.example`). There is no `dotenv` dependency
+- No env vars are required; `GITHUB_CLIENT_ID` (optional, public) enables GitHub device-flow sign-in
 
 ## Key Conventions
-
-### Supabase Integration Patterns
-
-- **Client Singleton**: `main/utils/supabase.ts` - lazy initialization with custom `electron-store` adapter
-- **Auth Flow**: Sign up/in returns JWT token, stored in session, auto-refresh enabled
-- **Session Persistence**: `electron-store` (named `snapflow-session`) stores user + Supabase session
-- **Row-Level Security**: All database tables use RLS policies (`user_id = auth.uid()`)
-- **Schema Management**: SQL schema in `supabase-schema.sql` (run manually in Supabase Dashboard)
-- **Storage Bucket**: `snapflow-public-bucket` (public, 50MB limit) - stores screenshots and thumbnails
 
 ### IPC Communication Pattern
 
 - **Main Process**: Define handlers with `ipcMain.handle('channel:action', async (_event, args) => {})`
 - **Preload**: Expose methods via `contextBridge` as `window.api.*`
 - **Renderer**: Call `await window.api.methodName(args)` (returns `{success: boolean, data?, error?}`)
-- **Example**: User login flows through `renderer/pages/auth.tsx` → `window.api.loginUser()` → `main/preload.ts` → `ipcMain.handle('user:login')` → `main/services/auth.ts` → Supabase Auth
-- **Channel Naming**: Use `namespace:action` format (e.g., `user:login`, `capture:screenshot`, `sync:issue`)
+- **Example**: Saving the profile flows through `renderer/components/settings/AccountSection.tsx` → `window.api.updateUser()` → `main/preload.ts` → `ipcMain.handle('user:update')` → `main/services/profile.ts`
+- **Channel Naming**: Use `namespace:action` format (e.g., `user:update`, `capture:screenshot`, `sync:issue`)
 
 ### Service Layer Pattern
 
 All business logic lives in `main/services/`:
 
-- `auth.ts` - Supabase Auth (signup, login, logout, session management, JWT tokens)
+- `profile.ts` - The local profile (no sign-in)
 - `capture.ts` - Screenshot capture using `desktopCapturer` + Electron `nativeImage`
-- `issues.ts` - Issue/Snap CRUD (workspace-scoped) with local + Supabase storage
+- `issues.ts` - Issue/Snap CRUD (workspace-scoped), stored locally
 - `connectors.ts` - Connector CRUD and sync status management
-- `github.ts` - Dedicated GitHub OAuth integration, token management, repo listing, and user data syncing
+- `github.ts` - GitHub device-flow sign-in, repo listing, and user data
 - `zoho.ts` - Zoho OAuth and Projects bug API
-- `sync.ts` - Cloud sync service (Supabase Storage uploads/downloads)
 - `updater.ts` - Auto-update via `electron-updater` (GitHub releases)
 - `tenant.ts` - Multi-organization support with unique slugs, ownership, and admin management
-- `workspace.ts` - Workspace CRUD within tenants, member management, and role-based access control
-- `onboarding.ts` - Step-based onboarding progress tracking (stored in Supabase)
+- `workspace.ts` - Workspace CRUD within tenants
+- `onboarding.ts` - Step-based onboarding progress tracking (stored locally)
 
-Each service uses Supabase Client for database/storage or `electron-store` for local app settings.
+Each service uses the `main/data/` stores or `electron-store` for local app settings.
 
 ### Multi-Tenant & Workspace Architecture
 
@@ -82,14 +71,14 @@ Each service uses Supabase Client for database/storage or `electron-store` for l
 - **Tenants**: Top-level organizations with unique slug and owner
 - **Workspaces**: Teams within a tenant with their own members and role assignments
 - **Roles** (6 types): `owner` (tenant level), `admin`, `pm`, `qa`, `dev`, `client` (workspace level)
-- **Data Scoping**: All captures/issues belong to a workspace, RLS policies enforce workspace access
-- **Member Invitation**: Add members to workspaces via email with role specification
+- **Data Scoping**: All captures/issues belong to a workspace; services filter by `workspace_id`
+- **Members and invites**: none until a team backend is added (ADR-0007)
 
 ### State Management
 
 - **Frontend**: Zustand store (`renderer/store/useStore.ts`) for UI state
-- **Backend**: Supabase (PostgreSQL) for persistent data
-- **Session**: `sessionManager` for current user (cleared on logout)
+- **Backend**: none; persistent data is local (`main/data/`)
+- **Profile**: `profileService` for the current user
 - **Never** store sensitive data in renderer - use IPC to access from main process
 
 ### UI Component System
@@ -109,12 +98,11 @@ Each service uses Supabase Client for database/storage or `electron-store` for l
 
 ## File Organization Patterns
 
-### Adding New Database Tables
+### Adding New Stored Records
 
-1. Add SQL to `supabase-schema.sql` with proper RLS policies
-2. Run SQL in Supabase Dashboard SQL Editor
-3. Update TypeScript interfaces in `renderer/types/index.ts`
-4. Update service methods to query new table
+1. Add a store to the interfaces in `main/data/stores.ts` and its local implementation in `main/data/local-stores.ts`
+2. Update TypeScript interfaces in `renderer/types/index.ts`
+3. Update service methods to use the new store
 
 ### Adding New IPC Channels
 
@@ -126,12 +114,11 @@ Each service uses Supabase Client for database/storage or `electron-store` for l
 
 **Major Channel Groups** (80+ total):
 
-- `user:*` - Login, logout, profile, session management
+- `user:*` - The local profile
 - `tenant:*` - Create, fetch, list, update tenant operations
-- `workspace:*` - Create, fetch, list, update, member management
-- `workspace-member:*` - Invite, remove, role assignment
+- `workspace:*` - Create, fetch, list, update
 - `capture:*` - Screenshot operations (with multi-display variants)
-- `sync:*` - Cloud sync and connector operations
+- `sync:*` - Sending a snap to GitHub or Zoho
 - `connector:*` - GitHub/Zoho OAuth, config, repo/project listing
 - `onboarding:*` - Progress tracking and step management
 - `issue:*` - Snap/issue CRUD operations
@@ -140,24 +127,17 @@ Each service uses Supabase Client for database/storage or `electron-store` for l
 
 - Create in `renderer/pages/*.tsx`
 - Use `useRouter` from `next/router` for navigation
-- Load user state in `useEffect` and redirect to `/auth` if missing
+- Load user state in `useEffect`; `_app.tsx` sends unfinished onboarding to `/onboarding`
 - All pages assume dark theme (no light mode toggle)
 
 ### Adding New Services
 
 - Create class in `main/services/*.ts`
-- Import `getSupabase()` from `main/utils/supabase.ts` for database/storage operations
+- Take the `main/data/` stores it needs through its constructor, so tests can pass in-memory ones
 - Export singleton instance: `export const myService = new MyService()`
 - Import and use in `main/background.ts` IPC handlers
 
 ## Critical Quirks
-
-### Supabase in Electron
-
-- Custom storage adapter uses `electron-store` to persist Supabase session
-- Session auto-refresh handled by Supabase SDK with `autoRefreshToken: true`
-- Check `getSupabase()` returns non-null before using (warns if env vars missing)
-- RLS policies enforce `auth.uid() = user_id` on all queries
 
 ### Next.js Static Export
 
@@ -180,41 +160,15 @@ Each service uses Supabase Client for database/storage or `electron-store` for l
 
 ## Type Safety
 
-- Shared types in `renderer/types/index.ts` (keep in sync with Supabase tables)
-- Supabase types match SQL schema in `supabase-schema.sql`
+- Shared types in `renderer/types/index.ts`
 - IPC responses always shaped as `{success: boolean, data?: T, error?: string}`
 - Snap `type` field is currently a single-value union: `type: 'screenshot'`
-
-## Database Workflows
-
-### Setting Up Supabase
-
-1. Create Supabase project at [supabase.com](https://supabase.com)
-2. Copy `SUPABASE_URL` and `SUPABASE_ANON_KEY` to `.env`
-3. Run SQL from `supabase-schema.sql` in Supabase Dashboard SQL Editor
-4. Create storage bucket `snapflow-public-bucket` (public, 50MB limit, image/video MIME types)
-5. Storage policies auto-created by schema
-
-### Updating Schema
-
-```bash
-# 1. Edit supabase-schema.sql
-# 2. Run new SQL in Supabase Dashboard SQL Editor
-# 3. Update TypeScript types in renderer/types/index.ts
-```
-
-### Inspecting Database
-
-- Use Supabase Dashboard Table Editor to view data
-- SQL Editor for ad-hoc queries
-- Authentication section for user management
 
 ## Testing Approach
 
 - Main focus: Manual E2E testing in dev mode
 - Unit tests live in `tests/` and run with `npm test` (Vitest)
 - Use DevTools in dev: `mainWindow.webContents.openDevTools()` auto-enabled
-- Test database connection: Check Supabase Dashboard or verify session after login
 
 ## Common Tasks
 
@@ -224,56 +178,37 @@ Each service uses Supabase Client for database/storage or `electron-store` for l
 2. Create sync method in `main/services/connectors.ts` with dedicated service pattern (see `github.ts` for reference)
 3. Add UI controls in `renderer/components/settings/` for OAuth/token config
 4. Add IPC handlers in `main/background.ts` for connector operations
-5. Add new Supabase table for connector storage with RLS policies (workspace-scoped)
-6. For OAuth flows: Follow GitHub service pattern with `electron-store` token persistence
+5. Keep connector records in the local connector store and tokens in the encrypted secret store (`main/data/tracker-apps.ts`); never send tokens to the renderer
+6. Ship no OAuth client secret: use a device flow, a pasted token, or the user's own app details
 
 **Example**: GitHub connector includes `syncToGitHub()` method that creates workspace-scoped issues on GitHub with embedded screenshots and optional attachments
 
 ### Adding User Profile Fields
 
-1. Update SQL schema in `supabase-schema.sql` (alter `auth.users` metadata)
-2. Run SQL in Supabase Dashboard
-3. Update `renderer/types/index.ts` User interface to match
-4. Update `main/services/auth.ts` methods to handle new fields
-5. Update UI components in `renderer/pages/` as needed
+1. Add the field to `Profile` in `main/data/stores.ts`
+2. Update `renderer/types/index.ts` User interface to match
+3. Update `main/services/profile.ts` methods to handle new fields
+4. Update UI components in `renderer/pages/` as needed
 
 ### Adding Workspace-Scoped Features
 
-1. Add database table with `workspace_id` foreign key in `supabase-schema.sql`
-2. RLS policy: `(auth.uid() = <subquery checking user is workspace member>)`
-3. Add CRUD methods in appropriate service (e.g., `issues.ts`, `workspace.ts`)
-4. Add IPC handlers in `main/background.ts` with namespace pattern (`workspace:*`)
-5. Add TypeScript types in `renderer/types/index.ts`
+1. Add a store for records carrying `workspaceId` (see "Adding New Stored Records")
+2. Add CRUD methods in appropriate service (e.g., `issues.ts`, `workspace.ts`)
+3. Add IPC handlers in `main/background.ts` with namespace pattern (`workspace:*`)
+4. Add TypeScript types in `renderer/types/index.ts`
 
 ### Debugging Issues
 
 - **IPC**: Check `main/background.ts` console (terminal) and renderer DevTools
-- **Database**: Check Supabase Dashboard Table Editor or SQL Editor
-- **Supabase Auth**: Check Authentication section in Supabase Dashboard
-- **Session**: `console.log(sessionManager.getUser())` in main process
+- **Stored data**: the electron-store JSON files in the app's data folder (`snapflow-local-data`, `snapflow-snaps`)
+- **Profile**: `console.log(profileService.getProfile())` in main process
 - **Verify preload**: `console.log(window.api)` in renderer
 
 ## Environment Setup
 
-### Required Environment Variables
-
-```bash
-SUPABASE_URL=https://your-project.supabase.co
-SUPABASE_ANON_KEY=your-anon-key
-```
-
-### Supabase Setup Checklist
-
-1. ✅ Create Supabase project
-2. ✅ Copy credentials to `.env`
-3. ✅ Run `supabase-schema.sql` in SQL Editor
-4. ✅ Create storage bucket `snapflow-public-bucket`
-5. ✅ Configure bucket: Public, 50MB limit, image/video MIME types
-6. ✅ Test connection: Run app and sign up
-
 ### Build Configuration
 
-- **electron-builder.yml**: Never packages `.env`; it bundles `resources/app-bootstrap.json` (written by `npm run build:pack`) as an extra resource
-- **Production config loading**: `main/utils/secure-config.ts` encrypts the bootstrap file into the OS keychain-backed store on first launch, then deletes it
-- **Development**: `secure-config.ts` reads `.env` from the project root at startup, falling back to values stored by `npm run seed-secrets`
+- **electron-builder.yml**: Never packages `.env`, and no secrets file is bundled
+- **Build-time value**: `GITHUB_CLIENT_ID` (public) is embedded from the build environment by `nextron.config.js`
+- **Development**: `main/utils/dev-env.ts` reads `GITHUB_CLIENT_ID` from `.env` in the project root at startup
 - **Native modules**: Uses `electron-builder` to rebuild for Electron

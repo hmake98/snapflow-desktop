@@ -36,7 +36,10 @@ describe("useStore", () => {
 
   it("queues operations and removes them one at a time", () => {
     state().addToSyncQueue({ type: "syncIssue", params: { issueId: "a" } });
-    state().addToSyncQueue({ type: "syncToCloud", params: { issueId: "b" } });
+    state().addToSyncQueue({
+      type: "syncIssueToZoho",
+      params: { issueId: "b" },
+    });
     const [first, second] = state().syncQueue;
 
     expect(first.id).not.toBe(second.id);

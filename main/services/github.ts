@@ -1,12 +1,8 @@
 /**
- * GitHub Sync Connector — NOT the "Sign in with GitHub" login flow.
- *
- * This is a separate GitHub OAuth App (GITHUB_CLIENT_ID/SECRET, seeded into
- * the OS keychain via `npm run seed-secrets` — see utils/secure-config.ts)
- * used per-workspace to push snaps as GitHub issues. Login via GitHub is a
- * different OAuth App configured in the Supabase Dashboard and handled by
- * `authService.githubSignIn()` in auth.ts — the two do not share credentials
- * or tokens.
+ * GitHub connector: signs in with GitHub's device flow, or takes a token the
+ * user pastes, then reads repositories for the connector. Device flow needs
+ * only a public OAuth App client ID (`GITHUB_CLIENT_ID`), so no client secret
+ * is shipped in the app. Tokens are kept on this computer only.
  */
 
 import axios from "axios";
@@ -29,104 +25,106 @@ export interface GitHubUser {
   avatar_url?: string;
 }
 
-export interface GitHubTokens {
-  accessToken: string;
-  expiresIn?: number;
+export interface DeviceCode {
+  deviceCode: string;
+  userCode: string;
+  verificationUri: string;
+  expiresIn: number;
+  interval: number;
 }
 
+const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 export class GitHubService {
-  private readonly redirectUri = "http://localhost:3000/auth/github/callback";
-  private readonly authBaseUrl = "https://github.com/login/oauth";
+  private readonly authBaseUrl = "https://github.com/login";
   private readonly apiBaseUrl = "https://api.github.com";
 
+  constructor(
+    private readonly clientIdSource: () => string | undefined = () =>
+      process.env.GITHUB_CLIENT_ID,
+    private readonly sleep: (ms: number) => Promise<unknown> = wait,
+    private readonly now: () => number = Date.now
+  ) {}
+
+  /** True when this build has a client ID for device-flow sign-in. */
+  get canSignIn(): boolean {
+    return !!this.clientIdSource();
+  }
+
   private get clientId(): string {
-    const id = process.env.GITHUB_CLIENT_ID;
-    if (!id) throw new Error("GITHUB_CLIENT_ID environment variable not set");
+    const id = this.clientIdSource();
+    if (!id) {
+      throw new Error(
+        "GitHub sign-in is not set up in this build. Paste a personal access token instead."
+      );
+    }
     return id;
   }
 
-  private get clientSecret(): string {
-    const secret = process.env.GITHUB_CLIENT_SECRET;
-    if (!secret)
-      throw new Error("GITHUB_CLIENT_SECRET environment variable not set");
-    return secret;
-  }
-
-  /**
-   * Generate GitHub OAuth authorization URL
-   */
-  getAuthUrl(state: string): string {
-    if (!this.clientId) {
-      throw new Error("GITHUB_CLIENT_ID environment variable not set");
-    }
-
-    const scopes = [
-      "repo", // Full access to repositories
-      "user", // User profile info
-    ].join(",");
-
-    const params = new URLSearchParams({
-      client_id: this.clientId,
-      redirect_uri: this.redirectUri,
-      scope: scopes,
-      allow_signup: "true",
-      state,
-    });
-
-    const url = `${this.authBaseUrl}/authorize?${params.toString()}`;
-    return url;
-  }
-
-  /**
-   * Exchange authorization code for access token
-   */
-  async exchangeCodeForToken(code: string): Promise<GitHubTokens> {
-    if (!this.clientId || !this.clientSecret) {
+  /** Ask GitHub for a code the user enters at `verificationUri`. */
+  async startDeviceFlow(): Promise<DeviceCode> {
+    const response = await axios.post(
+      `${this.authBaseUrl}/device/code`,
+      { client_id: this.clientId, scope: "repo read:user" },
+      { headers: { Accept: "application/json" } }
+    );
+    const data = response.data;
+    if (!data?.device_code || !data?.user_code) {
       throw new Error(
-        "GITHUB_CLIENT_ID or GITHUB_CLIENT_SECRET not configured"
+        data?.error_description ||
+          "GitHub did not return a sign-in code. Check that device flow is enabled for the OAuth App."
       );
     }
+    return {
+      deviceCode: data.device_code,
+      userCode: data.user_code,
+      verificationUri: data.verification_uri,
+      expiresIn: data.expires_in ?? 900,
+      interval: data.interval ?? 5,
+    };
+  }
 
-    try {
+  /**
+   * Wait until the user approves the code in the browser, then return the
+   * access token. `isCancelled` stops waiting for an abandoned sign-in.
+   */
+  async waitForDeviceToken(
+    code: DeviceCode,
+    isCancelled: () => boolean = () => false
+  ): Promise<string> {
+    const deadline = this.now() + code.expiresIn * 1000;
+    let interval = code.interval;
+
+    while (this.now() < deadline) {
+      await this.sleep(interval * 1000);
+      if (isCancelled()) throw new Error("GitHub sign-in was cancelled");
+
       const response = await axios.post(
-        `${this.authBaseUrl}/access_token`,
+        `${this.authBaseUrl}/oauth/access_token`,
         {
           client_id: this.clientId,
-          client_secret: this.clientSecret,
-          code,
-          redirect_uri: this.redirectUri,
+          device_code: code.deviceCode,
+          grant_type: DEVICE_GRANT,
         },
-        {
-          headers: {
-            Accept: "application/json",
-          },
-        }
+        { headers: { Accept: "application/json" } }
       );
+      const { access_token, error, error_description } = response.data ?? {};
+      if (access_token) return access_token;
 
-      const { access_token, error, error_description } = response.data;
-
-      if (error) {
-        throw new Error(error_description || error);
+      if (error === "authorization_pending") continue;
+      if (error === "slow_down") {
+        interval += 5;
+        continue;
       }
-
-      if (!access_token) {
-        throw new Error("No access token in response");
+      if (error === "access_denied") {
+        throw new Error("GitHub sign-in was declined");
       }
-
-      return {
-        accessToken: access_token,
-        expiresIn: 28800, // GitHub tokens don't expire, but we set a default
-      };
-    } catch (error) {
-      log.error(
-        "[GitHub] ✗ Failed to exchange code for token:",
-        error.response?.data || error.message
-      );
-      throw new Error(
-        `Failed to exchange GitHub authorization code: ${error.response?.data?.error_description || error.message}`,
-        { cause: error }
-      );
+      if (error === "expired_token") break;
+      throw new Error(error_description || error || "GitHub sign-in failed");
     }
+    throw new Error("The GitHub sign-in code expired. Start sign-in again.");
   }
 
   /**
@@ -239,10 +237,6 @@ export class GitHubService {
       return false;
     }
   }
-
-  /**
-   * Generate a random state string for CSRF protection
-   */
 }
 
 export const githubService = new GitHubService();

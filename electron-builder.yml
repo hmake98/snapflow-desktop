@@ -31,24 +31,13 @@ files:
       - "!**/*.map"
 
 # ─── Extra Resources ──────────────────────────────────────────────────────────
-# app-bootstrap.json is created by CI before build and gitignored locally.
-# secure-config.ts reads it at process.resourcesPath, encrypts into electron-store,
-# then deletes it — so secrets are never left on disk in plaintext.
 extraResources:
-  - from: resources/app-bootstrap.json
-    to: app-bootstrap.json
   - from: resources/tray-icon.png
     to: tray-icon.png
   - from: resources/tray-icon-white.png
     to: tray-icon-white.png
   - from: resources/icon.png
     to: icon.png
-
-# ─── Deep-link Protocol ───────────────────────────────────────────────────────
-protocols:
-  - name: SnapFlow
-    schemes:
-      - snapflow
 
 # ─── macOS ────────────────────────────────────────────────────────────────────
 mac:
@@ -118,7 +107,7 @@ linux:
   category: Utility
   maintainer: SnapFlow Team <support@snapflow.app>
   vendor: SnapFlow Team
-  description: Screenshot and session capture tool with team collaboration
+  description: Screenshot and session capture tool
   desktop:
     entry:
       StartupWMClass: SnapFlow

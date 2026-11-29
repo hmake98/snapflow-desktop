@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-03-31)
+Accepted (2026-03-31). The `pending_invites` table went with the server (ADR-0007); keep this rule when a team backend brings invites back.
 
 ## Context
 

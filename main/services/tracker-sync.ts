@@ -8,8 +8,6 @@ import {
 } from "./connectors";
 import type { Connector } from "../../renderer/types";
 
-type PushToCloud = (userId: string, workspaceId?: string) => void;
-
 function syncMessage(
   name: "GitHub" | "Zoho",
   record: "issue" | "bug",
@@ -38,7 +36,7 @@ function syncMessage(
   return sentences.join(". ");
 }
 
-/** True when an edit touches text that trackers and the cloud copy mirror; an emptied field counts. */
+/** True when an edit touches text that trackers mirror; an emptied field counts. */
 export function editsSharedText(updates: Partial<Snap>): boolean {
   return (
     updates.title !== undefined ||
@@ -79,7 +77,7 @@ export class TrackerSyncService {
     });
   }
 
-  syncToGitHub(snapId: string, connector: Connector, pushToCloud: PushToCloud) {
+  syncToGitHub(snapId: string, connector: Connector) {
     return this.inOrder(snapId, async () => {
       const snap = issueService.getIssueById(snapId);
       if (!snap) throw new Error("Issue not found");
@@ -93,13 +91,11 @@ export class TrackerSyncService {
         fingerprint: result.fingerprint,
       });
 
-      pushToCloud(snap.userId, snap.workspaceId);
-
       return { ...result, message: syncMessage("GitHub", "issue", result) };
     });
   }
 
-  syncToZoho(snapId: string, connector: Connector, pushToCloud: PushToCloud) {
+  syncToZoho(snapId: string, connector: Connector) {
     return this.inOrder(snapId, async () => {
       const snap = issueService.getIssueById(snapId);
       if (!snap) throw new Error("Issue not found");
@@ -113,9 +109,13 @@ export class TrackerSyncService {
         fingerprint: result.fingerprint,
       });
 
-      pushToCloud(snap.userId, snap.workspaceId);
-
-      return { ...result, message: syncMessage("Zoho", "bug", result) };
+      const message = [
+        syncMessage("Zoho", "bug", result),
+        ...result.notAttached.map(
+          (reason) => `Screenshot not attached to the Zoho bug: ${reason}`
+        ),
+      ].join(". ");
+      return { ...result, message };
     });
   }
 }

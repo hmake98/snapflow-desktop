@@ -1,5 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ConnectorService } from "../../../main/services/connectors";
+import {
+  ConnectorService,
+  withoutSecrets,
+} from "../../../main/services/connectors";
+import {
+  createLocalStores,
+  LocalConnectorSecrets,
+  mapKeyValue,
+  type KeyValue,
+} from "../../../main/data/local-stores";
 import type { Connector } from "../../../renderer/types";
 
 const http = vi.hoisted(() => ({
@@ -16,11 +25,33 @@ const zoho = vi.hoisted(() => ({
   updateBug: vi.fn(),
   deleteBug: vi.fn(),
   refreshAccessToken: vi.fn(),
+  attachFile: vi.fn(),
 }));
 
 vi.mock("axios", () => ({ default: http }));
 vi.mock("../../../main/services/zoho", () => ({ zohoService: zoho }));
-vi.mock("../../../main/utils/supabase", () => ({ getSupabase: vi.fn() }));
+vi.mock("../../../main/utils/storage", () => ({
+  storageManager: {
+    isLibraryFile: (file: string) => file.startsWith("/library/"),
+  },
+}));
+vi.mock("fs/promises", () => ({
+  default: { readFile: async (file: string) => Buffer.from(file) },
+}));
+
+/** A service with its records and tokens kept in memory. */
+function localService(secretKv: KeyValue = mapKeyValue()) {
+  const stores = createLocalStores(mapKeyValue());
+  const secrets = new LocalConnectorSecrets(
+    secretKv,
+    (text) => `enc:${text}`,
+    (text) => text.slice(4)
+  );
+  return new ConnectorService(
+    () => stores,
+    () => secrets
+  );
+}
 
 const github = {
   id: "gh",
@@ -40,7 +71,6 @@ const snap = {
   title: "Crash",
   description: "It crashes",
   filePath: "",
-  cloudFileUrl: "https://example.com/shot.png",
   tags: ["bug"],
 };
 
@@ -89,7 +119,7 @@ describe("editing a snap linked to GitHub", () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
-    service = new ConnectorService();
+    service = localService();
     vi.spyOn(service, "getConnectorById").mockResolvedValue(github);
   });
 
@@ -214,7 +244,7 @@ describe("a snap linked to Zoho", () => {
 
   beforeEach(async () => {
     vi.resetAllMocks();
-    service = new ConnectorService();
+    service = localService();
     vi.spyOn(service, "getConnectorById").mockResolvedValue(zohoConnector);
     zoho.createBug.mockImplementation(async (_t, _p, _j, bug) => {
       remote = { ...bug };
@@ -238,15 +268,15 @@ describe("a snap linked to Zoho", () => {
     };
   });
 
-  it("sends local changes when synced again, keeping the screenshot", async () => {
+  it("sends local changes when synced again", async () => {
     await service.syncToZoho(zohoConnector, {
       ...linked,
       description: "On save",
     });
 
     expect(remote.description).toContain("On save");
-    expect(remote.description).toContain(snap.cloudFileUrl);
     expect(zoho.createBug).toHaveBeenCalledTimes(1);
+    expect(zoho.attachFile).not.toHaveBeenCalled();
   });
 
   it("keeps what developers changed", async () => {
@@ -310,5 +340,131 @@ describe("a snap linked to Zoho", () => {
         "Please reconnect in Settings"
       );
     });
+  });
+});
+
+describe("connectors kept on this computer", () => {
+  const github = {
+    name: "GitHub (acme/app)",
+    type: "github" as const,
+    enabled: true,
+    config: { owner: "acme", repo: "app", accessToken: "gho_secret" },
+  };
+
+  beforeEach(() => vi.resetAllMocks());
+
+  it("stores the token encrypted and apart from the connector record", async () => {
+    const secretKv = mapKeyValue();
+    const service = localService(secretKv);
+
+    const added = await service.addConnector("me", "ws", github);
+
+    expect(String(secretKv.get(added.id))).toBe(
+      'enc:{"accessToken":"gho_secret"}'
+    );
+    expect((await service.getConnectorById(added.id))?.config).toEqual({
+      owner: "acme",
+      repo: "app",
+      accessToken: "gho_secret",
+    });
+    expect(withoutSecrets(added).config).toEqual({
+      owner: "acme",
+      repo: "app",
+    });
+  });
+
+  it("lists only the workspace's connectors", async () => {
+    const service = localService();
+    await service.addConnector("me", "ws", github);
+    await service.addConnector("me", "other", github);
+
+    expect(await service.getConnectors("ws")).toHaveLength(1);
+  });
+
+  it("allows one connector of each type per workspace", async () => {
+    const service = localService();
+    await service.addConnector("me", "ws", github);
+
+    await expect(service.addConnector("me", "ws", github)).rejects.toThrow(
+      "Only 1 github connector allowed per workspace"
+    );
+  });
+
+  it("can add a tracker again after it was removed", async () => {
+    const service = localService();
+    const first = await service.addConnector("me", "ws", github);
+    await service.deleteConnector(first.id);
+
+    await expect(
+      service.addConnector("me", "ws", github)
+    ).resolves.toBeTruthy();
+  });
+
+  it("keeps a refreshed Zoho token with the other tokens", async () => {
+    const service = localService();
+    const added = await service.addConnector("me", "ws", {
+      name: "Zoho",
+      type: "zoho",
+      enabled: true,
+      config: {
+        portalId: "p",
+        projectId: "j",
+        accessToken: "old",
+        refreshToken: "refresh",
+      },
+    });
+
+    await service.updateConnector(added.id, {
+      config: { ...added.config, accessToken: "fresh" },
+    });
+
+    expect((await service.getConnectorById(added.id))?.config).toMatchObject({
+      accessToken: "fresh",
+      refreshToken: "refresh",
+    });
+  });
+
+  it("removes the tokens with the connector and its workspace", async () => {
+    const secretKv = mapKeyValue();
+    const service = localService(secretKv);
+    const added = await service.addConnector("me", "ws", github);
+
+    await service.deleteWorkspaceConnectors("ws");
+
+    expect(await service.getConnectorById(added.id)).toBeNull();
+    expect(secretKv.get(added.id)).toBeUndefined();
+  });
+});
+
+describe("a session snap sent to GitHub", () => {
+  it("commits each screenshot to the repository and links it", async () => {
+    vi.resetAllMocks();
+    const service = localService();
+    fakeGitHubIssue();
+    http.get.mockRejectedValue(new Error("404"));
+    http.put.mockImplementation(async (url: string) => ({
+      data: {
+        content: { download_url: `https://raw/${url.split("/").pop()}` },
+      },
+    }));
+
+    await service.syncToGitHub(github, {
+      title: "Login flow",
+      filePath: "/library/one.png",
+      sessionData: {
+        duration: 3000,
+        screenshotCount: 2,
+        eventCount: 4,
+        screenshotPaths: ["/library/one.png", "/library/two.png"],
+      },
+    });
+
+    expect(http.put.mock.calls.map(([url]) => url.split("/").pop())).toEqual([
+      "issue-7-one.png",
+      "issue-7-two.png",
+    ]);
+    const body = http.patch.mock.calls.at(-1)[1].body;
+    expect(body).toContain("![Screenshot 1](https://raw/issue-7-one.png)");
+    expect(body).toContain("![Screenshot 2](https://raw/issue-7-two.png)");
   });
 });

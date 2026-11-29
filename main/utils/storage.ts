@@ -43,7 +43,7 @@ export class StorageManager {
   }
 
   /**
-   * Clear the current user (on logout)
+   * Clear the current user
    */
   clearCurrentUser(): void {
     this.currentUserId = null;

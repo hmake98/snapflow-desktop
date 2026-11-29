@@ -1,33 +1,31 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Handler = (event: unknown, args?: unknown) => Promise<any>;
 
 const app = vi.hoisted(() => ({
   events: [] as string[],
+  loaded: [] as string[],
   handlers: new Map<string, Handler>(),
   listeners: new Map<string, (...args: any[]) => unknown>(),
   sent: [] as unknown[][],
-  user: null as { id: string; email: string } | null,
-  supabase: null as unknown,
-  dropAccount: () => {},
   shortcuts: new Set<string>(),
   trayMenu: [] as { label?: string; enabled?: boolean; click?: () => void }[],
   webContents: null as unknown,
   pendingSession: null as unknown,
+  /** electron-store files by name, so a test can seed earlier data. */
+  stores: new Map<string, Map<string, unknown>>(),
+  snaps: [] as Record<string, unknown>[],
 }));
 
 const mocks = vi.hoisted(() => ({
   openExternal: vi.fn(),
-  setUser: vi.fn(),
-  clearUser: vi.fn(),
-  createUser: vi.fn(),
-  setSession: vi.fn(),
-  setNewPassword: vi.fn(),
   ensureListening: vi.fn(),
-  exchangeCodeForToken: vi.fn(),
   saveHomePrefs: vi.fn(),
-  afterRestore: vi.fn(),
+  startDeviceFlow: vi.fn(),
+  waitForDeviceToken: vi.fn(),
+  getCurrentUser: vi.fn(),
+  addConnector: vi.fn(),
+  getConnectors: vi.fn(),
   startSession: vi.fn(),
   showMessageBox: vi.fn(),
 }));
@@ -41,6 +39,7 @@ vi.mock("electron", () => {
   };
   return {
     globalShortcut,
+    shell: { openExternal: mocks.openExternal },
     default: {
       app: {
         whenReady: async () => {},
@@ -89,7 +88,28 @@ vi.mock("electron-serve", () => ({ default: vi.fn() }));
 vi.mock("electron-log", () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-vi.mock("electron-store", () => ({ default: class {} }));
+vi.mock("electron-store", () => ({
+  default: class {
+    private data: Map<string, unknown>;
+    constructor({ name }: { name: string }) {
+      if (!app.stores.has(name)) app.stores.set(name, new Map());
+      this.data = app.stores.get(name)!;
+    }
+    get(key: string) {
+      const value = this.data.get(key);
+      return value === undefined ? value : JSON.parse(JSON.stringify(value));
+    }
+    set(key: string, value: unknown) {
+      this.data.set(key, JSON.parse(JSON.stringify(value)));
+    }
+    delete(key: string) {
+      this.data.delete(key);
+    }
+    clear() {
+      this.data.clear();
+    }
+  },
+}));
 vi.mock("../../main/helpers", () => ({
   createWindow: () => {
     const webContents = {
@@ -110,8 +130,9 @@ vi.mock("../../main/helpers", () => ({
       focus: () => {},
       show: () => {},
       on: () => {},
-      loadURL: async () => {
+      loadURL: async (url: string) => {
         app.events.push("load");
+        app.loaded.push(url);
       },
       webContents,
     };
@@ -125,43 +146,22 @@ vi.mock("../../main/utils/callback-server", async (importOriginal) => ({
     ensureListening = mocks.ensureListening;
   },
 }));
-vi.mock("../../main/utils/session", () => ({
-  sessionManager: {
-    initialize: async () => {},
-    onSessionEnded: () => {},
-    onAccountDropped: (handler: () => void) => (app.dropAccount = handler),
-    hasStoredSession: () => false,
-    getUser: () => app.user,
-    getUserId: () => app.user?.id ?? null,
-    getSessionExpiryTime: () => null,
-    setUser: mocks.setUser,
-    clearUser: mocks.clearUser,
-    afterRestore: mocks.afterRestore,
-  },
-}));
-vi.mock("../../main/services/auth", () => ({
-  authService: {
-    createUser: mocks.createUser,
-    setSession: mocks.setSession,
-    setNewPassword: mocks.setNewPassword,
-    getSession: async () => null,
-  },
-}));
 vi.mock("../../main/utils/storage", () => ({
-  storageManager: { ensureDirectories: async () => {} },
+  storageManager: {
+    ensureDirectories: async () => {},
+    setCurrentUser: () => {},
+  },
 }));
-vi.mock("../../main/utils/supabase", () => ({
-  getSupabase: () => app.supabase,
-  getSupabaseAdmin: () => null,
-}));
-vi.mock("../../main/utils/secure-config", () => ({
-  secureConfig: { initialize: async () => {} },
-  getEnvStatus: () => ({ missing: [], missingOptional: [], loaded: {} }),
+vi.mock("../../main/utils/secret-box", () => ({
+  encryptSecret: (text: string) => `enc:${text}`,
+  decryptSecret: (text: string) => text.slice(4),
 }));
 vi.mock("../../main/services/github", () => ({
   githubService: {
-    getAuthUrl: () => "https://github.example/authorize",
-    exchangeCodeForToken: mocks.exchangeCodeForToken,
+    canSignIn: true,
+    startDeviceFlow: mocks.startDeviceFlow,
+    waitForDeviceToken: mocks.waitForDeviceToken,
+    getCurrentUser: mocks.getCurrentUser,
   },
 }));
 vi.mock("../../main/services/settings", () => ({
@@ -183,73 +183,35 @@ vi.mock("../../main/services/pending-session", () => ({
 }));
 vi.mock("../../main/services/issues", () => ({
   issueService: { removeRecordedText: async () => {} },
+  snapService: {
+    getSnaps: () => app.snaps,
+    replaceAllSnaps: (snaps: Record<string, unknown>[]) => (app.snaps = snaps),
+  },
 }));
 vi.mock("../../main/services/capture", () => ({ captureService: {} }));
-vi.mock("../../main/services/connectors", () => ({
-  connectorService: { getConnectors: async () => [] },
+vi.mock("../../main/services/connectors", async (importOriginal) => ({
+  withoutSecrets: (
+    await importOriginal<typeof import("../../main/services/connectors")>()
+  ).withoutSecrets,
+  connectorService: {
+    getConnectors: mocks.getConnectors,
+    addConnector: mocks.addConnector,
+  },
 }));
 vi.mock("../../main/services/updater", () => ({ updaterService: {} }));
-vi.mock("../../main/services/sync", () => ({ syncService: {} }));
-vi.mock("../../main/services/zoho", () => ({ zohoService: {} }));
+vi.mock("../../main/services/zoho", () => ({
+  zohoService: {
+    isConfigured: true,
+    getAuthUrl: () => "https://accounts.zoho.com/oauth/v2/auth",
+  },
+}));
 vi.mock("../../main/services/clipboard", () => ({ clipboardService: {} }));
 vi.mock("../../main/services/ai", () => ({ aiService: {}, AiService: {} }));
-
-const person = { id: "user-1", email: "person@example.com" };
-const RECOVERY_LINK =
-  "snapflow://auth/callback#access_token=a&refresh_token=r&type=recovery";
 
 const invoke = (channel: string, args?: unknown) =>
   app.handlers.get(channel)!({}, args);
 
-const openLink = (url: string) =>
-  app.listeners.get("open-url")!({ preventDefault: () => {} }, url);
-
-const navigations = () =>
-  app.sent.filter(([channel]) => channel === "navigate").map(([, to]) => to);
-
-type Tables = Record<string, object[]>;
-
-/**
- * A database client answering as PostgREST does, where asking for one object
- * and matching no row is error PGRST116, and an insert answers with its row.
- * The request numbered or matched by `failing` errors.
- */
-function database(
-  tables: Tables,
-  failing?: number | ((table: string, method: string) => boolean)
-) {
-  let requests = 0;
-  const fetch = async (url: string | URL | Request, init?: RequestInit) => {
-    const table = new URL(String(url)).pathname.split("/").pop()!;
-    const fails =
-      typeof failing === "function"
-        ? failing(table, init!.method!)
-        : failing === 0 || failing === requests + 1;
-    requests++;
-    if (fails) {
-      return Response.json({ message: "query failed" }, { status: 500 });
-    }
-    const rows =
-      init?.method === "POST"
-        ? [JSON.parse(String(init.body))]
-        : (tables[table] ?? []);
-    const accept = new Headers(init?.headers).get("accept");
-    if (!accept?.includes("vnd.pgrst.object")) return Response.json(rows);
-    return rows.length
-      ? Response.json(rows[0])
-      : Response.json({ code: "PGRST116" }, { status: 406 });
-  };
-  const client: SupabaseClient = createClient("http://db.test", "anon-key", {
-    auth: { persistSession: false, autoRefreshToken: false },
-    global: { fetch },
-  });
-  return { client, requests: () => requests };
-}
-
-const finished = {
-  onboarding_progress: [{ current_step: 5, is_complete: true }],
-  workspaces: [{ id: "ws-1", tenant_id: "tenant-1" }],
-};
+const initialRoute = () => new URL(app.loaded[0]).pathname;
 
 async function start(beforeReady?: () => void) {
   await import("../../main/main");
@@ -258,26 +220,23 @@ async function start(beforeReady?: () => void) {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-describe("main process startup and sign-in", () => {
+describe("main process startup without a server", () => {
   beforeEach(() => {
     vi.resetModules();
     vi.clearAllMocks();
     app.events.length = 0;
+    app.loaded.length = 0;
     app.sent.length = 0;
     app.handlers.clear();
     app.listeners.clear();
     app.shortcuts.clear();
-    app.user = null;
-    app.supabase = null;
+    app.stores.clear();
+    app.snaps = [];
     app.pendingSession = null;
     mocks.showMessageBox.mockResolvedValue({ response: 0 });
+    process.argv[2] = "8888";
     mocks.ensureListening.mockResolvedValue(undefined);
-    mocks.clearUser.mockResolvedValue(undefined);
-    mocks.setSession.mockResolvedValue({ user: person });
-    mocks.afterRestore.mockImplementation(async (check) => check(app.user?.id));
-    mocks.setUser.mockImplementation(async (user) => {
-      app.user = user;
-    });
+    mocks.getConnectors.mockResolvedValue([]);
   });
 
   it("registers every handler before loading the window", async () => {
@@ -300,7 +259,81 @@ describe("main process startup and sign-in", () => {
     );
   });
 
-  it("offers no capture actions on the password reset screen", async () => {
+  it("opens onboarding on a fresh install, with a local profile and no sign-in", async () => {
+    await start();
+
+    expect(initialRoute()).toBe("/onboarding");
+    const profile = await invoke("user:get");
+    expect(profile.success).toBe(true);
+    expect(profile.data.id).toEqual(expect.any(String));
+    expect(await invoke("session:is-initialized")).toEqual({
+      success: true,
+      data: true,
+    });
+    for (const channel of [
+      "user:login",
+      "user:logout",
+      "sync:to-cloud",
+      "sync:from-cloud",
+      "workspace:join",
+      "workspace-member:invite",
+      "connector:get-github-token",
+      "connector:get-zoho-token",
+    ]) {
+      expect(app.handlers.has(channel), channel).toBe(false);
+    }
+  });
+
+  it("goes Home after onboarding, and on later launches", async () => {
+    await start();
+    const tenant = await invoke("tenant:create", { name: "Acme" });
+    const workspace = await invoke("workspace:create", {
+      tenantId: tenant.data.id,
+      name: "Web",
+    });
+    expect(workspace.success).toBe(true);
+
+    expect(await invoke("onboarding:get-status")).toMatchObject({
+      success: true,
+      data: { isComplete: true, hasTenant: true, hasWorkspace: true },
+    });
+
+    vi.resetModules();
+    app.loaded.length = 0;
+    await start();
+    expect(initialRoute()).toBe("/home");
+  });
+
+  it("adopts snaps an earlier, signed-in version left on this computer", async () => {
+    app.stores.set(
+      "snapflow-session",
+      new Map([["user", { id: "old-user", name: "Sam", email: "s@x.test" }]])
+    );
+    app.stores.set(
+      "snapflow-supabase-storage",
+      new Map([["sb-token", "stored session"]])
+    );
+    app.snaps = [{ id: "SF-1", userId: "old-user", workspaceId: "ws-a" }];
+
+    await start();
+
+    expect(initialRoute()).toBe("/home");
+    expect((await invoke("user:get")).data).toMatchObject({
+      id: "old-user",
+      name: "Sam",
+    });
+    expect(
+      (await invoke("workspace:get-user-workspaces")).data.map(
+        (ws: { id: string }) => ws.id
+      )
+    ).toEqual(["ws-a"]);
+    expect(app.snaps).toEqual([
+      { id: "SF-1", userId: "old-user", workspaceId: "ws-a" },
+    ]);
+    expect(app.stores.get("snapflow-supabase-storage")!.size).toBe(0);
+  });
+
+  it("offers no capture actions during onboarding", async () => {
     await start();
     const visit = (route: string) =>
       app.listeners.get("route:change")!({ sender: app.webContents }, route);
@@ -312,7 +345,7 @@ describe("main process startup and sign-in", () => {
     expect(captureActions()).not.toContain(false);
     expect(app.shortcuts.size).toBeGreaterThan(0);
 
-    visit("/reset-password");
+    visit("/onboarding");
 
     expect(captureActions().length).toBeGreaterThan(0);
     expect(captureActions()).not.toContain(true);
@@ -338,76 +371,9 @@ describe("main process startup and sign-in", () => {
     );
   });
 
-  it("does not sign in an account that still needs confirmation", async () => {
-    mocks.createUser.mockResolvedValue({
-      user: person,
-      needsEmailConfirmation: true,
-    });
-    await start();
-
-    const result = await invoke("user:create", {
-      name: "Person",
-      email: person.email,
-      password: "password-1",
-    });
-
-    expect(result).toEqual({
-      success: true,
-      data: { needsEmailConfirmation: true, email: person.email },
-    });
-    expect(mocks.setUser).not.toHaveBeenCalled();
-  });
-
-  it("handles an email link that launched the app", async () => {
-    await start(() => openLink(RECOVERY_LINK));
-
-    await vi.waitFor(() => expect(navigations()).toEqual(["/reset-password"]));
-    expect(mocks.setSession).toHaveBeenCalledWith("a", "r");
-  });
-
-  it("sets a new password only after a reset link", async () => {
-    await start();
-    app.user = person;
-    const refused = await invoke("user:set-new-password", {
-      password: "password-2",
-    });
-    expect(refused.success).toBe(false);
-    expect(mocks.setNewPassword).not.toHaveBeenCalled();
-
-    openLink(RECOVERY_LINK);
-    await vi.waitFor(() => expect(navigations()).toEqual(["/reset-password"]));
-    const accepted = await invoke("user:set-new-password", {
-      password: "password-2",
-    });
-
-    expect(accepted).toEqual({
-      success: true,
-      data: { redirectTo: "/onboarding" },
-    });
-    expect(mocks.setNewPassword).toHaveBeenCalledWith("password-2");
-  });
-
-  it("shows why an expired email link did not work", async () => {
-    await start();
-
-    openLink(
-      "snapflow://auth/callback#error=access_denied&error_description=Email+link+has+expired"
-    );
-
-    await vi.waitFor(() =>
-      expect(app.sent).toContainEqual([
-        "user-oauth-error",
-        "Email link has expired",
-      ])
-    );
-    expect(mocks.setSession).not.toHaveBeenCalled();
-  });
-
   it.each(["sync:issue", "sync:issue-zoho"])(
     "%s reports a missing snap as a failed result",
     async (channel) => {
-      const { zohoService } = await import("../../main/services/zoho");
-      Object.assign(zohoService, { isConfigured: true });
       const { issueService } = await import("../../main/services/issues");
       Object.assign(issueService, {
         getIssueById: () => undefined,
@@ -416,7 +382,6 @@ describe("main process startup and sign-in", () => {
         },
       });
       await start();
-      app.user = person;
 
       const result = await invoke(channel, {
         issueId: "SF-gone",
@@ -427,126 +392,138 @@ describe("main process startup and sign-in", () => {
     }
   );
 
-  it("reports a callback port clash instead of opening the browser", async () => {
+  it("reports a Zoho callback port clash instead of opening the browser", async () => {
     mocks.ensureListening.mockRejectedValue(new Error("Port 3000 is in use"));
     await start();
 
-    const result = await invoke("connector:github-signin");
+    const result = await invoke("connector:zoho-signin");
 
     expect(result).toEqual({ success: false, error: "Port 3000 is in use" });
     expect(mocks.openExternal).not.toHaveBeenCalled();
   });
 
-  it("reports a check that could not reach the server as failed", async () => {
-    mocks.afterRestore.mockRejectedValue(new Error("Server unreachable"));
+  it("signs in to GitHub with a code the user enters, and keeps the token in main", async () => {
+    const approved = Promise.withResolvers<string>();
+    mocks.startDeviceFlow.mockResolvedValue({
+      deviceCode: "dev",
+      userCode: "ABCD-1234",
+      verificationUri: "https://github.com/login/device",
+      expiresIn: 900,
+      interval: 5,
+    });
+    mocks.waitForDeviceToken.mockReturnValue(approved.promise);
+    mocks.addConnector.mockImplementation(async (_u, workspaceId, c) => ({
+      id: "gh-1",
+      workspaceId,
+      ...c,
+    }));
     await start();
-    app.user = person;
 
-    for (const channel of [
-      "onboarding:get-status",
-      "workspace:get-user-workspaces",
-    ]) {
-      expect(await invoke(channel)).toEqual({
-        success: false,
-        error: "Server unreachable",
-      });
-    }
+    expect(await invoke("connector:github-signin")).toEqual({
+      success: true,
+      data: {
+        userCode: "ABCD-1234",
+        verificationUri: "https://github.com/login/device",
+      },
+    });
+    expect(mocks.openExternal).toHaveBeenCalledWith(
+      "https://github.com/login/device"
+    );
+    approved.resolve("gho_token");
+    await vi.waitFor(() =>
+      expect(app.sent).toContainEqual(["github-oauth-success"])
+    );
+
+    const added = await invoke("connector:add", {
+      workspaceId: "ws",
+      name: "GitHub",
+      type: "github",
+      config: { owner: "acme", repo: "app" },
+    });
+
+    expect(mocks.addConnector.mock.calls[0][2].config).toEqual({
+      owner: "acme",
+      repo: "app",
+      accessToken: "gho_token",
+    });
+    expect(added.data.config).toEqual({ owner: "acme", repo: "app" });
   });
 
-  it.each([
-    [
-      "an owner",
-      { ...finished, tenants: [{ id: "tenant-1", owner_id: person.id }] },
-    ],
-    [
-      "an invited member",
-      {
-        ...finished,
-        workspace_members: [
-          { workspace_id: "ws-1", workspaces: { tenant_id: "tenant-1" } },
-        ],
-      },
-    ],
-  ] as [string, Tables][])(
-    "fails the status check of %s whichever query fails",
-    async (_, tables) => {
-      await start();
-      app.user = person;
-      const healthy = database(tables);
-      app.supabase = healthy.client;
-      expect(await invoke("onboarding:get-status")).toMatchObject({
-        success: true,
-        data: { isComplete: true },
-      });
-      expect(healthy.requests()).toBeGreaterThan(0);
-
-      for (let failing = 1; failing <= healthy.requests(); failing++) {
-        app.supabase = database(tables, failing).client;
-        expect(
-          await invoke("onboarding:get-status"),
-          `query ${failing}`
-        ).toEqual({ success: false, error: "query failed" });
-      }
-    }
-  );
-
-  it.each(["POST", "PATCH"])(
-    "completes a join if the onboarding %s request fails",
-    async (failing) => {
-      await start();
-      app.user = person;
-      app.supabase = database(
-        {},
-        (table, method) => table === "onboarding_progress" && method === failing
-      ).client;
-
-      expect(
-        await invoke("workspace:join", { workspaceId: "ws-1", role: "member" })
-      ).toEqual({
-        success: true,
-        data: { alreadyOnboarded: false, nextPendingInvite: null },
-      });
-    }
-  );
-
-  it("goes Home after a password change if the next lookup fails", async () => {
+  it("refuses a connector without a sign-in or token", async () => {
     await start();
-    openLink(RECOVERY_LINK);
-    await vi.waitFor(() => expect(navigations()).toEqual(["/reset-password"]));
-    app.supabase = database({}, 0).client;
 
     expect(
-      await invoke("user:set-new-password", { password: "password-2" })
-    ).toEqual({ success: true, data: { redirectTo: "/home" } });
+      await invoke("connector:add", {
+        workspaceId: "ws",
+        name: "GitHub",
+        type: "github",
+        config: { owner: "acme", repo: "app", accessToken: "from-renderer" },
+      })
+    ).toEqual({ success: false, error: "Sign in to GitHub first." });
+    expect(mocks.addConnector).not.toHaveBeenCalled();
   });
 
-  it("clears the saved workspace when the account is dropped", async () => {
+  it("accepts a pasted GitHub token once GitHub confirms it", async () => {
+    mocks.getCurrentUser.mockResolvedValue({ login: "sam" });
+    mocks.addConnector.mockImplementation(async (_u, workspaceId, c) => ({
+      id: "gh-1",
+      workspaceId,
+      ...c,
+    }));
     await start();
-    await invoke("workspace:set-active", { workspaceId: "ws-previous" });
 
-    app.dropAccount();
+    expect(
+      await invoke("connector:github-use-token", { token: " ghp_pasted " })
+    ).toEqual({ success: true, data: { login: "sam" } });
+    await invoke("connector:add", {
+      workspaceId: "ws",
+      name: "GitHub",
+      type: "github",
+      config: { owner: "acme", repo: "app" },
+    });
 
-    expect(await invoke("workspace:get-active")).toEqual({
-      success: true,
-      data: null,
-    });
-    expect(mocks.saveHomePrefs).toHaveBeenLastCalledWith({
-      activeWorkspaceId: null,
-    });
+    expect(mocks.getCurrentUser).toHaveBeenCalledWith("ghp_pasted");
+    expect(mocks.addConnector.mock.calls[0][2].config.accessToken).toBe(
+      "ghp_pasted"
+    );
   });
 
-  it("clears the previous account's workspace on sign-out", async () => {
+  it("never lists connector tokens to the screens", async () => {
+    mocks.getConnectors.mockResolvedValue([
+      {
+        id: "zo",
+        type: "zoho",
+        config: {
+          portalId: "p",
+          projectId: "j",
+          accessToken: "a",
+          refreshToken: "r",
+        },
+      },
+    ]);
     await start();
-    await invoke("workspace:set-active", { workspaceId: "ws-previous" });
 
-    await invoke("user:logout");
+    expect(
+      (await invoke("connector:list", { workspaceId: "ws" })).data[0].config
+    ).toEqual({ portalId: "p", projectId: "j" });
+  });
 
-    expect(await invoke("workspace:get-active")).toEqual({
+  it("keeps the user's Zoho app details and reports only the client ID", async () => {
+    await start();
+
+    expect(
+      await invoke("connector:set-zoho-app", {
+        clientId: "client",
+        clientSecret: "secret",
+      })
+    ).toEqual({ success: true });
+
+    expect(await invoke("connector:get-zoho-app")).toEqual({
       success: true,
-      data: null,
+      data: { configured: true, clientId: "client" },
     });
-    expect(mocks.saveHomePrefs).toHaveBeenLastCalledWith({
-      activeWorkspaceId: null,
-    });
+    expect(app.stores.get("snapflow-tracker-secrets")!.get("app:zoho")).toMatch(
+      /^enc:/
+    );
   });
 });

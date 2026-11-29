@@ -4,11 +4,9 @@ import { Avatar } from "./Avatar";
 export function ProfileDropdown({
   user,
   onSettings,
-  onLogout,
 }: {
   user: { name?: string; email?: string; avatarUrl?: string } | null;
   onSettings: () => void;
-  onLogout: () => void;
 }) {
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);
@@ -103,31 +101,6 @@ export function ProfileDropdown({
                 />
               </svg>
               Settings
-            </button>
-
-            <div className="h-px bg-gray-800 my-1" />
-
-            <button
-              onClick={() => {
-                setOpen(false);
-                onLogout();
-              }}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-red-400 hover:bg-red-500/10 hover:text-red-300 transition-all text-left"
-            >
-              <svg
-                className="w-4 h-4 flex-shrink-0"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
-                />
-              </svg>
-              Sign out
             </button>
           </div>
         </div>

@@ -59,15 +59,6 @@ export function useSyncQueue(
             } else {
               trackerFailed(item, r.error || "Sync failed");
             }
-          } else if (item.type === "syncToCloud") {
-            const r = await window.api.syncToCloud(
-              item.params.userId,
-              item.params.workspaceId
-            );
-            if (r.success) {
-              removeFromSyncQueue(item.id);
-              onQueueItemProcessed();
-            }
           } else if (item.type === "syncIssueToZoho") {
             const r = await window.api.syncIssueToZoho(
               item.params.issueId,
@@ -189,28 +180,6 @@ export function useSyncQueue(
   );
 
   /**
-   * Offline-aware sync to cloud.
-   * Returns true if should proceed online, false if queued.
-   */
-  const syncToCloud = useCallback(
-    async (userId: string, workspaceId: string): Promise<boolean> => {
-      if (!isOnline) {
-        addToSyncQueue({
-          type: "syncToCloud",
-          params: { userId, workspaceId },
-        });
-        window.api.showNotification(
-          "Queued",
-          "You are offline. Cloud sync will run when you reconnect."
-        );
-        return false;
-      }
-      return true;
-    },
-    [isOnline, addToSyncQueue]
-  );
-
-  /**
    * Offline-aware Zoho sync.
    * Returns true if should proceed online, false if queued.
    */
@@ -261,7 +230,6 @@ export function useSyncQueue(
 
   return {
     syncIssue,
-    syncToCloud,
     syncIssueToZoho,
     failedSyncs,
     retry,

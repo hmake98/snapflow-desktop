@@ -468,14 +468,11 @@ function AnnotateEditor({
     }
 
     if (!currentUser) {
-      console.error(
-        "[Annotate] Cannot save - no current user. Redirecting to auth."
-      );
+      console.error("[Annotate] Cannot save - the profile is not loaded.");
       window.api.showNotification(
-        "Session Expired",
-        "User not found. Please login again."
+        "Not ready",
+        "SnapFlow is still starting. Try saving again."
       );
-      router.push("/auth");
       return;
     }
 
