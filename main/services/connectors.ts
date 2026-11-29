@@ -83,7 +83,9 @@ export function keptNotice(name: string, kept: TrackerUpdate["kept"]) {
 }
 
 export function notUploadedNotice(name: string, files: string[]) {
-  return `${name} description left unchanged, as ${files.join(", ")} could not be uploaded`;
+  return files
+    .map((file) => `Screenshot not uploaded to ${name}: ${file}`)
+    .join(". ");
 }
 
 export function unconfirmedNotice(
@@ -436,9 +438,11 @@ export class ConnectorService {
   private async githubBody(
     connector: Connector,
     issue: TrackerSnap,
-    issueNumber: number
+    issueNumber: number,
+    currentBody = ""
   ): Promise<{ body: string; notUploaded: string[] }> {
     let body = this.githubText(issue);
+    const linked = [...currentBody.matchAll(/\]\((\S+)\)/g)].map((m) => m[1]);
 
     // Images are committed to the repository and linked, so they need no
     // server of SnapFlow's own.
@@ -450,8 +454,14 @@ export class ConnectorService {
         file,
         issueNumber
       );
-      if (url) urls.push(url);
-      else notUploaded.push(path.basename(file));
+      const name = path.basename(file);
+      const shown =
+        url ??
+        linked.find((link) =>
+          link.endsWith(`/.snapflow-screenshots/issue-${issueNumber}-${name}`)
+        );
+      if (shown) urls.push(shown);
+      if (!url) notUploaded.push(name);
     }
     if (issue.sessionData && urls.length > 0) {
       body += `\n\n## Screenshots\n\n`;
@@ -533,12 +543,14 @@ export class ConnectorService {
 
     if (changed.body) {
       if (fingerprintOf(current.body) === link.fingerprint?.body) {
-        const next = await this.githubBody(connector, issue, issueNumber);
+        const next = await this.githubBody(
+          connector,
+          issue,
+          issueNumber,
+          current.body ?? ""
+        );
         notUploaded = next.notUploaded;
-        if (
-          notUploaded.length === 0 &&
-          fingerprintOf(next.body) !== link.fingerprint.body
-        ) {
+        if (fingerprintOf(next.body) !== link.fingerprint.body) {
           patch.body = next.body;
         }
       } else {

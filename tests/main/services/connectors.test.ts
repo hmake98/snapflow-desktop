@@ -500,4 +500,59 @@ describe("a session snap sent to GitHub", () => {
     expect(body).toContain("![Screenshot 1](https://raw/issue-7-one.png)");
     expect(body).not.toContain("data:");
   });
+
+  async function editDescription(
+    service: ConnectorService,
+    sent: Parameters<ConnectorService["syncToGitHub"]>[1],
+    first: Awaited<ReturnType<ConnectorService["syncToGitHub"]>>
+  ) {
+    return service.syncToGitHub(github, {
+      ...sent,
+      description: "Edited text",
+      syncedTo: [
+        {
+          platform: "github",
+          externalId: "7",
+          url: first.url,
+          connectorId: "gh",
+          fingerprint: first.fingerprint,
+        },
+      ],
+    } as any);
+  }
+
+  it("still sends an edit when a screenshot is outside the library", async () => {
+    vi.resetAllMocks();
+    const service = localService();
+    const issue = fakeGitHubIssue();
+    const sent = { title: "Crash", filePath: "/outside/shot.png" };
+    const first = await service.syncToGitHub(github, sent);
+
+    const edited = await editDescription(service, sent, first);
+
+    expect(http.put).not.toHaveBeenCalled();
+    expect(issue.body).toContain("Edited text");
+    expect(edited.updated).toEqual(["description"]);
+    expect(edited.notUploaded).toEqual(["shot.png"]);
+  });
+
+  it("keeps the existing image link when a re-upload fails", async () => {
+    vi.resetAllMocks();
+    const service = localService();
+    const issue = fakeGitHubIssue();
+    const link =
+      "https://raw.example/acme/app/main/.snapflow-screenshots/issue-7-shot.png";
+    http.put.mockResolvedValueOnce({
+      data: { content: { download_url: link } },
+    });
+    const sent = { title: "Crash", filePath: "/library/shot.png" };
+    const first = await service.syncToGitHub(github, sent);
+    http.put.mockRejectedValue(new Error("rate limited"));
+
+    const edited = await editDescription(service, sent, first);
+
+    expect(issue.body).toContain("Edited text");
+    expect(issue.body).toContain(`![Screenshot](${link})`);
+    expect(edited.notUploaded).toEqual(["shot.png"]);
+  });
 });

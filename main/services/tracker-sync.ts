@@ -93,15 +93,8 @@ export class TrackerSyncService {
       });
 
       const sentences = [syncMessage("GitHub", "issue", result)];
-      const notUploaded = result.notUploaded ?? [];
-      if (result.isUpdate && notUploaded.length > 0) {
-        sentences.push(notUploadedNotice("GitHub", notUploaded));
-      } else {
-        sentences.push(
-          ...notUploaded.map(
-            (file) => `Screenshot not added to the GitHub issue: ${file}`
-          )
-        );
+      if (result.notUploaded?.length) {
+        sentences.push(notUploadedNotice("GitHub", result.notUploaded));
       }
       const message = sentences.join(". ");
       return { ...result, message };
