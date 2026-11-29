@@ -7,6 +7,7 @@ import type {
   UserRole,
   // ShowPickerPayload,
 } from "../types";
+import { loadTrackerQueue, saveTrackerQueue } from "../utils/tracker-queue";
 
 export type QueuedSyncType = "syncIssue" | "syncToCloud" | "syncIssueToZoho";
 
@@ -15,6 +16,9 @@ export interface QueuedSync {
   type: QueuedSyncType;
   params: Record<string, string>;
   addedAt: string;
+  /** Set when the sync was tried and refused; it waits for a retry. */
+  failedAt?: string;
+  error?: string;
 }
 
 interface AppState {
@@ -69,6 +73,8 @@ interface AppState {
   syncQueue: QueuedSync[];
   addToSyncQueue: (item: Omit<QueuedSync, "id" | "addedAt">) => void;
   removeFromSyncQueue: (id: string) => void;
+  markSyncFailed: (id: string, error: string) => void;
+  retrySync: (id: string) => void;
   clearSyncQueue: () => void;
 }
 
@@ -148,8 +154,8 @@ export const useStore = create<AppState>((set) => ({
   isOnline: true,
   setIsOnline: (isOnline) => set({ isOnline }),
 
-  // Sync queue
-  syncQueue: [],
+  // Sync queue; GitHub and Zoho filings survive a restart
+  syncQueue: loadTrackerQueue(),
   addToSyncQueue: (item) =>
     set((state) => ({
       syncQueue: [
@@ -165,8 +171,26 @@ export const useStore = create<AppState>((set) => ({
     set((state) => ({
       syncQueue: state.syncQueue.filter((q) => q.id !== id),
     })),
+  markSyncFailed: (id, error) =>
+    set((state) => ({
+      syncQueue: state.syncQueue.map((q) =>
+        q.id === id ? { ...q, failedAt: new Date().toISOString(), error } : q
+      ),
+    })),
+  retrySync: (id) =>
+    set((state) => ({
+      syncQueue: state.syncQueue.map((q) =>
+        q.id === id ? { ...q, failedAt: undefined, error: undefined } : q
+      ),
+    })),
   clearSyncQueue: () => set({ syncQueue: [] }),
 }));
+
+useStore.subscribe((state, previous) => {
+  if (state.syncQueue !== previous.syncQueue) {
+    saveTrackerQueue(state.syncQueue);
+  }
+});
 
 /**
  * Returns a check for whether the store has been reset since this call. Anything
