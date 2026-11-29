@@ -41,6 +41,13 @@ describe("captureScreenSettings", () => {
 describe("homeScreenSettings", () => {
   beforeEach(() => saved.clear());
 
+  it("shows the newest snaps first by default", () => {
+    expect(homeScreenSettings.get()).toMatchObject({
+      sortBy: "date",
+      sortOrder: "desc",
+    });
+  });
+
   it("fills in preferences missing from an older saved file", () => {
     saved.set("homeScreenPrefs", { viewMode: "list" });
 

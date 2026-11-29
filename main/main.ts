@@ -2,7 +2,6 @@ import path from "path";
 import electron from "electron";
 import serve from "electron-serve";
 import log from "electron-log";
-import type http from "http";
 import { URL } from "url";
 import Store from "electron-store";
 import { createWindow, WindowInstance } from "./helpers";
@@ -14,7 +13,7 @@ import { shortcutService, SHORTCUTS } from "./services/shortcuts";
 import { PendingCapture } from "./utils/pending-capture";
 import { connectorService } from "./services/connectors";
 import { snapDeletionService } from "./services/snap-deletion";
-import { trackerSyncService } from "./services/tracker-sync";
+import { editsSharedText, trackerSyncService } from "./services/tracker-sync";
 import { updaterService } from "./services/updater";
 import { syncService } from "./services/sync";
 import { tenantService } from "./services/tenant";
@@ -35,7 +34,11 @@ import {
 } from "./utils/file-access";
 import { openWebLink, restrictWindowLinks } from "./utils/external-links";
 import { sessionManager } from "./utils/session";
-import { CallbackServer } from "./utils/callback-server";
+import {
+  CallbackServer,
+  createOAuthCallbackHandler,
+  OAuthStates,
+} from "./utils/callback-server";
 import { getSupabase, getSupabaseAdmin } from "./utils/supabase";
 import { secureConfig, getEnvStatus } from "./utils/secure-config";
 import type { Workspace } from "../renderer/types";
@@ -151,7 +154,16 @@ let isStartupComplete = false;
 let pendingAuthLink: string | null = null;
 let hasStartedMainWindow = false;
 
-const oauthCallbackServer = new CallbackServer(createCallbackHandler());
+const oauthStates = new OAuthStates();
+const oauthCallbackServer = new CallbackServer(
+  createOAuthCallbackHandler(oauthStates, (provider, url) => {
+    const handle =
+      provider === "github" ? handleGitHubCallback : handleZohoCallback;
+    handle(url).catch((err) =>
+      log.error(`[OAuth Server] ${provider} callback failed:`, err)
+    );
+  })
+);
 
 /** Drop everything held for the account that is going away. */
 function resetAccountState(): void {
@@ -1200,19 +1212,16 @@ const handleZohoCallback = async (url: string) => {
       return;
     }
 
-    // Handle data center region mismatch - set the correct accounts server before token exchange
-    if (accountsServer) {
-      zohoService.setAccountsServer(accountsServer);
-    }
+    // Zoho names the user's regional accounts server; it must be one of Zoho's
+    // before the client secret is sent there.
+    const accountsServerUrl = accountsServer || "https://accounts.zoho.com";
+    zohoService.setAccountsServer(accountsServerUrl);
 
     const tokens = await zohoService.exchangeCodeForTokens(code);
 
     // Update API domain if provided in token response
     if (tokens.apiDomain) {
-      zohoService.setAccountsServer(
-        accountsServer || "https://accounts.zoho.com",
-        tokens.apiDomain
-      );
+      zohoService.setAccountsServer(accountsServerUrl, tokens.apiDomain);
     }
 
     // Normalize apiDomain to just the domain
@@ -1242,7 +1251,7 @@ const handleZohoCallback = async (url: string) => {
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
       expiresAt: Date.now() + tokens.expiresIn * 1000,
-      accountsServer: accountsServer || "https://accounts.zoho.com",
+      accountsServer: accountsServerUrl,
       apiDomain:
         normalizedApiDomain ||
         (accountsServer ? accountsServer.replace("accounts.", "") : undefined),
@@ -1580,96 +1589,13 @@ function _stopSessionExpiryMonitor() {
   }
 }
 
-// ─── OAuth Callback HTTP Server ────────────────────────────────────────────
-
-function createCallbackHandler(): http.RequestListener {
-  return (req, res) => {
-    const url = new URL(req.url || "/", "http://localhost:3000");
-    const pathname = url.pathname;
-
-    // Handle Zoho OAuth callback
-    if (pathname === "/auth/zoho/callback") {
-      const code = url.searchParams.get("code");
-      const error = url.searchParams.get("error");
-      const errorDescription = url.searchParams.get("error_description");
-
-      if (error) {
-        log.warn(
-          "[OAuth Server] Zoho authorization error:",
-          error,
-          errorDescription
-        );
-        res.writeHead(400, { "Content-Type": "text/html" });
-        res.end(
-          `<html><body><h1>Authorization Failed</h1><p>${error}</p></body></html>`
-        );
-        return;
-      }
-
-      if (!code) {
-        log.warn("[OAuth Server] No code in Zoho callback");
-        res.writeHead(400, { "Content-Type": "text/html" });
-        res.end(
-          `<html><body><h1>Authorization Failed</h1><p>No authorization code received</p></body></html>`
-        );
-        return;
-      }
-
-      // Trigger the Zoho handler with the full URL
-      const fullUrl = `http://localhost:3000${req.url}`;
-      handleZohoCallback(fullUrl).catch((err) => {
-        log.error(
-          "[OAuth Server] handleZohoCallback threw error:",
-          err.message
-        );
-      });
-
-      // Send success page to browser
-      res.writeHead(200, { "Content-Type": "text/html" });
-      res.end(
-        `<html><body><h1>Authorization Successful</h1><p>You can close this window and return to SnapFlow.</p></body></html>`
-      );
-      return;
-    }
-
-    // Handle GitHub OAuth callback
-    if (pathname === "/auth/github/callback") {
-      const code = url.searchParams.get("code");
-      const error = url.searchParams.get("error");
-
-      if (error) {
-        log.warn("[OAuth Server] GitHub error:", error);
-        res.writeHead(400, { "Content-Type": "text/html" });
-        res.end(
-          `<html><body><h1>Authorization Failed</h1><p>${error}</p></body></html>`
-        );
-        return;
-      }
-
-      if (!code) {
-        log.warn("[OAuth Server] No code in GitHub callback");
-        res.writeHead(400, { "Content-Type": "text/html" });
-        res.end(
-          `<html><body><h1>Authorization Failed</h1><p>No authorization code received</p></body></html>`
-        );
-        return;
-      }
-
-      // Trigger the GitHub handler with the full URL
-      handleGitHubCallback(`http://localhost:3000${req.url}`);
-
-      // Send success page to browser
-      res.writeHead(200, { "Content-Type": "text/html" });
-      res.end(
-        `<html><body><h1>Authorization Successful</h1><p>You can close this window and return to SnapFlow.</p></body></html>`
-      );
-      return;
-    }
-
-    // 404 for unknown paths
-    res.writeHead(404, { "Content-Type": "text/html" });
-    res.end(`<html><body><h1>Not Found</h1></body></html>`);
-  };
+// The snap may be gone (never existed, or deleted mid-sync); the sync error is what to report.
+async function markTrackerSyncFailed(snapId: string) {
+  try {
+    await issueService.updateSyncStatus(snapId, "failed");
+  } catch (error) {
+    log.warn("[Sync] Could not mark snap as failed:", error);
+  }
 }
 
 // Trigger auto-sync to cloud (fire-and-forget)
@@ -2598,8 +2524,7 @@ function setupIPCHandlers() {
       const issue = await issueService.updateIssue(issueId, updates);
 
       // Propagate updates to external platforms if title/description/tags changed
-      const hasMetadataUpdates =
-        updates.title || updates.description || updates.tags;
+      const hasMetadataUpdates = editsSharedText(updates);
 
       let warnings: string[] = [];
 
@@ -3156,7 +3081,7 @@ function setupIPCHandlers() {
       }
 
       const connector = await connectorService.getConnectorById(connectorId);
-      if (!connector || !connector.enabled) {
+      if (!connector || connector.type !== "github" || !connector.enabled) {
         throw new Error("GitHub connector not found or disabled");
       }
 
@@ -3170,7 +3095,7 @@ function setupIPCHandlers() {
 
       return { success: true, data: result };
     } catch (error) {
-      await issueService.updateSyncStatus(issueId, "failed");
+      await markTrackerSyncFailed(issueId);
       const errorMessage =
         error instanceof Error ? error.message : "An unexpected error occurred";
       log.error("IPC Handler error:", error);
@@ -3209,7 +3134,7 @@ function setupIPCHandlers() {
 
         return { success: true, data: result };
       } catch (error) {
-        await issueService.updateSyncStatus(issueId, "failed");
+        await markTrackerSyncFailed(issueId);
         const errorMessage =
           error instanceof Error
             ? error.message
@@ -3373,7 +3298,7 @@ function setupIPCHandlers() {
     try {
       if (!zohoService.isConfigured) throw new Error(ZOHO_UNAVAILABLE);
       await oauthCallbackServer.ensureListening();
-      const url = zohoService.getAuthUrl();
+      const url = zohoService.getAuthUrl(oauthStates.issue("zoho"));
       await shell.openExternal(url);
       return { success: true };
     } catch (error) {
@@ -3461,7 +3386,7 @@ function setupIPCHandlers() {
   ipcMain.handle("connector:github-signin", async () => {
     try {
       await oauthCallbackServer.ensureListening();
-      const url = githubService.getAuthUrl();
+      const url = githubService.getAuthUrl(oauthStates.issue("github"));
       await shell.openExternal(url);
       return { success: true };
     } catch (error) {

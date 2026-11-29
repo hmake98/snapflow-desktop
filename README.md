@@ -119,17 +119,17 @@ npm run dev
 
 In development, the app reads `.env` from the project root at startup. Restart the app after editing the file. `.env` is ignored by Git; never commit it. Keep real values only there. [docs/secrets.md](docs/secrets.md) explains how, and how the secret check works.
 
-| Variable                    | Needed for                    | Where to find it                           |
-| --------------------------- | ----------------------------- | ------------------------------------------ |
-| `SUPABASE_URL`              | Running the app               | Supabase project API settings              |
-| `SUPABASE_ANON_KEY`         | Running the app               | Supabase project API settings              |
-| `SUPABASE_SERVICE_ROLE_KEY` | Team invites; packaged builds | Supabase project API settings. Keep secret |
-| `GITHUB_CLIENT_ID`          | GitHub sync; packaged builds  | GitHub OAuth app                           |
-| `GITHUB_CLIENT_SECRET`      | GitHub sync; packaged builds  | GitHub OAuth app                           |
-| `ZOHO_CLIENT_ID`            | Zoho Projects (optional)      | Zoho API console                           |
-| `ZOHO_CLIENT_SECRET`        | Zoho Projects (optional)      | Zoho API console                           |
+| Variable                    | Needed for                   | Where to find it                           |
+| --------------------------- | ---------------------------- | ------------------------------------------ |
+| `SUPABASE_URL`              | Running the app              | Supabase project API settings              |
+| `SUPABASE_ANON_KEY`         | Running the app              | Supabase project API settings              |
+| `SUPABASE_SERVICE_ROLE_KEY` | Team invites (development)   | Supabase project API settings. Keep secret |
+| `GITHUB_CLIENT_ID`          | GitHub sync; packaged builds | GitHub OAuth app                           |
+| `GITHUB_CLIENT_SECRET`      | GitHub sync; packaged builds | GitHub OAuth app                           |
+| `ZOHO_CLIENT_ID`            | Zoho Projects (optional)     | Zoho API console                           |
+| `ZOHO_CLIENT_SECRET`        | Zoho Projects (optional)     | Zoho API console                           |
 
-Without both Zoho values, Zoho features are shown as unavailable. Team invites require the service role key.
+Without both Zoho values, Zoho features are shown as unavailable. `SUPABASE_SERVICE_ROLE_KEY` is for development only: it is never packaged, and installed builds ignore it. Without it, team invites are sent as an email sign-in link.
 
 ### OAuth apps
 
@@ -210,7 +210,7 @@ Connect a tracker under **Settings → Connectors**, then add a repository or pr
 - Title and description edits are sent to connected trackers; a field that may have been edited on the tracker is left unchanged.
 - You can copy a snap's report to the clipboard and paste it elsewhere.
 
-With `SUPABASE_SERVICE_ROLE_KEY` set, invite teammates under **Settings → Account**. They accept after signing in with the invited email address.
+Invite teammates under **Settings → Account**. Packaged builds send the invite as an email sign-in link; in development, a set `SUPABASE_SERVICE_ROLE_KEY` sends a Supabase invite email instead. Teammates accept after signing in with the invited email address.
 
 ## Privacy and data
 
@@ -222,7 +222,7 @@ With `SUPABASE_SERVICE_ROLE_KEY` set, invite teammates under **Settings → Acco
 | Window details           | Application name and window title noted with session screenshots                                               |
 | Typed text               | Not recorded                                                                                                   |
 | AI requests              | Sent to your chosen provider only when you choose an AI action, with screenshots and related notes or activity |
-| AI keys                  | Stored in the app's settings on your computer                                                                  |
+| AI keys                  | Stored encrypted in the app's settings on your computer                                                        |
 | Tracker content          | GitHub or Zoho, when you send or update a snap                                                                 |
 
 Screenshots capture whatever is visible, so check what is on screen before capturing and sharing. Cloud screenshot links open without signing in, so avoid syncing anything sensitive.
@@ -260,7 +260,7 @@ npm run build
 npm run build:pack
 ```
 
-Packaging needs `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. The script writes them from `.env` to `resources/app-bootstrap.json`, which is bundled with the app. An existing `app-bootstrap.json` is used as it is, so delete it after changing `.env`. Do not share packaged builds with others.
+Packaging needs `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. The service role key is never packaged, and packaged apps ignore it. The script writes them from `.env` to `resources/app-bootstrap.json`, which is bundled with the app. An existing `app-bootstrap.json` is used as it is, so delete it after changing `.env`. Do not share packaged builds with others.
 
 [`electron-builder.yml`](electron-builder.yml) defines these targets:
 
