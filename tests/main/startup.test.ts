@@ -12,8 +12,9 @@ const app = vi.hoisted(() => ({
   supabase: null as unknown,
   dropAccount: () => {},
   shortcuts: new Set<string>(),
-  trayMenu: [] as { label?: string; enabled?: boolean }[],
+  trayMenu: [] as { label?: string; enabled?: boolean; click?: () => void }[],
   webContents: null as unknown,
+  pendingSession: null as unknown,
 }));
 
 const mocks = vi.hoisted(() => ({
@@ -27,6 +28,8 @@ const mocks = vi.hoisted(() => ({
   exchangeCodeForToken: vi.fn(),
   saveHomePrefs: vi.fn(),
   afterRestore: vi.fn(),
+  startSession: vi.fn(),
+  showMessageBox: vi.fn(),
 }));
 
 vi.mock("electron", () => {
@@ -76,6 +79,7 @@ vi.mock("electron", () => {
         registerFileProtocol: noop,
       },
       shell: { openExternal: mocks.openExternal },
+      dialog: { showMessageBox: mocks.showMessageBox },
       screen: { on: noop },
       globalShortcut,
     },
@@ -168,7 +172,14 @@ vi.mock("../../main/services/settings", () => ({
   },
 }));
 vi.mock("../../main/services/debug-collector", () => ({
-  sessionManager: { getActiveSession: () => null },
+  sessionManager: {
+    getActiveSession: () => null,
+    startSession: mocks.startSession,
+  },
+}));
+vi.mock("../../main/services/pending-session", () => ({
+  sessionForReview: vi.fn(),
+  pendingSessionStore: { load: () => app.pendingSession },
 }));
 vi.mock("../../main/services/issues", () => ({
   issueService: { removeRecordedText: async () => {} },
@@ -258,6 +269,8 @@ describe("main process startup and sign-in", () => {
     app.shortcuts.clear();
     app.user = null;
     app.supabase = null;
+    app.pendingSession = null;
+    mocks.showMessageBox.mockResolvedValue({ response: 0 });
     mocks.ensureListening.mockResolvedValue(undefined);
     mocks.clearUser.mockResolvedValue(undefined);
     mocks.setSession.mockResolvedValue({ user: person });
@@ -304,6 +317,25 @@ describe("main process startup and sign-in", () => {
     expect(captureActions().length).toBeGreaterThan(0);
     expect(captureActions()).not.toContain(true);
     expect(Array.from(app.shortcuts)).toEqual([]);
+  });
+
+  it("refuses a new capture session while one awaits review", async () => {
+    app.pendingSession = { id: "session-1", screenshots: [] };
+    await start();
+    app.listeners.get("route:change")!({ sender: app.webContents }, "/home");
+
+    app.trayMenu.find((item) => item.label?.includes("Start Capture Session"))!
+      .click!();
+    const viaWindow = await invoke("collector:start-session");
+
+    expect(mocks.startSession).not.toHaveBeenCalled();
+    expect(viaWindow.success).toBe(false);
+    expect(viaWindow.error).toMatch(/review or discard/i);
+    expect(mocks.showMessageBox).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringMatching(/review or discard/i),
+      })
+    );
   });
 
   it("does not sign in an account that still needs confirmation", async () => {

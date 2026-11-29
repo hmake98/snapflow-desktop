@@ -6,7 +6,12 @@ import { URL } from "url";
 import Store from "electron-store";
 import { createWindow, WindowInstance } from "./helpers";
 import { authService } from "./services/auth";
-import { issueService } from "./services/issues";
+import { issueService, snapEditsFromWindow } from "./services/issues";
+import {
+  pendingSessionStore,
+  sessionForReview,
+  type PendingSession,
+} from "./services/pending-session";
 import { captureService } from "./services/capture";
 import { captureOverlayService } from "./services/capture-overlays";
 import { shortcutService, SHORTCUTS } from "./services/shortcuts";
@@ -95,21 +100,7 @@ const pendingCapture = new PendingCapture();
 let accessibilityWarningShown = false;
 let sessionHudWindow: typeof BrowserWindow.prototype | null = null;
 let sessionStatusInterval: ReturnType<typeof setInterval> | null = null;
-let pendingSession: {
-  id: string;
-  start_time: number;
-  end_time: number | null;
-  events: unknown[];
-  screenshots: {
-    id: string;
-    timestamp: number;
-    file_path: string;
-    trigger: string;
-    windowMeta?: { appName: string; windowTitle: string; url?: string };
-  }[];
-  timeline: unknown[];
-  environment?: { os: string; screen: string; appVersion: string };
-} | null = null;
+let pendingSession: PendingSession | null = pendingSessionStore.load();
 let pendingZohoTokens: {
   accessToken: string;
   refreshToken: string;
@@ -943,6 +934,9 @@ async function handleCaptureCurrentScreen() {
  * label reflects the active state.  Pressing the shortcut again stops
  * the session and saves the timeline.
  */
+const UNSAVED_SESSION_MESSAGE =
+  "Review or discard the unsaved session from the banner on Home before starting a new one.";
+
 function handleCaptureSessionToggle() {
   const active = debugCollector.getActiveSession();
   if (active) {
@@ -968,20 +962,24 @@ function handleCaptureSessionToggle() {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send("collector:session-stopped", session);
         }
+        dialog
+          .showMessageBox({
+            type: "info",
+            title: "Session Not Saved",
+            message: "The session ended without any screenshots",
+            detail:
+              "A session is saved only when it has at least one screenshot. During a session, take one with Ctrl+Shift+S or the screenshot button on the session bar.",
+          })
+          .catch((err) => {
+            log.error("[Session] Failed to show empty-session notice:", err);
+          });
         updateTrayMenu();
         syncGlobalShortcuts();
         return;
       }
 
-      pendingSession = {
-        id: session.id,
-        start_time: session.start_time,
-        end_time: session.end_time,
-        events: session.events,
-        screenshots: session.screenshots,
-        timeline,
-        environment: session.environment,
-      };
+      pendingSession = sessionForReview(session, timeline);
+      pendingSessionStore.save(pendingSession);
 
       // Navigate to the session review page.
       // Order matters on macOS:
@@ -1004,6 +1002,16 @@ function handleCaptureSessionToggle() {
       log.error("[Session] Failed to stop capture session:", err);
       closeSessionHudWindow();
     }
+  } else if (pendingSession) {
+    dialog
+      .showMessageBox({
+        type: "info",
+        title: "Unsaved Session",
+        message: UNSAVED_SESSION_MESSAGE,
+      })
+      .catch((err) => {
+        log.error("[Session] Failed to show unsaved-session notice:", err);
+      });
   } else {
     try {
       debugCollector.startSession();
@@ -2518,8 +2526,9 @@ function setupIPCHandlers() {
     }
   });
 
-  ipcMain.handle("issue:update", async (_event, { issueId, updates }) => {
+  ipcMain.handle("issue:update", async (_event, { issueId, updates: raw }) => {
     try {
+      const updates = snapEditsFromWindow(raw);
       const previous = issueService.getIssueById(issueId);
       const issue = await issueService.updateIssue(issueId, updates);
 
@@ -3231,21 +3240,6 @@ function setupIPCHandlers() {
     }
   );
 
-  ipcMain.handle(
-    "app:open-external-url",
-    async (_event, { url }: { url: string }) => {
-      try {
-        await openWebLink(url);
-        return { success: true };
-      } catch (error) {
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : "Failed to open URL",
-        };
-      }
-    }
-  );
-
   // Validate GitHub connector
   ipcMain.handle(
     "connector:validate-github",
@@ -3654,6 +3648,8 @@ function setupIPCHandlers() {
   // ------------------------------------------------------------------
 
   ipcMain.handle("collector:start-session", () => {
+    if (pendingSession)
+      return { success: false, error: UNSAVED_SESSION_MESSAGE };
     try {
       const session = debugCollector.startSession();
       syncGlobalShortcuts();
@@ -3738,6 +3734,17 @@ function setupIPCHandlers() {
     return { success: true, data: pendingSession };
   });
 
+  ipcMain.handle("session:discard", async () => {
+    try {
+      const session = pendingSession;
+      pendingSession = null;
+      if (session) await pendingSessionStore.discard(session);
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: (error as Error).message };
+    }
+  });
+
   // Session annotate page: save session as a snap
   ipcMain.handle(
     "session:save-snap",
@@ -3791,8 +3798,8 @@ function setupIPCHandlers() {
           workspaceId
         );
 
-        // Clear pending session after save
         pendingSession = null;
+        pendingSessionStore.clear();
 
         return { success: true, data: snap };
       } catch (error) {
@@ -4000,6 +4007,23 @@ if (app && app.on) {
   // Set isQuitting flag before quit begins (handles CMD+Q, dock quit, etc.)
   app.on("before-quit", () => {
     isQuitting = true;
+    // A session still recording is kept for review at the next launch.
+    if (debugCollector.getActiveSession()) {
+      try {
+        let timeline: unknown[] = [];
+        try {
+          timeline = debugCollector.getSessionTimeline();
+        } catch {
+          // timeline is best-effort
+        }
+        const session = debugCollector.stopSession();
+        if (session.screenshots.length > 0) {
+          pendingSessionStore.save(sessionForReview(session, timeline));
+        }
+      } catch (err) {
+        log.error("[Session] Could not keep the active session:", err);
+      }
+    }
     // Also notify the main window that we're quitting
     if (mainWindow && mainWindow.setQuitting) {
       mainWindow.setQuitting(true);

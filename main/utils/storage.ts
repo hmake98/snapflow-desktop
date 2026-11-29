@@ -4,6 +4,14 @@ import fs from "fs/promises";
 import { realpathSync } from "fs";
 import { format } from "date-fns";
 
+// One path segment: every ID the app generates fits, and none can climb out
+// of the capture folder.
+const SNAP_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+
+export function isSnapId(value: unknown): value is string {
+  return typeof value === "string" && SNAP_ID.test(value);
+}
+
 function isInside(dirPath: string, target: string): boolean {
   const relative = path.relative(dirPath, target);
   return (
@@ -75,6 +83,9 @@ export class StorageManager {
   }
 
   getCapturePath(issueId: string): string {
+    if (!isSnapId(issueId)) {
+      throw new Error("Invalid snap ID");
+    }
     const now = new Date();
     const year = format(now, "yyyy");
     const month = format(now, "MM");

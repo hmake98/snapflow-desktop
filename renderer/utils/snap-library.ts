@@ -65,3 +65,16 @@ export function filterAndSortSnaps(
     );
   });
 }
+
+/**
+ * The page to show: the requested one, or the last page when snaps removed
+ * since then have made it run past the end.
+ */
+export function visiblePage(
+  requested: number,
+  itemCount: number,
+  perPage: number
+): number {
+  const lastPage = Math.max(1, Math.ceil(itemCount / perPage));
+  return Math.min(Math.max(1, requested), lastPage);
+}

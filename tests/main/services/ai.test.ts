@@ -80,3 +80,48 @@ describe("AiService session descriptions", () => {
     expect(imageCount(request)).toBe(5);
   });
 });
+
+describe("AiService screenshot descriptions", () => {
+  const notes = "The save button does nothing when clicked twice.";
+
+  beforeEach(() => {
+    saved.clear();
+    create.mockReset();
+    create.mockResolvedValue({ choices: [{ message: { content: "Report" } }] });
+  });
+
+  function serviceFor(provider: Provider) {
+    const service = new AiService();
+    service.setApiKey(provider, "test-key");
+    service.setActiveProvider(provider);
+    return service;
+  }
+
+  it("refuses a screenshot that is a link rather than an inline image", async () => {
+    for (const dataUrl of [
+      "https://example.com/image.png",
+      "data:text/html;base64,PGgxPg==",
+      "data:image/png;base64,not base64!",
+    ]) {
+      await expect(
+        serviceFor("openai").generateScreenshotDescription({
+          dataUrl,
+          userNotes: notes,
+        })
+      ).rejects.toThrow("not a PNG, JPEG, GIF or WebP image");
+    }
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("sends an inline image as given", async () => {
+    const dataUrl = "data:image/jpeg;base64,aW1hZ2U=";
+
+    await serviceFor("openai").generateScreenshotDescription({
+      dataUrl,
+      userNotes: notes,
+    });
+
+    const [part] = create.mock.calls[0][0].messages[0].content;
+    expect(part.image_url.url).toBe(dataUrl);
+  });
+});

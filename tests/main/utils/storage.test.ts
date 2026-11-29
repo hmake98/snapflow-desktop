@@ -173,4 +173,27 @@ describe("StorageManager", () => {
     await expect(fs.access(removed)).rejects.toThrow();
     await expect(fs.access(kept)).resolves.toBeUndefined();
   });
+
+  it("refuses a snap ID that is not a single folder name", async () => {
+    for (const id of ["../../escape", "..", "a/b", "a\\b", "", "SF 1"]) {
+      await expect(
+        storage.saveCapture(id, "capture.png", Buffer.from("x"))
+      ).rejects.toThrow("Invalid snap ID");
+    }
+    await expect(fs.readdir(path.dirname(baseDir))).resolves.not.toContain(
+      "escape"
+    );
+  });
+
+  it("accepts every kind of ID the app generates", () => {
+    for (const id of [
+      "SF-20260105-120000-0001",
+      "SF-1767614400000",
+      "debug_0b5c2f0e-7a4d-4b8e-9c1f-2d3e4f5a6b7c",
+      "snapshot_0b5c2f0e-7a4d-4b8e-9c1f-2d3e4f5a6b7c",
+      "SF-1_screenshot_0",
+    ]) {
+      expect(() => storage.getCapturePath(id)).not.toThrow();
+    }
+  });
 });

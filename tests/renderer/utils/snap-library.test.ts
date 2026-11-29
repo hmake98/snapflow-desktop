@@ -3,6 +3,7 @@ import type { Issue } from "../../../renderer/types";
 import {
   filterAndSortSnaps,
   type SnapLibraryView,
+  visiblePage,
 } from "../../../renderer/utils/snap-library";
 
 const snap = (fields: Partial<Issue>) =>
@@ -107,5 +108,17 @@ describe("filterAndSortSnaps", () => {
     expect(ids(filterAndSortSnaps(all, view({ tags: ["payments"] })))).toEqual([
       "SF-3",
     ]);
+  });
+});
+
+describe("the library page shown", () => {
+  it("moves back when deleting emptied the last page", () => {
+    expect(visiblePage(3, 24, 12)).toBe(2);
+    expect(visiblePage(2, 0, 12)).toBe(1);
+  });
+
+  it("stays on a page that still has snaps", () => {
+    expect(visiblePage(2, 13, 12)).toBe(2);
+    expect(visiblePage(1, 5, 12)).toBe(1);
   });
 });

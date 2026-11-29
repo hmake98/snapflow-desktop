@@ -27,7 +27,9 @@ export function AppShell({
 }: Readonly<AppShellProps>) {
   const user = useStore((s) => s.user);
   const isOnline = useStore((s) => s.isOnline);
-  const queueCount = useStore((s) => s.syncQueue.length);
+  const queueCount = useStore(
+    (s) => s.syncQueue.filter((item) => !item.failedAt).length
+  );
 
   const prevIsOnline = useRef(true);
   const prevQueueCount = useRef(0);

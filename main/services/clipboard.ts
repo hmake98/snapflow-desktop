@@ -17,6 +17,29 @@ export interface Snap {
   }[];
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/** A link for an http(s) URL; any other text is shown, escaped, unlinked. */
+function htmlLink(url: string): string {
+  const text = escapeHtml(url);
+  try {
+    const { protocol } = new URL(url);
+    if (protocol === "https:" || protocol === "http:") {
+      return `<a href="${text}">${text}</a>`;
+    }
+  } catch {
+    // not a URL
+  }
+  return text;
+}
+
 /**
  * ClipboardService generates and copies bug report text to the system clipboard.
  *
@@ -64,28 +87,25 @@ export class ClipboardService {
   }
 
   private buildHtmlMessage(snap: Snap, imageBase64: string): string {
-    const esc = (s: string) =>
-      s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-
     const parts: string[] = [];
 
     if (snap.title)
-      parts.push(`<p><strong>Bug:</strong> ${esc(snap.title)}</p>`);
+      parts.push(`<p><strong>Bug:</strong> ${escapeHtml(snap.title)}</p>`);
     if (snap.description)
       parts.push(
-        `<p><strong>Description:</strong><br>${esc(snap.description).replace(/\n/g, "<br>")}</p>`
+        `<p><strong>Description:</strong><br>${escapeHtml(snap.description).replace(/\n/g, "<br>")}</p>`
       );
 
     const githubSync = snap.syncedTo?.find((s) => s.platform === "github");
     if (githubSync?.url)
       parts.push(
-        `<p><strong>GitHub Issue:</strong> <a href="${githubSync.url}">${githubSync.url}</a></p>`
+        `<p><strong>GitHub Issue:</strong> ${htmlLink(githubSync.url)}</p>`
       );
 
     const zohoSync = snap.syncedTo?.find((s) => s.platform === "zoho");
     if (zohoSync?.url)
       parts.push(
-        `<p><strong>Zoho Ticket:</strong> <a href="${zohoSync.url}">${zohoSync.url}</a></p>`
+        `<p><strong>Zoho Ticket:</strong> ${htmlLink(zohoSync.url)}</p>`
       );
 
     parts.push(

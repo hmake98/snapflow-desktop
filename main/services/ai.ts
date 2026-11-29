@@ -304,21 +304,18 @@ export class AiService {
       throw new Error("No screenshot provided.");
     }
 
-    // Extract base64 + media type from the data URL when we got one directly
+    // A data URL from the window must be an inline image, never a link.
     if (!base64) {
-      const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
-      if (match) {
-        const mt = match[1] as typeof mediaType;
-        if (
-          mt === "image/png" ||
-          mt === "image/jpeg" ||
-          mt === "image/gif" ||
-          mt === "image/webp"
-        ) {
-          mediaType = mt;
-        }
-        base64 = match[2];
+      const match = dataUrl.match(
+        /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/]+={0,2})$/
+      );
+      if (!match) {
+        throw new Error(
+          "The screenshot is not a PNG, JPEG, GIF or WebP image."
+        );
       }
+      mediaType = match[1] as typeof mediaType;
+      base64 = match[2];
     }
 
     const prompt = `You are a senior QA engineer turning a tester's rough notes plus a screenshot into a clean, structured bug report.

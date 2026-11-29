@@ -1,0 +1,45 @@
+import { beforeAll, describe, expect, it, vi } from "vitest";
+
+const exposed = vi.hoisted(() => ({}) as Record<string, any>);
+const ipc = vi.hoisted(() => ({
+  send: vi.fn(),
+  on: vi.fn(),
+  invoke: vi.fn(),
+  removeListener: vi.fn(),
+}));
+
+vi.mock("electron", () => ({
+  contextBridge: {
+    exposeInMainWorld: (key: string, value: unknown) => {
+      exposed[key] = value;
+    },
+  },
+  ipcRenderer: ipc,
+}));
+
+beforeAll(async () => {
+  await import("../../main/preload");
+});
+
+describe("the IPC bridge the app window gets", () => {
+  it("passes on the channels the window uses", () => {
+    exposed.ipc.send("route:change", "/home");
+    const stop = exposed.ipc.on("session:status", vi.fn());
+    stop();
+
+    expect(ipc.send).toHaveBeenCalledWith("route:change", "/home");
+    expect(ipc.on).toHaveBeenCalledWith("session:status", expect.any(Function));
+    expect(ipc.removeListener).toHaveBeenCalled();
+  });
+
+  it("refuses any other channel", () => {
+    expect(() => exposed.ipc.send("issue:delete", {})).toThrow(
+      "IPC channel not allowed"
+    );
+    expect(() => exposed.ipc.on("github-oauth-success", vi.fn())).toThrow(
+      "IPC channel not allowed"
+    );
+    expect(exposed.ipc.invoke).toBeUndefined();
+    expect(ipc.send).not.toHaveBeenCalledWith("issue:delete", {});
+  });
+});

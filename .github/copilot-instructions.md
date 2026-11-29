@@ -35,7 +35,7 @@ npm run type-check       # TypeScript type checking
 **Critical Notes**:
 
 - Dev server uses dynamic port passed as `process.argv[2]` to main process
-- Environment variables loaded via `dotenv` from `.env` file (see `.env.example`)
+- In development, `main/utils/secure-config.ts` reads `.env` from the project root (see `.env.example`); without one, run `npm run seed-secrets` once. There is no `dotenv` dependency
 - Requires `SUPABASE_URL` and `SUPABASE_ANON_KEY` env vars
 
 ## Key Conventions
@@ -273,7 +273,7 @@ SUPABASE_ANON_KEY=your-anon-key
 
 ### Build Configuration
 
-- **electron-builder.yml**: Includes `.env` file in production build
-- **Production env loading**: Checks multiple paths (app.asar, resources, app directory)
-- **Development**: Loads `.env` from project root via `dotenv.config()`
+- **electron-builder.yml**: Never packages `.env`; it bundles `resources/app-bootstrap.json` (written by `npm run build:pack`) as an extra resource
+- **Production config loading**: `main/utils/secure-config.ts` encrypts the bootstrap file into the OS keychain-backed store on first launch, then deletes it
+- **Development**: `secure-config.ts` reads `.env` from the project root at startup, falling back to values stored by `npm run seed-secrets`
 - **Native modules**: Uses `electron-builder` to rebuild for Electron

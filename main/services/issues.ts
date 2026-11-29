@@ -67,6 +67,36 @@ function snapFiles(snap: Snap): string[] {
   ].filter(Boolean);
 }
 
+type SnapEdits = Pick<Partial<Snap>, "title" | "description" | "tags">;
+
+/**
+ * The part of an edit from the app window that it may change: title,
+ * description and tags. Paths, IDs, tracker links and sync state are set by
+ * the main process only.
+ */
+export function snapEditsFromWindow(updates: unknown): SnapEdits {
+  const edits: SnapEdits = {};
+  if (!updates || typeof updates !== "object") return edits;
+  const { title, description, tags } = updates as Record<string, unknown>;
+  if (title !== undefined) {
+    if (typeof title !== "string") throw new Error("Invalid snap title");
+    edits.title = title;
+  }
+  if (description !== undefined) {
+    if (typeof description !== "string") {
+      throw new Error("Invalid snap description");
+    }
+    edits.description = description;
+  }
+  if (tags !== undefined) {
+    if (!Array.isArray(tags) || tags.some((tag) => typeof tag !== "string")) {
+      throw new Error("Invalid snap tags");
+    }
+    edits.tags = tags;
+  }
+  return edits;
+}
+
 export class SnapService {
   async createSessionSnap(
     userId: string,
@@ -324,6 +354,12 @@ export class IssueService extends SnapService {
     thumbnailPath?: string,
     workspaceId?: string
   ): Promise<Issue> {
+    if (
+      !storageManager.isLibraryFile(filePath) ||
+      (thumbnailPath && !storageManager.isLibraryFile(thumbnailPath))
+    ) {
+      throw new Error("Snap files must be in the SnapFlow library");
+    }
     return this.createSnap(
       userId,
       title,

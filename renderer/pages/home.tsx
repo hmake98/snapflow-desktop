@@ -30,11 +30,17 @@ import {
 } from "../components/ui/Dialog";
 import { useStore, watchAccount } from "../store/useStore";
 import { LocalImage } from "../components/ui/LocalImage";
+import { UnsavedSessionBanner } from "../components/ui/UnsavedSessionBanner";
+import { FailedTrackerSyncs } from "../components/ui/FailedTrackerSyncs";
 import { AppShell } from "../components/layout";
 import { useSyncQueue } from "../hooks/useSyncQueue";
 import { activateWorkspace } from "../utils/active-workspace";
 import type { Issue } from "../types";
-import { filterAndSortSnaps, isSessionSnap } from "../utils/snap-library";
+import {
+  filterAndSortSnaps,
+  isSessionSnap,
+  visiblePage,
+} from "../utils/snap-library";
 
 // ─── BugReport (mirrors main/services/ai.ts) ──────────────────────────────────
 
@@ -386,6 +392,7 @@ export default function HomePage() {
       if (result.success) {
         const message = result.data?.message || "GitHub sync finished";
         window.api.showNotification("GitHub Sync", message);
+        syncQueue.recordSuccess("syncIssue", issue.id, connectorId);
         // Lightweight refresh — no need to re-run auth/onboarding checks.
         loadSnapsForWorkspace(activeWorkspace?.id);
       } else {
@@ -394,13 +401,18 @@ export default function HomePage() {
           result.error || "Sync failed"
         );
         updateIssue(issue.id, { syncStatus: "failed" });
+        syncQueue.recordFailure(
+          "syncIssue",
+          issue.id,
+          connectorId,
+          result.error || "Sync failed"
+        );
       }
     } catch (err) {
-      window.api.showNotification(
-        "GitHub Sync Failed",
-        err instanceof Error ? err.message : "An error occurred"
-      );
+      const message = err instanceof Error ? err.message : "An error occurred";
+      window.api.showNotification("GitHub Sync Failed", message);
       updateIssue(issue.id, { syncStatus: "failed" });
+      syncQueue.recordFailure("syncIssue", issue.id, connectorId, message);
     }
   };
 
@@ -595,7 +607,8 @@ export default function HomePage() {
 
   // Pagination calculations
   const totalPages = Math.ceil(filteredIssues.length / itemsPerPage);
-  const startIndex = (currentPage - 1) * itemsPerPage;
+  const page = visiblePage(currentPage, filteredIssues.length, itemsPerPage);
+  const startIndex = (page - 1) * itemsPerPage;
   const endIndex = startIndex + itemsPerPage;
   const paginatedIssues = filteredIssues.slice(startIndex, endIndex);
 
@@ -1128,6 +1141,7 @@ export default function HomePage() {
     try {
       const result = await window.api.syncIssueToZoho(issue.id, connectorId);
       if (result.success) {
+        syncQueue.recordSuccess("syncIssueToZoho", issue.id, connectorId);
         window.api.showNotification(
           "Zoho Sync",
           result.data?.message || "Zoho sync finished"
@@ -1140,13 +1154,23 @@ export default function HomePage() {
           result.error || "Sync failed"
         );
         updateIssue(issue.id, { syncStatus: "failed" });
+        syncQueue.recordFailure(
+          "syncIssueToZoho",
+          issue.id,
+          connectorId,
+          result.error || "Sync failed"
+        );
       }
     } catch (error) {
-      window.api.showNotification(
-        "Zoho Sync Failed",
-        error instanceof Error ? error.message : "Sync failed"
-      );
+      const message = error instanceof Error ? error.message : "Sync failed";
+      window.api.showNotification("Zoho Sync Failed", message);
       updateIssue(issue.id, { syncStatus: "failed" });
+      syncQueue.recordFailure(
+        "syncIssueToZoho",
+        issue.id,
+        connectorId,
+        message
+      );
     }
   };
 
@@ -1200,6 +1224,13 @@ export default function HomePage() {
       <AppShell>
         {/* Main Content */}
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+          <UnsavedSessionBanner />
+          <FailedTrackerSyncs
+            items={syncQueue.failedSyncs}
+            titles={Object.fromEntries(issues.map((i) => [i.id, i.title]))}
+            onRetry={syncQueue.retry}
+            onDismiss={syncQueue.dismiss}
+          />
           {/* Toolbar — hidden until the user has snaps */}
           {issues.length > 0 &&
             (() => {
@@ -1923,7 +1954,7 @@ export default function HomePage() {
 
               {/* Enhanced Pagination */}
               <Pagination
-                currentPage={currentPage}
+                currentPage={page}
                 totalPages={totalPages}
                 onPageChange={setCurrentPage}
                 itemsPerPage={itemsPerPage}

@@ -23,11 +23,10 @@
 - `ai:set-active-provider`
 - `ai:set-key`
 
-### `app:*` — Window lifecycle + external links (`main/main.ts`; links via `main/utils/external-links.ts`)
+### `app:*` — Window lifecycle (`main/main.ts`)
 
 - `app:feature-flags`
 - `app:hide-window`
-- `app:open-external-url`
 - `app:quit`
 - `app:show-window`
 
@@ -111,6 +110,7 @@
 
 ### `session:*` — Debug-collector session control (`main/services/debug-collector/`)
 
+- `session:discard`
 - `session:get-pending`
 - `session:is-initialized`
 - `session:save-snap`
