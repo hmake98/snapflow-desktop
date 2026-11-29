@@ -442,7 +442,10 @@ export class ConnectorService {
     currentBody = ""
   ): Promise<{ body: string; notUploaded: string[] }> {
     let body = this.githubText(issue);
-    const linked = [...currentBody.matchAll(/\]\((\S+)\)/g)].map((m) => m[1]);
+    const linked = Array.from(
+      currentBody.matchAll(/\]\((\S+)\)/g),
+      (m) => m[1]
+    );
 
     // Images are committed to the repository and linked, so they need no
     // server of SnapFlow's own.

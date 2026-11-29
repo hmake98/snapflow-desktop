@@ -1,6 +1,6 @@
 # `main/` — Electron main process
 
-Loads automatically when Claude reads a file under `main/`. Covers `main.ts` (lifecycle, 98 IPC handlers, tray menu — renamed from `background.ts`), `preload.ts`, `services/`, `utils/`, `helpers/`.
+Loads automatically when Claude reads a file under `main/`. Covers `main.ts` (lifecycle, 99 IPC handlers, tray menu — renamed from `background.ts`), `preload.ts`, `services/`, `utils/`, `helpers/`.
 
 Full channel list and service inventory are in the imported files below — read them when you need the exact channel/file, not this summary.
 

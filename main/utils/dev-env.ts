@@ -29,7 +29,7 @@ const BUILT_IN_GITHUB_CLIENT_ID =
  * environment (including a development `.env`) first, then the one built in.
  */
 export function githubClientId(
-  env: NodeJS.ProcessEnv = process.env,
+  env: Record<string, string | undefined> = process.env,
   builtIn: string | undefined = BUILT_IN_GITHUB_CLIENT_ID
 ): string | undefined {
   return env.GITHUB_CLIENT_ID || builtIn || undefined;
