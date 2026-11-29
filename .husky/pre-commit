@@ -1,1 +1,2 @@
+sh scripts/secret-guard.sh staged
 npx lint-staged

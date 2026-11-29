@@ -43,6 +43,7 @@ Electron is pinned to `^43.x` (not latest 44) — Electron 44 removed the synchr
 
 - Node.js 24 (matches CI, see `.nvmrc`); 22.22.1+ on the 22 line and 26+ also work
 - The [Supabase CLI](https://supabase.com/docs/guides/cli) and a [Supabase](https://supabase.com) project (free tier works)
+- [gitleaks](https://github.com/gitleaks/gitleaks) — commits and pushes are refused without it (see [docs/secrets.md](docs/secrets.md))
 - (Optional) GitHub OAuth app and/or Zoho API credentials for integrations
 
 ---
@@ -69,6 +70,8 @@ On first launch, complete the onboarding: create an organization → workspace �
 ---
 
 ## Environment Variables
+
+Keep real values only in your local `.env`. [docs/secrets.md](docs/secrets.md) explains how, and how the secret check works.
 
 ```env
 # Required
@@ -161,6 +164,7 @@ snapflow-desktop/
 ├── resources/                   # Icons, tray images, entitlements.mac.plist, app-bootstrap.json
 ├── .github/workflows/
 │   ├── ci.yml                   # Lint, format + type checks, tests, build on push/PR to main/develop
+│   ├── secret-scan.yml          # gitleaks and local-only file check on every push and PR
 │   └── release.yml              # Manual: validate → bump minor → build all platforms → publish release
 ├── electron-builder.yml
 └── package.json
