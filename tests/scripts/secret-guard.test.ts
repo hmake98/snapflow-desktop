@@ -10,7 +10,7 @@ const hasGitleaks = spawnSync("gitleaks", ["version"]).status === 0;
 const husky = path.resolve(__dirname, "../../node_modules/husky/bin.js");
 const hookInstaller = path.resolve(__dirname, "../../scripts/install-hooks.js");
 
-// The documented shape of a GitHub token, generated so none is ever committed.
+// A generated value in the documented shape of a GitHub token.
 const fakeToken = () => `ghp_${randomBytes(18).toString("hex")}`;
 
 const localOnlyFiles = [
@@ -134,7 +134,7 @@ describe.skipIf(!hasGitleaks)("secret-guard.sh", { timeout: 30_000 }, () => {
     expect(guard("range", "v1").status).toBe(0);
   });
 
-  // gitleaks treats any 40-digit hex value near this word as an access token.
+  // A gitleaks rule is keyed on this word.
   it("allows harmless messages that mention sourcegraph", () => {
     commit("docs: mention sourcegraph search");
     git("tag", "-a", "inner", "-m", "sourcegraph notes");
@@ -190,9 +190,9 @@ describe.skipIf(!hasGitleaks)("secret-guard.sh", { timeout: 30_000 }, () => {
   });
 
   it.each(["git config", "git -c"])(
-    "blocks a commit when a textconv driver set with %s hides the secret",
+    "scans staged content as written with a textconv driver set by %s",
     (source) => {
-      // "true" converts every file to nothing, so a converted diff is empty.
+      // "true" is a textconv driver with empty output.
       const setting = "diff.hide.textconv=true";
       const options = source === "git -c" ? ["-c", setting] : [];
       if (source === "git config") git("config", ...setting.split("="));
@@ -237,7 +237,7 @@ describe.skipIf(!hasGitleaks)("secret-guard.sh", { timeout: 30_000 }, () => {
     expect(guard("range", "v1", "origin/main").status).toBe(1);
   });
 
-  it("reads the message of a tag wrapped in another tag", () => {
+  it("checks the message of a nested annotated tag", () => {
     git("tag", "-a", "inner", "-m", `release ${fakeToken()}`);
     git("tag", "-a", "outer", "-m", "wrapper", "inner");
 
@@ -259,7 +259,7 @@ describe.skipIf(!hasGitleaks)("secret-guard.sh", { timeout: 30_000 }, () => {
   });
 
   it.each(localOnlyFiles)(
-    "refuses to push %s even after it is deleted",
+    "refuses to push a history that contains %s",
     (file) => {
       stage(file, "placeholder\n");
       commit("add file");
@@ -284,37 +284,140 @@ describe.skipIf(!hasGitleaks)("secret-guard.sh", { timeout: 30_000 }, () => {
     expect(remoteRefs()).toContain(git("rev-parse", "HEAD").trim());
   });
 
-  it.each(["an orphan branch", "a branch with only its own pre-commit hook"])(
-    "checks commits and pushes on %s after the hooks are installed",
-    (branch) => {
-      fs.rmSync(path.join(repo, ".git/hooks"), { recursive: true });
-      for (const installer of [husky, hookInstaller]) {
-        const installed = run(process.execPath, [installer]);
-        expect(installed.status, installed.output).toBe(0);
-      }
-      git("switch", "--quiet", "--orphan", "old");
-      if (branch !== "an orphan branch") {
-        stage(".husky/pre-commit", "true\n");
-      }
-      stage("a.txt", `token = "${fakeToken()}"\n`);
-      const before = remoteRefs();
-
-      const committed = run("git", ["commit", "-m", "add file"]);
+  it.each([
+    ["content", "a.txt", `token = "${fakeToken()}"\n`, "possible secret"],
+    ["file names", "prod.env", "placeholder\n", "  prod.env\n"],
+  ])(
+    "checks the %s of a first commit with log.showRoot=false",
+    (_, file, content, report) => {
+      git("config", "log.showRoot", "false");
+      git("switch", "--quiet", "--orphan", "other");
+      stage(file, content);
       commit("add file");
-      const pushed = run("git", ["push", "origin", "old"]);
+      git("rm", "--quiet", file);
+      commit("remove file");
+
+      const result = guard("range", "HEAD");
+
+      expect(result.status, result.output).toBe(1);
+      expect(result.output).toContain(report);
+    }
+  );
+
+  describe("installed in a clone", () => {
+    const runInstaller = (installer: string) => {
+      const result = run(process.execPath, [installer]);
+      expect(result.status, result.output).toBe(0);
+    };
+
+    beforeEach(() => {
+      fs.rmSync(path.join(repo, ".git/hooks"), { recursive: true });
+      runInstaller(husky);
+      runInstaller(hookInstaller);
+    });
+
+    it.each(["an orphan branch", "a branch with only its own pre-commit hook"])(
+      "checks commits and pushes on %s",
+      (branch) => {
+        // Husky alone, as run by npm install on a branch without the check.
+        runInstaller(husky);
+        git("switch", "--quiet", "--orphan", "old");
+        if (branch !== "an orphan branch") {
+          stage(".husky/pre-commit", "true\n");
+        }
+        stage("a.txt", `token = "${fakeToken()}"\n`);
+        const before = remoteRefs();
+
+        const committed = run("git", ["commit", "-m", "add file"]);
+        commit("add file");
+        const pushed = run("git", ["push", "origin", "old"]);
+
+        expect(committed.output).toContain("possible secret");
+        expect(committed.status).not.toBe(0);
+        expect(pushed.output).toContain("possible secret");
+        expect(pushed.status).not.toBe(0);
+        expect(remoteRefs()).toBe(before);
+
+        git("reset", "--quiet", "--hard", "origin/main");
+        stage("notes.txt", "nothing private\n");
+        git("commit", "--quiet", "-m", "add notes");
+        git("push", "--quiet", "origin", "old");
+      }
+    );
+
+    it("checks commits in a new linked worktree", () => {
+      const worktree = path.join(dir, "worktree");
+      git("worktree", "add", "--quiet", "-b", "other", worktree);
+      fs.writeFileSync(
+        path.join(worktree, "a.txt"),
+        `token = "${fakeToken()}"\n`
+      );
+      git("-C", worktree, "add", "a.txt");
+
+      const committed = run("git", ["-C", worktree, "commit", "-m", "add"]);
 
       expect(committed.output).toContain("possible secret");
       expect(committed.status).not.toBe(0);
-      expect(pushed.output).toContain("possible secret");
+    });
+
+    it("checks a merge commit", () => {
+      git("switch", "--quiet", "-c", "other");
+      stage("a.txt", `token = "${fakeToken()}"\n`);
+      commit("add file");
+      git("switch", "--quiet", "main");
+
+      const merged = run("git", ["merge", "--no-ff", "--no-edit", "other"]);
+
+      expect(merged.output).toContain("possible secret");
+      expect(merged.status).not.toBe(0);
+    });
+
+    it.each([".husky", ".git/hooks"])(
+      "runs the repository's own hooks from %s",
+      (location) => {
+        if (location === ".git/hooks") {
+          git("config", "--unset", "core.hooksPath");
+        }
+        const hooks = {
+          "pre-commit": "echo ran >committed.txt",
+          "commit-msg": 'cat "$1" >message.txt',
+          "pre-push": '{ echo "$1"; cat; } >pushed.txt',
+        };
+        fs.mkdirSync(path.join(repo, location), { recursive: true });
+        for (const [name, body] of Object.entries(hooks)) {
+          fs.writeFileSync(
+            path.join(repo, location, name),
+            `#!/bin/sh\n${body}\n`,
+            { mode: 0o755 }
+          );
+        }
+        stage("notes.txt", "nothing private\n");
+
+        git("commit", "--quiet", "-m", "add notes");
+        git("push", "--quiet", "origin", "main");
+
+        const read = (file: string) =>
+          fs.readFileSync(path.join(repo, file), "utf-8");
+        expect(read("committed.txt")).toBe("ran\n");
+        expect(read("message.txt")).toBe("add notes\n");
+        expect(read("pushed.txt")).toMatch(/^origin\nrefs\/heads\/main /);
+      }
+    );
+
+    it("refuses commits and pushes when the installed check cannot run", () => {
+      fs.rmSync(path.join(repo, ".git/secret-guard/secret-guard.sh"));
+      const before = remoteRefs();
+      stage("notes.txt", "nothing private\n");
+
+      const committed = run("git", ["commit", "-m", "add notes"]);
+      commit("add notes");
+      const pushed = run("git", ["push", "origin", "main"]);
+
+      expect(committed.status).not.toBe(0);
       expect(pushed.status).not.toBe(0);
       expect(remoteRefs()).toBe(before);
-
-      git("reset", "--quiet", "--hard", "origin/main");
-      stage("notes.txt", "nothing private\n");
-      git("commit", "--quiet", "-m", "add notes");
-      git("push", "--quiet", "origin", "old");
-    }
-  );
+    });
+  });
 
   it("allows a commit that stops tracking a local-only file", () => {
     stage("credentials.json", "placeholder\n");

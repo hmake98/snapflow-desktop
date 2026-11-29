@@ -1,14 +1,15 @@
 #!/bin/sh
-# Keeps secrets out of commits and pushes. Run by the Husky hooks and by CI.
+# Checks commits and pushes for secrets. Run by the clone's Git hooks and by CI.
 #
 #   secret-guard.sh staged                 scan the staged changes
 #   secret-guard.sh push <remote>          check the refs git lists on pre-push stdin
 #   secret-guard.sh range <tip> [<base>]   check <tip> and its commits after <base>
 set -u
 
-# Replacement refs are not pushed, so scan the objects that actually are.
+# Scan the original objects, which are what a push sends. The settings give plain
+# diffs that include the first commit of a history.
 export GIT_NO_REPLACE_OBJECTS=1
-export GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'color.diff=false'"
+export GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'color.diff=false' 'log.showroot=true'"
 
 fail() {
   echo "secret-guard: $*" >&2
@@ -34,7 +35,7 @@ scan() {
     printf '%s\n' "$output" >&2
     fail "blocked: gitleaks found a possible secret in $what (listed above, value hidden). Remove it and try again. See docs/secrets.md."
   fi
-  # gitleaks can exit 0 after the git command it runs has failed, leaving content unscanned.
+  # A scan is complete only if gitleaks exits 0 and logs no error.
   if [ "$status" -ne 0 ] || printf '%s\n' "$output" | grep -Eq ' (ERR|FTL) '; then
     printf '%s\n' "$output" >&2
     fail "blocked: gitleaks could not finish the scan (see above). See docs/secrets.md."
@@ -76,8 +77,7 @@ check() {
   git rev-parse --quiet --verify "$tip^{commit}" >/dev/null ||
     fail "blocked: $label does not point to a commit that can be checked."
 
-  # Both the files in the ref and the files in each new commit: a file that was
-  # added and later deleted is still part of what gets pushed.
+  # Check the files in the ref and the files in each new commit.
   git ls-tree -r -z --full-tree --name-only "$tip" >"$list" ||
     fail "blocked: cannot list the files in $label."
   git log -z --format= --name-only --diff-filter=d --diff-merges=first-parent "$tip" "$@" -- >>"$list" ||
@@ -85,11 +85,11 @@ check() {
 
   refuse_local_only_files "$label"
 
-  # gitleaks splits these on spaces, so there must be no empty argument. The final
-  # "--" keeps a branch such as main from being read as the main/ directory.
+  # gitleaks splits these on spaces, so pass no empty argument. The final "--"
+  # reads <tip> as a revision even when a directory has the same name.
   scan "the commits of $label" git --log-opts="--diff-merges=first-parent --no-ext-diff --no-textconv $tip${*:+ $*} --" .
 
-  # Patches do not include commit messages, and an annotated tag has its own.
+  # Check commit messages and annotated tag messages.
   git log --no-show-signature --encoding=UTF-8 --format='commit message:%n%B' "$tip" "$@" -- >"$list" ||
     fail "blocked: cannot read the commit messages in $label."
   object=$tip
@@ -107,8 +107,8 @@ case ${1:-} in
     git diff --cached --name-only -z --diff-filter=d >"$list" ||
       fail "blocked: cannot list the staged files."
     refuse_local_only_files "this commit"
-    # gitleaks reads "git diff", which runs textconv filters and takes no option from
-    # here to stop it, so make every configured filter pass the content through.
+    # Scan file content as staged: set every textconv filter that gitleaks' "git diff"
+    # may run to pass content through.
     git config --name-only --get-regexp '^diff\..*\.textconv$' >"$list"
     while IFS= read -r key; do
       key=$(printf '%s\n' "$key" | LC_ALL=C sed "s/'/'\\\\''/g")

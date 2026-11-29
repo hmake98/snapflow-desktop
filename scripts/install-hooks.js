@@ -1,36 +1,53 @@
-// Runs after husky. Husky skips a hook that the checked-out files do not have, so
-// older and orphan branches would go unchecked. A copy of the secret check is kept
-// in the untracked .husky/_ folder, which stays in place when branches change.
+// Runs after husky. Installs the secret check in the clone's Git directory, where it
+// applies to every branch and worktree. core.hooksPath is set in an included config
+// file, which takes precedence over the value husky writes.
+const { execFileSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 
-const hooksDir = path.join(".husky", "_");
+// The hooks husky provides, each of which is passed on to the repository's own.
+const hooks = [
+  "applypatch-msg",
+  "commit-msg",
+  "post-applypatch",
+  "post-checkout",
+  "post-commit",
+  "post-merge",
+  "post-rewrite",
+  "pre-applypatch",
+  "pre-auto-gc",
+  "pre-commit",
+  "pre-merge-commit",
+  "pre-push",
+  "pre-rebase",
+  "prepare-commit-msg",
+];
 
-const hooks = {
-  "pre-commit": "staged",
-  "pre-push": 'push "$1"',
-};
+const git = (...args) =>
+  execFileSync("git", args, { encoding: "utf-8" }).trim();
 
-if (fs.existsSync(path.join(hooksDir, "h"))) {
-  fs.copyFileSync(
-    path.join(__dirname, "secret-guard.sh"),
-    path.join(hooksDir, "secret-guard.sh")
+if (fs.existsSync(".git")) {
+  const dir = path.resolve(
+    git("rev-parse", "--git-common-dir"),
+    "secret-guard"
   );
+  const install = (source, name) =>
+    fs.copyFileSync(path.join(__dirname, source), path.join(dir, name));
 
-  for (const [name, args] of Object.entries(hooks)) {
-    // husky's init.sh is where users extend PATH, which gitleaks may need.
-    fs.writeFileSync(
-      path.join(hooksDir, name),
-      `#!/usr/bin/env sh
-d=$(dirname "$0")
-if [ ! -f scripts/secret-guard.sh ] || [ ! -f .husky/${name} ]; then
-  i="\${XDG_CONFIG_HOME:-$HOME/.config}/husky/init.sh"
-  [ -f "$i" ] && . "$i"
-  sh "$d/secret-guard.sh" ${args} || exit 1
-fi
-. "$d/h"
-`,
-      { mode: 0o755 }
-    );
+  fs.mkdirSync(dir, { recursive: true });
+  install("secret-guard.sh", "secret-guard.sh");
+  for (const name of hooks) {
+    install("clone-hook.sh", name);
+    fs.chmodSync(path.join(dir, name), 0o755);
   }
+
+  git("config", "--file", path.join(dir, "config"), "core.hooksPath", dir);
+  git(
+    "config",
+    "--local",
+    "--replace-all",
+    "include.path",
+    "secret-guard/config",
+    "^secret-guard/config$"
+  );
 }
