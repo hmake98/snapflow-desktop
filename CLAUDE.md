@@ -11,7 +11,6 @@ Always loaded — keep this short and universal. Anything specific to `main/` or
 - **UI:** Next.js (renderer process), Tailwind CSS, Radix UI, Framer Motion, Konva (annotation canvas).
 - **State:** Zustand (`renderer/store/useStore.ts`).
 - **Database / Auth / Storage:** none — no server and no sign-in; data stays on the computer in electron-store files (`main/data/`, ADR-0007).
-- **AI provider SDKs:** `@anthropic-ai/sdk`, `openai` (Anthropic, OpenAI, Groq, Gemini — routed through `main/services/ai.ts`).
 
 ## Layout
 

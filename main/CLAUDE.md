@@ -1,6 +1,6 @@
 # `main/` — Electron main process
 
-Loads automatically when Claude reads a file under `main/`. Covers `main.ts` (lifecycle, 99 IPC handlers, tray menu — renamed from `background.ts`), `preload.ts`, `services/`, `utils/`, `helpers/`.
+Loads automatically when Claude reads a file under `main/`. Covers `main.ts` (lifecycle, 89 IPC handlers, tray menu — renamed from `background.ts`), `preload.ts`, `services/`, `utils/`, `helpers/`.
 
 Full channel list and service inventory are in the imported files below — read them when you need the exact channel/file, not this summary.
 
@@ -25,7 +25,7 @@ ipcMain.handle("namespace:action", async (_, { param1, param2 }) => {
 });
 ```
 
-- **Namespace prefix required** — 19 existing namespaces, see `docs/ipc-map.md`. Don't invent a new one without checking an existing one is actually wrong for the job.
+- **Namespace prefix required** — 18 existing namespaces, see `docs/ipc-map.md`. Don't invent a new one without checking an existing one is actually wrong for the job.
 - **Return shape is always `{ success, data?, error? }`.** Renderer callers rely on this — never return raw values.
 - **Wrap the entire handler body in try/catch.** No exception leaks across the IPC boundary.
 - **Business logic lives in services**, not the handler — the handler is a thin adapter.
@@ -76,12 +76,6 @@ Nextron bundles `main.ts` into `app/main.js` (per `package.json` `"main": "app/m
 - **GitHub:** device flow (`githubService.startDeviceFlow` / `waitForDeviceToken`), which needs only the public `GITHUB_CLIENT_ID` (read from the environment, then the ID embedded at build time by `nextron.config.js`; development runs also read it from the project `.env`, `utils/dev-env.ts`). Without it, the user pastes a personal access token (`connector:github-use-token`). No client secret is shipped.
 - **Zoho:** each user enters their own Zoho app's client ID and secret (`connector:set-zoho-app`, stored encrypted by `trackerApps`). Sign-in returns to `http://localhost:3000/auth/zoho/callback` (`utils/callback-server.ts`).
 - Images go straight into the tracker: committed to the GitHub repository and linked from the issue; attached to a new Zoho bug as files (`zohoService.attachFile`, untested against a live portal, so a failure is reported in the sync message and the bug is kept).
-
-## AI provider config
-
-- Provider routing in `services/ai.ts`. `Provider = "groq" | "openai" | "gemini" | "anthropic"`.
-- User-entered API keys live in `ai.ts`'s own electron-store (`snapflow-ai-settings`) via `setApiKey`/`getMaskedKey`/`clearApiKey`, encrypted with `safeStorage` through `utils/secret-box.ts` (plaintext keys from older versions are encrypted on first read). Connector tokens and the user's Zoho app details are kept separately (`data/tracker-apps.ts`). Never log any kind of key.
-- IPC surface: `ai:*` (see `docs/ipc-map.md`).
 
 ## Auto-updates
 
