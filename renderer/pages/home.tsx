@@ -34,11 +34,7 @@ import { AppShell } from "../components/layout";
 import { useSyncQueue } from "../hooks/useSyncQueue";
 import { activateWorkspace } from "../utils/active-workspace";
 import type { Issue } from "../types";
-
-// A Snap is a Session if type says so, or (for rows created before the
-// type field was fixed to distinguish them) if sessionData is present.
-const isSessionSnap = (issue: Issue): boolean =>
-  issue.type === "session" || !!issue.sessionData;
+import { filterAndSortSnaps, isSessionSnap } from "../utils/snap-library";
 
 // ─── BugReport (mirrors main/services/ai.ts) ──────────────────────────────────
 
@@ -107,8 +103,8 @@ export default function HomePage() {
   const [statusFilter, setStatusFilter] = useState<"all" | "github" | "zoho">(
     "all"
   );
-  const [sortBy, setSortBy] = useState<"date" | "name">("name");
-  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
+  const [sortBy, setSortBy] = useState<"date" | "name">("date");
+  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   // Tracks whether persisted prefs have been hydrated from disk. We don't
   // want to persist setter calls that fire from defaults during the first
@@ -588,54 +584,14 @@ export default function HomePage() {
     new Set(issues.flatMap((issue) => issue.tags || []))
   ).sort();
 
-  const filteredIssues = issues
-    .filter((issue) => {
-      const isSession = isSessionSnap(issue);
-      const matchesFilter =
-        filter === "all" ||
-        (filter === "session" && isSession) ||
-        (filter === "screenshot" && !isSession);
-
-      const hasGitHubSync = issue.syncedTo?.some(
-        (s) => s.platform === "github"
-      );
-      const hasZohoSync = issue.syncedTo?.some((s) => s.platform === "zoho");
-
-      const matchesStatusFilter =
-        statusFilter === "all" ||
-        (statusFilter === "github" && hasGitHubSync) ||
-        (statusFilter === "zoho" && hasZohoSync);
-
-      const matchesSearch =
-        searchQuery === "" ||
-        issue.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        issue.id.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchesTagsFilter =
-        tagsFilter.length === 0 ||
-        (issue.tags && tagsFilter.some((tag) => issue.tags?.includes(tag)));
-      return (
-        matchesFilter &&
-        matchesStatusFilter &&
-        matchesSearch &&
-        matchesTagsFilter
-      );
-    })
-    .sort((a, b) => {
-      if (sortBy === "date") {
-        const dateA = new Date(a.timestamp).getTime();
-        const dateB = new Date(b.timestamp).getTime();
-        return sortOrder === "asc" ? dateA - dateB : dateB - dateA;
-      } else {
-        // Sort by name
-        const nameA = a.title.toLowerCase();
-        const nameB = b.title.toLowerCase();
-        if (sortOrder === "asc") {
-          return nameA.localeCompare(nameB);
-        } else {
-          return nameB.localeCompare(nameA);
-        }
-      }
-    });
+  const filteredIssues = filterAndSortSnaps(issues, {
+    type: filter,
+    status: statusFilter,
+    search: searchQuery,
+    tags: tagsFilter,
+    sortBy,
+    sortOrder,
+  });
 
   // Pagination calculations
   const totalPages = Math.ceil(filteredIssues.length / itemsPerPage);

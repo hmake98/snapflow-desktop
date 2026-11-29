@@ -113,7 +113,10 @@ vi.mock("../../main/helpers", () => ({
     };
   },
 }));
-vi.mock("../../main/utils/callback-server", () => ({
+vi.mock("../../main/utils/callback-server", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../main/utils/callback-server")
+  >()),
   CallbackServer: class {
     ensureListening = mocks.ensureListening;
   },

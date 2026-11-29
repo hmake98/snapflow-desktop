@@ -25,6 +25,11 @@ vi.mock("fs", () => ({
   default: { readFileSync: () => Buffer.from("image") },
 }));
 
+vi.mock("../../../main/utils/secret-box", () => ({
+  encryptSecret: (text: string) => `enc(${text})`,
+  decryptSecret: (text: string) => text.slice(4, -1),
+}));
+
 vi.mock("../../../main/utils/storage", () => ({
   storageManager: { isLibraryFile: () => true },
 }));

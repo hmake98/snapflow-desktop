@@ -18,6 +18,11 @@ const calls = vi.hoisted(() => ({
 
 vi.mock("electron", () => ({
   app: { getPath: vi.fn() },
+  safeStorage: {
+    isEncryptionAvailable: () => true,
+    encryptString: (text: string) => Buffer.from(text),
+    decryptString: (buf: Buffer) => buf.toString(),
+  },
   clipboard: { write: calls.copy, writeText: calls.copyText },
   nativeImage: {
     createFromPath: () => ({

@@ -97,7 +97,7 @@ If GitHub login stops working, check the Supabase Dashboard, not the keychain-se
 ## AI provider config
 
 - Provider routing in `services/ai.ts`. `Provider = "groq" | "openai" | "gemini" | "anthropic"`.
-- User-entered API keys live in `ai.ts`'s own electron-store (`snapflow-ai-settings`) via `setApiKey`/`getMaskedKey`/`clearApiKey` — **plaintext electron-store, not `safeStorage`-encrypted.** Don't confuse this with `utils/secure-config.ts` (`secureConfig`), which only holds the app's own bundled bootstrap secrets (Supabase/GitHub/Zoho client credentials), never per-user data. Never log either kind of key.
+- User-entered API keys live in `ai.ts`'s own electron-store (`snapflow-ai-settings`) via `setApiKey`/`getMaskedKey`/`clearApiKey`, encrypted with `safeStorage` through `utils/secret-box.ts` (plaintext keys from older versions are encrypted on first read). Don't confuse this with `utils/secure-config.ts` (`secureConfig`), which only holds the app's own bundled bootstrap secrets (Supabase/GitHub/Zoho client credentials), never per-user data. Never log either kind of key.
 - IPC surface: `ai:*` (see `docs/ipc-map.md`).
 
 ## Auto-updates

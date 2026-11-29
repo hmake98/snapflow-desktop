@@ -55,7 +55,7 @@ export class GitHubService {
   /**
    * Generate GitHub OAuth authorization URL
    */
-  getAuthUrl(): string {
+  getAuthUrl(state: string): string {
     if (!this.clientId) {
       throw new Error("GITHUB_CLIENT_ID environment variable not set");
     }
@@ -70,7 +70,7 @@ export class GitHubService {
       redirect_uri: this.redirectUri,
       scope: scopes,
       allow_signup: "true",
-      state: this.generateState(),
+      state,
     });
 
     const url = `${this.authBaseUrl}/authorize?${params.toString()}`;
@@ -243,12 +243,6 @@ export class GitHubService {
   /**
    * Generate a random state string for CSRF protection
    */
-  private generateState(): string {
-    return (
-      Math.random().toString(36).substring(2, 15) +
-      Math.random().toString(36).substring(2, 15)
-    );
-  }
 }
 
 export const githubService = new GitHubService();

@@ -6,7 +6,7 @@ import { getSupabase } from "../utils/supabase";
 import { storageManager } from "../utils/storage";
 import log from "electron-log";
 import { customAlphabet } from "nanoid";
-import { zohoService } from "./zoho";
+import { isZohoAccountsServer, zohoService } from "./zoho";
 import type {
   Connector,
   GitHubConnectorConfig,
@@ -819,7 +819,8 @@ export class ConnectorService {
 
       // If we don't have accountsServer but have apiDomain, construct it
       if (!accountsServerUrl && apiDomain) {
-        accountsServerUrl = `https://accounts.${apiDomain}`;
+        const derived = `https://accounts.${apiDomain}`;
+        if (isZohoAccountsServer(derived)) accountsServerUrl = derived;
       }
 
       // Set the service with proper values

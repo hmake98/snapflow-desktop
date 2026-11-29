@@ -37,6 +37,37 @@ export interface ZohoTokens {
   apiDomain?: string;
 }
 
+// Zoho's regional accounts servers; a sign-in may name any of these.
+const ZOHO_ACCOUNTS_HOSTS = new Set([
+  "accounts.zoho.com",
+  "accounts.zoho.eu",
+  "accounts.zoho.in",
+  "accounts.zoho.com.au",
+  "accounts.zoho.com.cn",
+  "accounts.zoho.jp",
+  "accounts.zoho.sa",
+  "accounts.zoho.uk",
+  "accounts.zohocloud.ca",
+]);
+
+export function isZohoAccountsServer(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === "https:" &&
+      ZOHO_ACCOUNTS_HOSTS.has(url.hostname) &&
+      !url.port &&
+      !url.username &&
+      !url.password &&
+      (url.pathname === "" || url.pathname === "/") &&
+      !url.search &&
+      !url.hash
+    );
+  } catch {
+    return false;
+  }
+}
+
 export class ZohoService {
   private readonly redirectUri = "http://localhost:3000/auth/zoho/callback";
   private authBaseUrl = "https://accounts.zoho.com/oauth/v2";
@@ -48,6 +79,12 @@ export class ZohoService {
    * This is needed because Zoho uses region-specific OAuth servers
    */
   setAccountsServer(accountsServerUrl: string, _apiDomain?: string): void {
+    if (!isZohoAccountsServer(accountsServerUrl)) {
+      throw new Error(
+        "Zoho returned an unrecognised accounts server. Reconnect Zoho in Settings."
+      );
+    }
+    accountsServerUrl = new URL(accountsServerUrl).origin;
     this.accountsServer = accountsServerUrl;
     this.authBaseUrl = `${accountsServerUrl}/oauth/v2`;
 
@@ -90,7 +127,7 @@ export class ZohoService {
   /**
    * Generate Zoho OAuth authorization URL
    */
-  getAuthUrl(): string {
+  getAuthUrl(state: string): string {
     if (!this.clientId) {
       throw new Error("ZOHO_CLIENT_ID environment variable not set");
     }
@@ -112,6 +149,7 @@ export class ZohoService {
       redirect_uri: this.redirectUri,
       access_type: "offline",
       prompt: "consent",
+      state,
     });
 
     const url = `${this.authBaseUrl}/auth?${params.toString()}`;

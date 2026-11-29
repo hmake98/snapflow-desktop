@@ -10,14 +10,32 @@ const envPath = path.join(__dirname, "..", ".env");
 const KEYS = [
   "SUPABASE_URL",
   "SUPABASE_ANON_KEY",
-  "SUPABASE_SERVICE_ROLE_KEY",
   "GITHUB_CLIENT_ID",
   "GITHUB_CLIENT_SECRET",
 ];
 // Zoho is optional — the app disables Zoho sync when these are absent.
 const OPTIONAL_KEYS = ["ZOHO_CLIENT_ID", "ZOHO_CLIENT_SECRET"];
 
-if (fs.existsSync(out)) process.exit(0);
+// Server-only credentials must never be packaged into an installer.
+const FORBIDDEN_KEYS = ["SUPABASE_SERVICE_ROLE_KEY"];
+
+if (fs.existsSync(out)) {
+  let existing;
+  try {
+    existing = JSON.parse(fs.readFileSync(out, "utf-8"));
+  } catch {
+    console.error("make-bootstrap: resources/app-bootstrap.json is not JSON.");
+    process.exit(1);
+  }
+  const forbidden = FORBIDDEN_KEYS.filter((k) => k in existing);
+  if (forbidden.length) {
+    console.error(
+      `make-bootstrap: resources/app-bootstrap.json must not contain ${forbidden.join(", ")}; remove it and build again.`
+    );
+    process.exit(1);
+  }
+  process.exit(0);
+}
 if (!fs.existsSync(envPath)) {
   console.error(
     "make-bootstrap: no resources/app-bootstrap.json and no .env — packaged app would have no credentials."
