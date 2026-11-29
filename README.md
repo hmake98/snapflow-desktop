@@ -52,7 +52,7 @@ A **snap** is one saved capture, either a screenshot or a session. See [CONTEXT.
 
 | Requirement                                              | Notes                                                                                        |
 | -------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Node.js                                                  | `^22.22.1`, `^24.0.0`, or `>=26.0.0`. [`.nvmrc`](.nvmrc) selects 24, as in CI.               |
+| Node.js                                                  | `^22.22.2`, `^24.15.0`, or `>=26.0.0`. [`.nvmrc`](.nvmrc) selects 24, as in CI.              |
 | npm                                                      | Dependencies are locked in `package-lock.json`.                                              |
 | GitHub OAuth app with device flow                        | Optional, for "Sign in with GitHub". Without it, paste a GitHub token instead.               |
 | [gitleaks](https://github.com/gitleaks/gitleaks)         | For contributing: commits and pushes are refused without it. See [secrets](docs/secrets.md). |

@@ -4,9 +4,9 @@ One line per service. Line counts as of last index update. **Use this to pick a 
 
 | Service file | Lines | Class / singleton | Responsibility |
 | ------------------------ | ----- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------- |
-| `capture.ts` | 584 | `CaptureService` extends `EventEmitter` | Screenshots (full screen, all screens, specific screen, active window, selected region). macOS permission handling. |
+| `capture.ts` | 597 | `CaptureService` extends `EventEmitter` | Screenshots (full screen, all screens, specific screen, active window, selected region). macOS permission handling. |
 | `capture-overlays.ts` | 194 | `CaptureOverlayService` / `captureOverlayService` | Full-screen overlay windows for area and window picking; Escape-to-cancel. |
-| `clipboard.ts` | 132 | `ClipboardService` / `clipboardService` | Paste-as-bug snap creation from clipboard images. |
+| `clipboard.ts` | 160 | `ClipboardService` / `clipboardService` | Paste-as-bug snap creation from clipboard images. |
 | `connectors.ts` | 1213 | `ConnectorService` / `connectorService` | CRUD for GitHub + Zoho connector configs per workspace, kept on the computer; tokens kept apart, encrypted (`withoutSecrets` strips them for the renderer). Tracker record create, update, and removal; images go into the tracker itself. |
 | `debug-collector/` (dir) | — | — | Session capture for bug reports: timeline, snapshots, screenshots. See `collector:*` IPC channels. |
 | `github.ts` | 242 | `GitHubService` / `githubService` | GitHub device-flow sign-in (public client ID only), repo/user fetch. |

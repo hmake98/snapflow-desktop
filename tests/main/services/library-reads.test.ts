@@ -20,6 +20,7 @@ vi.mock("electron", () => ({
     decryptString: (buf: Buffer) => buf.toString(),
   },
   clipboard: { write: calls.copy, writeText: calls.copyText },
+  ClipboardItem: class {},
   nativeImage: {
     createFromPath: () => ({
       isEmpty: () => false,
@@ -86,14 +87,22 @@ describe("GitHub attachments", () => {
 });
 
 describe("copying a bug report", () => {
-  it("attaches an image from the library", () => {
-    clipboardService.copyBugReport({ id: "1", title: "Bug", filePath: saved });
+  it("attaches an image from the library", async () => {
+    await clipboardService.copyBugReport({
+      id: "1",
+      title: "Bug",
+      filePath: saved,
+    });
 
     expect(calls.copy).toHaveBeenCalledOnce();
   });
 
-  it("copies only the text for a file outside the library", () => {
-    clipboardService.copyBugReport({ id: "1", title: "Bug", filePath: other });
+  it("copies only the text for a file outside the library", async () => {
+    await clipboardService.copyBugReport({
+      id: "1",
+      title: "Bug",
+      filePath: other,
+    });
 
     expect(calls.copy).not.toHaveBeenCalled();
     expect(calls.copyText).toHaveBeenCalledWith("Bug: Bug");

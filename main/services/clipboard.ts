@@ -1,4 +1,4 @@
-import { clipboard, nativeImage } from "electron";
+import { clipboard, ClipboardItem, nativeImage } from "electron";
 import log from "electron-log";
 import { storageManager } from "../utils/storage";
 
@@ -115,7 +115,7 @@ export class ClipboardService {
     return parts.join("\n");
   }
 
-  copyBugReport(snap: Snap): string {
+  async copyBugReport(snap: Snap): Promise<string> {
     const message = this.generateBugMessage(snap);
 
     // Always try to embed the screenshot image directly in clipboard.
@@ -126,13 +126,21 @@ export class ClipboardService {
         if (storageManager.isLibraryFile(snap.filePath)) {
           const image = nativeImage.createFromPath(snap.filePath);
           if (!image.isEmpty()) {
-            const base64 = image.toPNG().toString("base64");
-            const html = this.buildHtmlMessage(snap, base64);
+            const png = image.toPNG();
+            const html = this.buildHtmlMessage(snap, png.toString("base64"));
             // Write all three formats:
             // - image: Slack picks this and shows it as an attachment
             // - html:  Teams/Notion pick this and render text + embedded image
             // - text:  plain text fallback for text-only fields
-            clipboard.write({ text: message, html, image });
+            await clipboard.write([
+              new ClipboardItem({
+                "text/plain": message,
+                "text/html": html,
+                "image/png": new Blob([new Uint8Array(png)], {
+                  type: "image/png",
+                }),
+              }),
+            ]);
             return message;
           }
         }
@@ -144,7 +152,7 @@ export class ClipboardService {
       }
     }
 
-    clipboard.writeText(message);
+    await clipboard.writeText(message);
     return message;
   }
 }

@@ -3,6 +3,7 @@ import {
   desktopCapturer,
   BrowserWindow,
   clipboard,
+  ClipboardItem,
   DesktopCapturerSource,
   nativeImage,
   systemPreferences,
@@ -16,6 +17,18 @@ import {
   type Size,
 } from "../utils/capture-geometry";
 import { EventEmitter } from "events";
+
+async function copyPngToClipboard(png: Buffer): Promise<void> {
+  try {
+    await clipboard.write([
+      new ClipboardItem({
+        "image/png": new Blob([new Uint8Array(png)], { type: "image/png" }),
+      }),
+    ]);
+  } catch (error) {
+    log.warn("[Capture] Failed to copy capture to clipboard:", error);
+  }
+}
 
 interface CaptureOptions {
   mode: "fullscreen" | "window" | "region" | "all-screens" | "specific-screen";
@@ -210,7 +223,7 @@ export class CaptureService extends EventEmitter {
         const croppedImage = image.crop(cropRect);
         const regionBuffer = croppedImage.toPNG();
 
-        clipboard.writeImage(croppedImage);
+        await copyPngToClipboard(regionBuffer);
         return {
           dataUrl: `data:image/png;base64,${regionBuffer.toString("base64")}`,
           buffer: regionBuffer,
@@ -220,7 +233,7 @@ export class CaptureService extends EventEmitter {
       // Fullscreen or window capture — buffer already fetched in the retry loop above
 
       // Copy to clipboard
-      clipboard.writeImage(source.thumbnail);
+      await copyPngToClipboard(buffer);
 
       const dataUrl = `data:image/png;base64,${buffer.toString("base64")}`;
 
@@ -375,7 +388,7 @@ export class CaptureService extends EventEmitter {
           height: only.physicalHeight,
         });
         const buffer = img.toPNG();
-        clipboard.writeImage(img);
+        await copyPngToClipboard(buffer);
         return {
           dataUrl: `data:image/png;base64,${buffer.toString("base64")}`,
           buffer,
@@ -417,7 +430,7 @@ export class CaptureService extends EventEmitter {
       });
 
       const buffer = stitched.toPNG();
-      clipboard.writeImage(stitched);
+      await copyPngToClipboard(buffer);
 
       return {
         dataUrl: `data:image/png;base64,${buffer.toString("base64")}`,
@@ -533,7 +546,7 @@ export class CaptureService extends EventEmitter {
         );
       }
 
-      clipboard.writeImage(image);
+      await copyPngToClipboard(buffer);
 
       return {
         dataUrl: `data:image/png;base64,${buffer.toString("base64")}`,
