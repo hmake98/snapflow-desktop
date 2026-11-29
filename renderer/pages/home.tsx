@@ -344,10 +344,10 @@ export default function HomePage() {
 
   const loadData = async () => {
     // loadData's job is auth/onboarding checks + workspace bootstrap.
-    // Snap fetching is delegated entirely to loadSnapsForWorkspace, which is
-    // triggered by the activeWorkspace?.id effect above. This prevents the
-    // double-fetch that used to happen when _app.tsx pre-populated the store
-    // before home.tsx mounted.
+    // Snap fetching is delegated entirely to loadSnapsForWorkspace, which the
+    // activeWorkspace?.id effect above triggers; it is called here only when no
+    // workspace is open. This prevents the double-fetch that used to happen when
+    // _app.tsx pre-populated the store before home.tsx mounted.
     const accountChanged = watchAccount();
     try {
       const [userResult, onboardingResult, wsResult] = await Promise.all([
