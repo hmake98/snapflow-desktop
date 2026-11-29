@@ -2,7 +2,7 @@ import type { QueuedSync } from "../store/useStore";
 
 const STORAGE_KEY = "snapflow-tracker-sync-queue";
 
-/** GitHub and Zoho filings; cloud sync is not kept across restarts. */
+/** GitHub and Zoho filings, the only queued syncs. */
 export function isTrackerSync(item: QueuedSync): boolean {
   return item.type === "syncIssue" || item.type === "syncIssueToZoho";
 }

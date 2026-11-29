@@ -1,6 +1,5 @@
 import { useEffect, useRef, useCallback } from "react";
 import { useStore, type QueuedSync } from "../store/useStore";
-import { isTrackerSync } from "../utils/tracker-queue";
 
 /**
  * Provides offline-aware sync wrappers and auto-processes the queue when
@@ -76,13 +75,10 @@ export function useSyncQueue(
             }
           }
         } catch (error) {
-          if (isTrackerSync(item)) {
-            trackerFailed(
-              item,
-              error instanceof Error ? error.message : "Sync failed"
-            );
-          }
-          // A cloud sync stays queued and is retried next time online.
+          trackerFailed(
+            item,
+            error instanceof Error ? error.message : "Sync failed"
+          );
         }
       }
     } finally {
