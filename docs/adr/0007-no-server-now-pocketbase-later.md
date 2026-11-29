@@ -22,6 +22,6 @@ A backend comparison (2026-11-29) recommended: run with no server and no sign-in
 
 - No cloud backup and no second-computer sync; team members, invites and the team view are gone until the team backend exists. Back up `~/SnapFlow` and the app's data folder (Time Machine or similar).
 - Connectors made against Supabase are not carried over (they lived in the server); each is connected again on this computer.
-- `GITHUB_CLIENT_ID` is public, so a build embeds the value set in its environment (`nextron.config.js`); the runtime environment and a development `.env` take precedence. A build made without it offers token sign-in only for GitHub. Releases stay switched off.
+- `GITHUB_CLIENT_ID` is public, so a build embeds the value set in its environment (`nextron.config.js`); the runtime environment and a development `.env` take precedence. A build made without it offers token sign-in only for GitHub; release builds take it from the `GITHUB_CLIENT_ID` repository variable (not a secret), which must be set for them to offer GitHub sign-in. Releases stay switched off.
 - Old Zoho bugs and GitHub issues that embedded Supabase image URLs lose those images when the Supabase project is deleted; new records carry their own copies.
 - The database-rules branch and its tests remain the specification for the team backend's access rules.
