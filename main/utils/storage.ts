@@ -1,7 +1,17 @@
 import { app } from "electron";
 import path from "path";
 import fs from "fs/promises";
+import { realpathSync } from "fs";
 import { format } from "date-fns";
+
+function isInside(dirPath: string, target: string): boolean {
+  const relative = path.relative(dirPath, target);
+  return (
+    relative !== "" &&
+    relative.split(path.sep)[0] !== ".." &&
+    !path.isAbsolute(relative)
+  );
+}
 
 export class StorageManager {
   private baseDir: string;
@@ -167,6 +177,29 @@ export class StorageManager {
       }
     }
     if (failure) throw failure;
+  }
+
+  /**
+   * True when `filePath` exists inside the SnapFlow library, in any user's
+   * folder, once links are resolved.
+   */
+  isLibraryFile(filePath: unknown): boolean {
+    if (typeof filePath !== "string" || !path.isAbsolute(filePath)) {
+      return false;
+    }
+    const rootDir = path.resolve(this.getRootDir());
+    // Compared as text first, so a path elsewhere is never looked up on disk.
+    // Letter case is settled below: snapflow:// URLs arrive partly lowercased.
+    const target = path.resolve(filePath);
+    if (!isInside(rootDir.toLowerCase(), target.toLowerCase())) return false;
+    try {
+      return isInside(
+        realpathSync.native(rootDir),
+        realpathSync.native(filePath)
+      );
+    } catch {
+      return false;
+    }
   }
 
   /** Every `Captures/yyyy/MM/dd/<name>` folder, across all user folders. */

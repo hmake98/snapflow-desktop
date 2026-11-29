@@ -23,7 +23,7 @@
 - `ai:set-active-provider`
 - `ai:set-key`
 
-### `app:*` — Window lifecycle + external links (`main/main.ts` directly)
+### `app:*` — Window lifecycle + external links (`main/main.ts`; links via `main/utils/external-links.ts`)
 
 - `app:feature-flags`
 - `app:hide-window`
@@ -86,7 +86,7 @@
 
 - `debug:test-capture`
 
-### `file:*` — Filesystem reads (`main/utils/storage.ts`)
+### `file:*` — Library file reads (`main/utils/file-access.ts`)
 
 - `file:read-image`
 
@@ -162,7 +162,7 @@
 
 No `user:google-signin` channel exists — Google login isn't wired into the app despite CSP/deep-link leftovers; see `main/CLAUDE.md` § Auth + session.
 
-### `util:*` — Misc
+### `util:*` — Misc (`main/utils/external-links.ts`)
 
 - `util:open-external`
 

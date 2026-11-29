@@ -3,6 +3,7 @@ import { createHash } from "crypto";
 import fs from "fs/promises";
 import path from "path";
 import { getSupabase } from "../utils/supabase";
+import { storageManager } from "../utils/storage";
 import log from "electron-log";
 import { customAlphabet } from "nanoid";
 import { zohoService } from "./zoho";
@@ -425,6 +426,11 @@ export class ConnectorService {
     filePath: string,
     issueNumber: number
   ): Promise<string | null> {
+    if (!storageManager.isLibraryFile(filePath)) {
+      log.warn("[GitHub] Screenshot not found in the library:", filePath);
+      return null;
+    }
+
     try {
       const fileBuffer = await fs.readFile(filePath);
       const fileName = path.basename(filePath);

@@ -1,4 +1,5 @@
 import { getSupabase } from "../utils/supabase";
+import { storageManager } from "../utils/storage";
 import { issueService, type Snap } from "./issues";
 import { tenantService } from "./tenant";
 import { workspaceService } from "./workspace";
@@ -219,11 +220,8 @@ export class SyncService {
     }
 
     try {
-      // Check if file exists
-      try {
-        await fs.access(filePath);
-      } catch {
-        log.error(`[Sync] File does not exist: ${filePath}`);
+      if (!storageManager.isLibraryFile(filePath)) {
+        log.error(`[Sync] File not found in the library: ${filePath}`);
         return null;
       }
 
@@ -329,9 +327,6 @@ export class SyncService {
       // Get file data as buffer
       const arrayBuffer = await response.arrayBuffer();
       const buffer = Buffer.from(arrayBuffer);
-
-      // Import storage manager to save the file
-      const { storageManager } = await import("../utils/storage");
 
       // Save to local storage
       const filePath = await storageManager.saveCapture(
