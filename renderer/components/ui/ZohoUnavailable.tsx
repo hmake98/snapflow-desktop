@@ -6,7 +6,8 @@ import {
   TooltipTrigger,
 } from "./Tooltip";
 
-export const ZOHO_UNAVAILABLE_MESSAGE = "Zoho isn't set up in this app.";
+export const ZOHO_UNAVAILABLE_MESSAGE =
+  "Add your Zoho app details in Settings → Connectors to use Zoho.";
 
 // Disabled controls swallow pointer events, so the trigger is a wrapping span.
 export function ZohoUnavailable({

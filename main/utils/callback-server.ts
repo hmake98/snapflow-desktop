@@ -1,7 +1,8 @@
 /**
- * Localhost HTTP server that receives the GitHub and Zoho connector sign-in
- * redirects. The port is part of the redirect URI registered with each
- * provider, so another port cannot be substituted when it is taken.
+ * Localhost HTTP server that receives the Zoho connector sign-in redirect.
+ * The port is part of the redirect URI registered with the user's Zoho app,
+ * so another port cannot be substituted when it is taken. GitHub signs in
+ * with its device flow and needs no redirect.
  */
 
 import crypto from "crypto";
@@ -56,7 +57,7 @@ export class CallbackServer {
   }
 }
 
-export type OAuthProvider = "github" | "zoho";
+export type OAuthProvider = "zoho";
 
 const STATE_TTL_MS = 10 * 60 * 1000;
 
@@ -113,7 +114,6 @@ export function escapeHtml(text: string): string {
 }
 
 const CALLBACK_PATHS: Record<string, OAuthProvider> = {
-  "/auth/github/callback": "github",
   "/auth/zoho/callback": "zoho",
 };
 

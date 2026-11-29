@@ -1,19 +1,12 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { Button } from "../ui/Button";
-import { Avatar } from "../ui/Avatar";
 import { useStore } from "../../store/useStore";
-import type {
-  Workspace,
-  WorkspaceMemberWithUser,
-  UserRole,
-  Tenant,
-} from "../../types";
+import type { Workspace, Tenant } from "../../types";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface WorkspacesSectionProps {
   tenant: Tenant;
-  currentUserId: string;
 }
 
 type ModalMode = "add" | "edit" | null;
@@ -25,265 +18,10 @@ interface WorkspaceFormState {
 
 type ConfirmDeleteState = { id: string; name: string } | null;
 
-const ROLE_LABELS: Record<UserRole, string> = {
-  owner: "Owner",
-  admin: "Admin",
-  member: "Member",
-};
-
-const ROLE_COLORS: Record<UserRole, string> = {
-  owner: "bg-yellow-500/15 text-yellow-400 border-yellow-500/30",
-  admin: "bg-purple-500/15 text-purple-400 border-purple-500/30",
-  member: "bg-blue-500/15 text-blue-400 border-blue-500/30",
-};
-
-const WORKSPACE_ROLES: UserRole[] = ["admin", "member"];
-
-// ─── WorkspaceMembersPanel ─────────────────────────────────────────────────────
-
-function WorkspaceMembersPanel({
-  workspace,
-  currentUserId,
-  onClose,
-}: {
-  workspace: Workspace;
-  currentUserId: string;
-  onClose: () => void;
-}) {
-  const [members, setMembers] = useState<WorkspaceMemberWithUser[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [updatingId, setUpdatingId] = useState<string | null>(null);
-  const [removingId, setRemovingId] = useState<string | null>(null);
-
-  const loadMembers = useCallback(async () => {
-    setLoading(true);
-    try {
-      const r = await window.api.listWorkspaceMembersWithUsers(workspace.id);
-      if (r.success) setMembers(r.data ?? []);
-    } finally {
-      setLoading(false);
-    }
-  }, [workspace.id]);
-
-  useEffect(() => {
-    loadMembers();
-  }, [loadMembers]);
-
-  const handleRoleChange = async (
-    member: WorkspaceMemberWithUser,
-    role: Exclude<UserRole, "owner">
-  ) => {
-    setUpdatingId(member.userId);
-    try {
-      const r = await window.api.updateMemberRole(
-        workspace.id,
-        member.userId,
-        role
-      );
-      if (r.success) {
-        window.api.showNotification(
-          "Role Updated",
-          `Role updated to ${ROLE_LABELS[role]}`
-        );
-        setMembers((p) =>
-          p.map((m) => (m.userId === member.userId ? { ...m, role } : m))
-        );
-      } else {
-        window.api.showNotification(
-          "Error",
-          r.error ?? "Failed to update role"
-        );
-      }
-    } catch {
-      window.api.showNotification("Error", "Failed to update role");
-    } finally {
-      setUpdatingId(null);
-    }
-  };
-
-  const handleRemove = async (member: WorkspaceMemberWithUser) => {
-    setRemovingId(member.userId);
-    try {
-      const r = await window.api.removeWorkspaceMember(
-        workspace.id,
-        member.userId
-      );
-      if (r.success) {
-        window.api.showNotification(
-          "Member Removed",
-          `${member.user.name} removed`
-        );
-        setMembers((p) => p.filter((m) => m.userId !== member.userId));
-      } else {
-        window.api.showNotification(
-          "Error",
-          r.error ?? "Failed to remove member"
-        );
-      }
-    } catch {
-      window.api.showNotification("Error", "Failed to remove member");
-    } finally {
-      setRemovingId(null);
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/80">
-      <div className="bg-gray-900 border border-gray-700/50 rounded-xl w-full max-w-xl mx-4 shadow-2xl flex flex-col max-h-[80vh] overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-800 flex-shrink-0">
-          <div className="min-w-0">
-            <span className="text-sm font-semibold text-gray-400 uppercase tracking-wide">
-              Members — {workspace.name}
-            </span>
-          </div>
-          <button
-            onClick={onClose}
-            className="w-7 h-7 rounded-md text-gray-500 hover:text-gray-200 hover:bg-gray-800 flex items-center justify-center transition-all"
-          >
-            <svg
-              className="w-4 h-4"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M6 18L18 6M6 6l12 12"
-              />
-            </svg>
-          </button>
-        </div>
-
-        {/* Members list */}
-        <div className="overflow-y-auto flex-1 p-3 space-y-1">
-          {loading ? (
-            [...Array(3)].map((_, i) => (
-              <div
-                key={i}
-                className="animate-pulse flex items-center gap-3 p-2.5 rounded-lg bg-gray-800/30"
-              >
-                <div className="w-8 h-8 rounded-full bg-gray-700" />
-                <div className="flex-1 space-y-1.5">
-                  <div className="h-3 bg-gray-700 rounded w-1/3" />
-                  <div className="h-2.5 bg-gray-700 rounded w-1/2" />
-                </div>
-                <div className="w-24 h-7 bg-gray-700 rounded-full" />
-              </div>
-            ))
-          ) : members.length === 0 ? (
-            <p className="text-center text-gray-500 py-10 text-sm">
-              No members in this workspace.
-            </p>
-          ) : (
-            members.map((member) => {
-              const isSelf = member.userId === currentUserId;
-              return (
-                <div
-                  key={member.id}
-                  className="flex items-center gap-3 px-2.5 py-2 rounded-lg hover:bg-gray-800 transition-colors"
-                >
-                  <Avatar
-                    src={member.user.avatarUrl}
-                    name={member.user.name}
-                    email={member.user.email}
-                    size={32}
-                    className="ring-0"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <p className="text-sm font-medium text-gray-100 truncate">
-                        {member.user.name || "Unknown"}
-                      </p>
-                      {isSelf && (
-                        <span className="text-2xs px-1.5 py-0.5 bg-blue-500/15 text-blue-400 border border-blue-500/25 rounded-full">
-                          You
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-gray-500 truncate">
-                      {member.user.email}
-                    </p>
-                  </div>
-                  {/* Role selector */}
-                  <div className="relative w-28 flex-shrink-0">
-                    <select
-                      value={member.role}
-                      disabled={isSelf || updatingId === member.userId}
-                      onChange={(e) =>
-                        handleRoleChange(
-                          member,
-                          e.target.value as Exclude<UserRole, "owner">
-                        )
-                      }
-                      className={`w-full h-7 pl-2.5 pr-6 text-2xs font-medium rounded-full border appearance-none cursor-pointer focus:outline-none focus:ring-1 focus:ring-blue-500/40 disabled:opacity-60 disabled:cursor-not-allowed transition-all ${ROLE_COLORS[member.role]} bg-transparent`}
-                    >
-                      {WORKSPACE_ROLES.map((r) => (
-                        <option
-                          key={r}
-                          value={r}
-                          className="bg-gray-800 text-gray-100"
-                        >
-                          {ROLE_LABELS[r]}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2">
-                      <svg
-                        className="w-2.5 h-2.5 opacity-60"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M19 9l-7 7-7-7"
-                        />
-                      </svg>
-                    </div>
-                  </div>
-                  {/* Remove button */}
-                  {!isSelf && (
-                    <button
-                      disabled={removingId === member.userId}
-                      onClick={() => handleRemove(member)}
-                      className="w-7 h-7 rounded-md text-gray-600 hover:text-red-400 hover:bg-red-500/10 flex items-center justify-center transition-all disabled:opacity-40 flex-shrink-0"
-                      title={`Remove ${member.user.name}`}
-                    >
-                      <svg
-                        className="w-3.5 h-3.5"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                        />
-                      </svg>
-                    </button>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // ─── Main WorkspacesSection ───────────────────────────────────────────────────
 
 export const WorkspacesSection: React.FC<WorkspacesSectionProps> = ({
   tenant,
-  currentUserId,
 }) => {
   const { activeWorkspace, setActiveWorkspace, triggerWorkspaceRefresh } =
     useStore();
@@ -299,9 +37,6 @@ export const WorkspacesSection: React.FC<WorkspacesSectionProps> = ({
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<ConfirmDeleteState>(null);
   const [deleting, setDeleting] = useState(false);
-  const [membersWorkspace, setMembersWorkspace] = useState<Workspace | null>(
-    null
-  );
 
   // Tenant editing
   const [editingTenant, setEditingTenant] = useState(false);
@@ -657,26 +392,6 @@ export const WorkspacesSection: React.FC<WorkspacesSectionProps> = ({
 
                 <div className="flex items-center gap-0.5 flex-shrink-0">
                   <button
-                    onClick={() => setMembersWorkspace(ws)}
-                    className="h-7 px-2.5 rounded-md text-xs text-gray-400 hover:text-gray-100 hover:bg-gray-700/60 transition-all flex items-center gap-1.5"
-                    title="Manage members"
-                  >
-                    <svg
-                      className="w-3 h-3"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"
-                      />
-                    </svg>
-                    Members
-                  </button>
-                  <button
                     onClick={() => openEdit(ws)}
                     className="w-7 h-7 rounded-md text-gray-500 hover:text-gray-100 hover:bg-gray-700/60 flex items-center justify-center transition-all"
                     title="Edit workspace"
@@ -864,15 +579,6 @@ export const WorkspacesSection: React.FC<WorkspacesSectionProps> = ({
             </div>
           </div>
         </div>
-      )}
-
-      {/* ── Members panel modal ───────────────────────────────────────────── */}
-      {membersWorkspace && (
-        <WorkspaceMembersPanel
-          workspace={membersWorkspace}
-          currentUserId={currentUserId}
-          onClose={() => setMembersWorkspace(null)}
-        />
       )}
     </div>
   );

@@ -2,19 +2,18 @@ import React, { useState, useEffect } from "react";
 import Head from "next/head";
 import { useRouter } from "next/router";
 import { useStore } from "../store/useStore";
-import { signOut } from "../utils/sign-out";
 import {
   AccountSection,
   AiSection,
   DisplaysSection,
   GitHubConnectorManager,
+  ZohoAppForm,
   ZohoConnectorManager,
   UpdatesSection,
 } from "../components/settings";
 import { AppShell, Section } from "../components/layout";
 import { Avatar } from "../components/ui/Avatar";
 import { useFeatureFlags } from "../hooks/useFeatureFlags";
-import { ZohoUnavailable } from "../components/ui/ZohoUnavailable";
 
 type Tab = "account" | "connectors" | "ai" | "general";
 
@@ -30,16 +29,6 @@ export default function SettingsPage() {
       setActiveTab(tab as Tab);
     }
   }, [router.query.tab]);
-
-  const handleLogout = async () => {
-    try {
-      await signOut();
-    } catch {
-      // swallow — still navigate away
-    } finally {
-      router.push("/auth");
-    }
-  };
 
   const NAV: { id: Tab; label: string; icon: React.ReactNode }[] = [
     {
@@ -129,7 +118,7 @@ export default function SettingsPage() {
   const TAB_TITLES: Record<Tab, { title: string; description: string }> = {
     account: {
       title: "Account",
-      description: "Your profile, workspaces, and team.",
+      description: "Your profile and workspaces.",
     },
     connectors: {
       title: "Connectors",
@@ -218,28 +207,6 @@ export default function SettingsPage() {
                 </button>
               ))}
             </nav>
-
-            <div className="p-2 border-t border-gray-800">
-              <button
-                onClick={handleLogout}
-                className="w-full flex items-center gap-2 px-2.5 h-8 rounded-md text-sm text-red-400 hover:text-red-300 hover:bg-red-500/10 transition-colors"
-              >
-                <svg
-                  className="w-4 h-4"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
-                  />
-                </svg>
-                Sign out
-              </button>
-            </div>
           </aside>
 
           {/* Content */}
@@ -270,11 +237,7 @@ export default function SettingsPage() {
                       {zohoAvailable ? (
                         <ZohoConnectorManager />
                       ) : (
-                        <ZohoUnavailable className="flex w-full">
-                          <p className="text-caption">
-                            Zoho Projects is not available.
-                          </p>
-                        </ZohoUnavailable>
+                        <ZohoAppForm />
                       )}
                     </Section>
                   </>

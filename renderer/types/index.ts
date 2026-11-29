@@ -81,7 +81,7 @@ export interface SessionSnapData {
   screenshotCount: number;
   eventCount: number;
   screenshotPaths: string[];
-  /** Cloud storage URLs for each screenshot, populated after Supabase sync */
+  /** Set by versions that had cloud sync; no longer written. */
   cloudScreenshotUrls?: string[];
   timeline: unknown[];
   /**
@@ -120,17 +120,17 @@ export interface Snap {
 // Backwards compatibility alias
 export type Issue = Snap;
 
+// Tokens are kept encrypted by the main process and never sent to screens,
+// so they are present only on the main-process side.
 export interface GitHubConnectorConfig {
-  accessToken: string;
+  accessToken?: string;
   owner: string;
   repo: string;
 }
 
 export interface ZohoConnectorConfig {
-  accessToken: string;
-  refreshToken: string;
-  clientId: string;
-  clientSecret: string;
+  accessToken?: string;
+  refreshToken?: string;
   portalId: string;
   projectId: string;
   portalName?: string;
@@ -185,14 +185,7 @@ export interface OnboardingStatus {
 }
 
 export type IPCChannel =
-  | "user:create"
   | "user:get"
-  | "user:login"
-  | "user:logout"
-  | "user:request-password-reset"
-  | "user:set-new-password"
-  | "user:get-session-expiry"
-  | "user:is-session-expiring-soon"
   | "tenant:create"
   | "tenant:list"
   | "tenant:get"
@@ -200,17 +193,9 @@ export type IPCChannel =
   | "workspace:create"
   | "workspace:list"
   | "workspace:get"
-  | "workspace:get-info"
-  | "workspace:join"
   | "workspace:update"
   | "workspace:delete"
   | "workspace:get-user-workspaces"
-  | "workspace-member:add"
-  | "workspace-member:list"
-  | "workspace-member:list-with-users"
-  | "workspace-member:remove"
-  | "workspace-member:update-role"
-  | "workspace-member:invite"
   | "onboarding:get-status"
   | "onboarding:set-step"
   | "onboarding:complete"
@@ -238,12 +223,12 @@ export type IPCChannel =
   | "connector:github-signin"
   | "connector:get-github-repos"
   | "connector:get-github-user"
+  | "connector:github-use-token"
+  | "connector:get-zoho-app"
+  | "connector:set-zoho-app"
+  | "connector:clear-zoho-app"
   | "sync:snap"
   | "sync:issue"
-  | "sync:to-cloud"
-  | "sync:from-cloud"
-  | "sync:full"
-  | "sync:get-history"
   | "settings:get"
   | "settings:update"
   | "app:quit"

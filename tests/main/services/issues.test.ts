@@ -132,21 +132,23 @@ describe("deleting a snap", () => {
     expect(await listFiles(baseDir)).toEqual([]);
   });
 
-  it("removes downloaded copies even when the saved paths point elsewhere", async () => {
+  it("removes copies even when the saved paths point elsewhere", async () => {
     await capture("SF-cloud");
     await capture("SF-cloud_screenshot_0");
     onDay(6);
     await capture("SF-cloud_screenshot_1");
-    await service.createSnapWithId({
-      id: "SF-cloud",
-      title: "From another computer",
-      type: "session",
-      timestamp: new Date().toISOString(),
-      filePath: "/other-computer/capture.png",
-      syncStatus: "synced",
-      userId: "user-a",
-      sessionData: sessionData(["/other-computer/capture.png", ""]),
-    });
+    service.replaceAllSnaps([
+      {
+        id: "SF-cloud",
+        title: "From another computer",
+        type: "session",
+        timestamp: new Date().toISOString(),
+        filePath: "/other-computer/capture.png",
+        syncStatus: "synced",
+        userId: "user-a",
+        sessionData: sessionData(["/other-computer/capture.png", ""]),
+      },
+    ]);
 
     await service.deleteSnap("SF-cloud");
 
@@ -244,17 +246,21 @@ describe("typed text in session activity", () => {
     expect((await metadataFiles()).map(recordedKeys)).toEqual([["Enter"]]);
   });
 
-  it("is left out of sessions arriving from sync", async () => {
-    await service.createSnapWithId({
-      id: "SF-cloud",
-      title: "Older version",
-      type: "session",
-      timestamp: new Date().toISOString(),
-      filePath: "",
-      syncStatus: "synced",
-      userId: "user-a",
-      sessionData: sessionData([], keys),
-    });
+  it("is left out when an older session is updated", async () => {
+    service.replaceAllSnaps([
+      {
+        id: "SF-cloud",
+        title: "Older version",
+        type: "session",
+        timestamp: new Date().toISOString(),
+        filePath: "",
+        syncStatus: "synced",
+        userId: "user-a",
+        sessionData: sessionData([], keys),
+      },
+    ]);
+
+    await service.updateSnap("SF-cloud", { title: "Renamed" });
     expect(recordedKeys(service.getSnapById("SF-cloud"))).toEqual(["Enter"]);
 
     await service.updateSnap("SF-cloud", {

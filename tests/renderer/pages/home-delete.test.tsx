@@ -37,8 +37,6 @@ const api = {
   getFeatureFlags: vi.fn(async () => ({ zoho: true })),
   listIssues: ok([snap]),
   listConnectors: ok([]),
-  syncFromCloud: ok({ syncedCount: 0 }),
-  onAutoSyncCompleted: vi.fn(() => () => {}),
   readImageFile: ok(),
   showNotification: vi.fn(),
   deleteIssue: ok({ trackerLinks }),
@@ -71,14 +69,13 @@ function dialogText() {
 }
 
 function expectLostScreenshotsWarning() {
-  expect(dialogText()).toMatch(/files from SnapFlow cloud storage/);
   expect(dialogText()).toMatch(
-    /screenshots embedded in GitHub or Zoho items .* will stop loading and cannot be restored, even if the tracker item is kept/
+    /Screenshots already sent to GitHub or Zoho are kept there with the tracker item/
   );
 }
 
 describe("deleting a synced snap from the home page", () => {
-  it("warns about embedded screenshots before and after the delete", async () => {
+  it("says where sent screenshots stay, before and after the delete", async () => {
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[title="Delete"]').click()
     );

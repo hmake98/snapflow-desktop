@@ -23,7 +23,7 @@ interface CenteredLayoutProps {
 
 /**
  * Centered layout for unauthenticated / linear flows
- * (auth, join-workspace, onboarding, 500).
+ * (onboarding, 500).
  *
  * - Renders the traffic-light drag spacer at the top
  * - Centers content vertically and horizontally

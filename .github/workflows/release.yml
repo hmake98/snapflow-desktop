@@ -116,33 +116,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Create app bootstrap file
-        shell: bash
-        run: |
-          node -e "
-            const fs = require('fs');
-            fs.mkdirSync('resources', { recursive: true });
-            fs.writeFileSync('resources/app-bootstrap.json', JSON.stringify({
-              SUPABASE_URL: process.env.SUPABASE_URL,
-              SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY,
-              GITHUB_CLIENT_ID: process.env.GITHUB_CLIENT_ID,
-              GITHUB_CLIENT_SECRET: process.env.GITHUB_CLIENT_SECRET,
-              ZOHO_CLIENT_ID: process.env.ZOHO_CLIENT_ID,
-              ZOHO_CLIENT_SECRET: process.env.ZOHO_CLIENT_SECRET,
-            }));
-          "
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-          GITHUB_CLIENT_ID: ${{ secrets.CLIENT_ID }}
-          GITHUB_CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
-          ZOHO_CLIENT_ID: ${{ secrets.ZOHO_CLIENT_ID }}
-          ZOHO_CLIENT_SECRET: ${{ secrets.ZOHO_CLIENT_SECRET }}
-
       - name: Build app
         run: npm run build:pack
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_CLIENT_ID: ${{ vars.SNAPFLOW_GITHUB_CLIENT_ID }}
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
       - name: Upload build artifacts

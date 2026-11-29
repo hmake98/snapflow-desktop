@@ -1,5 +1,8 @@
 import axios from "axios";
+import fs from "fs/promises";
+import path from "path";
 import log from "electron-log";
+import { trackerApps, type ZohoApp } from "../data/tracker-apps";
 
 export interface ZohoPortal {
   id?: string;
@@ -107,31 +110,37 @@ export class ZohoService {
     this.apiBaseUrl = `https://projectsapi.${domain}/api/v3`;
   }
 
+  constructor(
+    private readonly app: () => ZohoApp | null = () => trackerApps.getZoho()
+  ) {}
+
+  /** True once the user has entered their own Zoho app details. */
   get isConfigured(): boolean {
-    return !!process.env.ZOHO_CLIENT_ID && !!process.env.ZOHO_CLIENT_SECRET;
+    return this.app() !== null;
+  }
+
+  private get credentials(): ZohoApp {
+    const app = this.app();
+    if (!app) {
+      throw new Error(
+        "Add your Zoho app's client ID and secret in Settings → Connectors first."
+      );
+    }
+    return app;
   }
 
   private get clientId(): string {
-    const id = process.env.ZOHO_CLIENT_ID;
-    if (!id) throw new Error("ZOHO_CLIENT_ID environment variable not set");
-    return id;
+    return this.credentials.clientId;
   }
 
   private get clientSecret(): string {
-    const secret = process.env.ZOHO_CLIENT_SECRET;
-    if (!secret)
-      throw new Error("ZOHO_CLIENT_SECRET environment variable not set");
-    return secret;
+    return this.credentials.clientSecret;
   }
 
   /**
    * Generate Zoho OAuth authorization URL
    */
   getAuthUrl(state: string): string {
-    if (!this.clientId) {
-      throw new Error("ZOHO_CLIENT_ID environment variable not set");
-    }
-
     const scopes = [
       "ZohoProjects.portals.READ",
       "ZohoProjects.projects.READ",
@@ -160,13 +169,6 @@ export class ZohoService {
    * Exchange authorization code for access and refresh tokens
    */
   async exchangeCodeForTokens(code: string): Promise<ZohoTokens> {
-    if (!this.clientId || !this.clientSecret) {
-      log.error(
-        "[Zoho] Missing credentials - ZOHO_CLIENT_ID or ZOHO_CLIENT_SECRET not configured"
-      );
-      throw new Error("ZOHO_CLIENT_ID or ZOHO_CLIENT_SECRET not configured");
-    }
-
     try {
       const params = new URLSearchParams({
         grant_type: "authorization_code",
@@ -315,11 +317,6 @@ export class ZohoService {
    * Refresh access token using refresh token
    */
   async refreshAccessToken(refreshToken: string): Promise<string> {
-    if (!this.clientId || !this.clientSecret) {
-      log.error("[Zoho] Missing credentials for token refresh");
-      throw new Error("ZOHO_CLIENT_ID or ZOHO_CLIENT_SECRET not configured");
-    }
-
     try {
       const params = new URLSearchParams({
         grant_type: "refresh_token",
@@ -496,6 +493,49 @@ export class ZohoService {
       // Re-throw with clear error message
       throw new Error(
         `Failed to delete Zoho bug: ${error.response?.data?.error?.title || error.message}`,
+        { cause: error }
+      );
+    }
+  }
+
+  /**
+   * Attach an image file to an existing bug, through Update Bug's `uploaddoc`
+   * file field (https://www.zoho.com/projects/help/rest-api/bugs-api.html).
+   * Not yet tried against a live Zoho portal, so callers treat a failure as
+   * a warning: the bug itself already exists.
+   */
+  async attachFile(
+    accessToken: string,
+    portalId: string,
+    projectId: string,
+    bugId: string,
+    filePath: string
+  ): Promise<void> {
+    const domain = new URL(this.accountsServer).hostname.replace(
+      "accounts.",
+      ""
+    );
+    const endpoint = `https://projectsapi.${domain}/restapi/portal/${portalId}/projects/${projectId}/bugs/${bugId}/`;
+    const fileName = path.basename(filePath);
+    const type = fileName.toLowerCase().endsWith(".png")
+      ? "image/png"
+      : "image/jpeg";
+
+    const form = new FormData();
+    form.append(
+      "uploaddoc",
+      new Blob([await fs.readFile(filePath)], { type }),
+      fileName
+    );
+
+    try {
+      await axios.post(endpoint, form, {
+        headers: { Authorization: `Zoho-oauthtoken ${accessToken}` },
+      });
+    } catch (error) {
+      log.error("[Zoho] ✗ Failed to attach file:", error.response?.status);
+      throw new Error(
+        `Failed to attach ${fileName}: ${error.response?.data?.error?.message || error.message}`,
         { cause: error }
       );
     }

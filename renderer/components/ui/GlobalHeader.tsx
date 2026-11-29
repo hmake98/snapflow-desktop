@@ -2,7 +2,6 @@ import React from "react";
 import { useRouter } from "next/router";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 import { ProfileDropdown } from "./ProfileDropdown";
-import { signOut } from "../../utils/sign-out";
 
 interface GlobalHeaderProps {
   user: { name?: string; email?: string; avatarUrl?: string } | null;
@@ -20,17 +19,7 @@ export function GlobalHeader({ user }: GlobalHeaderProps) {
     router.push("/settings");
   };
 
-  const handleLogout = async () => {
-    try {
-      await signOut();
-      await router.push("/auth");
-    } catch (_error) {
-      window.api.showNotification("Error", "Failed to logout");
-    }
-  };
-
-  // Don't render on auth-related pages
-  const hideOnPages = ["/auth", "/500", "/join-workspace"];
+  const hideOnPages = ["/500"];
   if (hideOnPages.includes(router.pathname)) {
     return null;
   }
@@ -70,11 +59,7 @@ export function GlobalHeader({ user }: GlobalHeaderProps) {
 
         {/* Right: Profile */}
         <div className="flex items-center gap-1.5 flex-shrink-0">
-          <ProfileDropdown
-            user={user}
-            onSettings={handleSettings}
-            onLogout={handleLogout}
-          />
+          <ProfileDropdown user={user} onSettings={handleSettings} />
         </div>
       </div>
     </header>

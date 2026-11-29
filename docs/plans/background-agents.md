@@ -1,5 +1,8 @@
 # Plan: Background Agents (multi-repo issue → PR)
 
+> [!NOTE]
+> This plan was written while SnapFlow used Supabase. Supabase has since been removed and the app runs with no server ([ADR-0007](../adr/0007-no-server-now-pocketbase-later.md)). Its backend parts (Supabase migrations, `getSupabaseAdmin()`, database tables and rules) must be revisited before this plan is used.
+
 ## Status
 
 Draft. Nothing built. Pipeline design and implementation tickets (BA-1 to BA-11) added. Assumptions about existing code are **unverified** — check each against source before implementing (see "Assumptions to verify").

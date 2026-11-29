@@ -9,7 +9,7 @@ import type {
 } from "../types";
 import { loadTrackerQueue, saveTrackerQueue } from "../utils/tracker-queue";
 
-export type QueuedSyncType = "syncIssue" | "syncToCloud" | "syncIssueToZoho";
+export type QueuedSyncType = "syncIssue" | "syncIssueToZoho";
 
 export interface QueuedSync {
   id: string;
@@ -34,12 +34,12 @@ interface AppState {
   activeWorkspace: Workspace | null;
   setActiveWorkspace: (workspace: Workspace | null) => void;
 
-  // Workspaces already pulled from cloud for the signed-in account
+  // Replaced by every reset, so watchAccount() can tell a load is stale
   syncedWorkspaces: Set<string>;
 
   /**
-   * Reset ALL state to initial values — call on logout or account switch so no
-   * stale data from the previous user leaks into the next session.
+   * Reset ALL state to initial values, so nothing loaded before the reset is
+   * applied after it.
    */
   resetStore: () => void;
 
@@ -91,10 +91,10 @@ export const useStore = create<AppState>((set) => ({
   activeWorkspace: null,
   setActiveWorkspace: (activeWorkspace) => set({ activeWorkspace }),
 
-  // Cloud pull tracking
+  // Stale-load tracking (see watchAccount)
   syncedWorkspaces: new Set(),
 
-  // Reset everything — use on logout / account switch
+  // Reset everything
   resetStore: () =>
     set({
       user: null,

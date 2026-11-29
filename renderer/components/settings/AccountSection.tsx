@@ -2,9 +2,8 @@ import React, { useState, useEffect, useRef } from "react";
 import { Button } from "../ui/Button";
 import { Avatar } from "../ui/Avatar";
 import { WorkspacesSection } from "./WorkspacesSection";
-import { UsersSection } from "./UsersSection";
 import { useStore } from "../../store/useStore";
-import type { Tenant, Workspace } from "../../types";
+import type { Tenant } from "../../types";
 
 interface User {
   id: string;
@@ -15,20 +14,15 @@ interface User {
   updatedAt: Date;
 }
 
-type Tab = "profile" | "workspaces" | "team";
+type Tab = "profile" | "workspaces";
 
 export const AccountSection: React.FC = () => {
-  // Pull role + workspace from the Zustand store so settings always reflect
-  // the currently-active workspace without a separate IPC fetch.
-  const {
-    user: storeUser,
-    currentUserRole: storeRole,
-    activeWorkspace: storeWorkspace,
-  } = useStore();
+  // Pull the role from the Zustand store so settings always reflect the
+  // currently-active workspace without a separate IPC fetch.
+  const { user: storeUser, currentUserRole: storeRole } = useStore();
 
   const [user, setUser] = useState<User | null>(null);
   const [tenant, setTenant] = useState<Tenant | null>(null);
-  const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<Tab>("profile");
   const [editing, setEditing] = useState(false);
@@ -46,16 +40,8 @@ export const AccountSection: React.FC = () => {
 
   useEffect(() => {
     loadUser();
-    loadWorkspaceAndTenant();
+    loadTenant();
   }, []);
-
-  // When the store's active workspace changes (user switches workspace),
-  // sync local workspace state so the Users/Workspaces tabs update instantly.
-  useEffect(() => {
-    if (storeWorkspace) {
-      setWorkspace(storeWorkspace as Workspace);
-    }
-  }, [storeWorkspace?.id]);
 
   const loadUser = async () => {
     try {
@@ -69,7 +55,7 @@ export const AccountSection: React.FC = () => {
     }
   };
 
-  const loadWorkspaceAndTenant = async () => {
+  const loadTenant = async () => {
     try {
       // Use the store user if already loaded; fall back to IPC call.
       const currentUser =
@@ -82,27 +68,13 @@ export const AccountSection: React.FC = () => {
         const currentTenant = tenantResult.data;
         setTenant(currentTenant);
 
-        // Mark as tenant owner — this supplements the store role for the
-        // isTenantOwner flag used in the UsersSection gating.
+        // Mark as tenant owner — this supplements the store role.
         if (currentUser && currentTenant.ownerId === currentUser.id) {
           setIsTenantOwner(true);
         }
-
-        // Use the active workspace from the store if available (avoids listing
-        // all workspaces just to pick the first one).
-        if (storeWorkspace) {
-          setWorkspace(storeWorkspace as Workspace);
-        } else {
-          const workspacesResult = await window.api.listWorkspaces(
-            currentTenant.id
-          );
-          if (workspacesResult.success && workspacesResult.data?.length > 0) {
-            setWorkspace(workspacesResult.data[0]);
-          }
-        }
       }
     } catch (error) {
-      console.error("Failed to load workspace and tenant:", error);
+      console.error("Failed to load organization:", error);
     } finally {
       setLoading(false);
     }
@@ -247,7 +219,6 @@ export const AccountSection: React.FC = () => {
   const tabs: { id: Tab; label: string; adminOnly?: boolean }[] = [
     { id: "profile", label: "Profile" },
     { id: "workspaces", label: "Workspaces", adminOnly: true },
-    { id: "team", label: "Team Members", adminOnly: true },
   ];
   const visibleTabs = tabs.filter((t) => !t.adminOnly || isAdmin);
 
@@ -448,7 +419,7 @@ export const AccountSection: React.FC = () => {
                       size="sm"
                       onClick={handleSave}
                       isLoading={saving}
-                      disabled={!formData.name || !formData.email}
+                      disabled={!formData.name.trim()}
                     >
                       Save Changes
                     </Button>
@@ -519,7 +490,7 @@ export const AccountSection: React.FC = () => {
         {activeTab === "workspaces" &&
           isAdmin &&
           (tenant ? (
-            <WorkspacesSection tenant={tenant} currentUserId={user.id} />
+            <WorkspacesSection tenant={tenant} />
           ) : (
             <div className="max-w-3xl">
               <div className="bg-gray-900 border border-gray-800 rounded-md p-8 text-center">
@@ -543,44 +514,6 @@ export const AccountSection: React.FC = () => {
                 </p>
                 <p className="text-xs text-gray-600 mt-1">
                   Complete onboarding to manage workspaces.
-                </p>
-              </div>
-            </div>
-          ))}
-
-        {/* Team Members tab */}
-        {activeTab === "team" &&
-          isAdmin &&
-          (workspace && user ? (
-            <UsersSection
-              workspace={workspace}
-              currentUserId={user.id}
-              currentUserRole={currentUserRole as any}
-              isTenantOwner={isTenantOwner}
-            />
-          ) : (
-            <div className="max-w-3xl">
-              <div className="bg-gray-900 border border-gray-800 rounded-md p-8 text-center">
-                <div className="w-10 h-10 bg-gray-700/40 rounded-lg flex items-center justify-center mx-auto mb-3">
-                  <svg
-                    className="w-5 h-5 text-gray-500"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"
-                    />
-                  </svg>
-                </div>
-                <p className="text-sm font-medium text-gray-400">
-                  Workspace not found
-                </p>
-                <p className="text-xs text-gray-600 mt-1">
-                  Complete onboarding to manage team members.
                 </p>
               </div>
             </div>

@@ -14,40 +14,39 @@ vi.mock("electron-log", () => ({
 describe("OAuthStates", () => {
   it("accepts the issued state once", () => {
     const states = new OAuthStates();
-    const state = states.issue("github");
+    const state = states.issue("zoho");
 
-    expect(states.consume("github", state)).toBe(true);
-    expect(states.consume("github", state)).toBe(false);
+    expect(states.consume("zoho", state)).toBe(true);
+    expect(states.consume("zoho", state)).toBe(false);
   });
 
-  it("rejects a missing, wrong or other provider's state without dropping the real one", () => {
+  it("rejects a missing or wrong state without dropping the real one", () => {
     const states = new OAuthStates();
     const state = states.issue("zoho");
 
     expect(states.consume("zoho", null)).toBe(false);
     expect(states.consume("zoho", "forged")).toBe(false);
-    expect(states.consume("github", state)).toBe(false);
     expect(states.consume("zoho", state)).toBe(true);
   });
 
   it("rejects an expired state", () => {
     let now = 0;
     const states = new OAuthStates(1000, () => now);
-    const state = states.issue("github");
+    const state = states.issue("zoho");
     now = 1001;
 
-    expect(states.consume("github", state)).toBe(false);
+    expect(states.consume("zoho", state)).toBe(false);
   });
 
   it("issues a fresh unpredictable state per sign-in", () => {
     const states = new OAuthStates();
-    const first = states.issue("github");
-    const second = states.issue("github");
+    const first = states.issue("zoho");
+    const second = states.issue("zoho");
 
     expect(first).not.toBe(second);
     expect(first).toMatch(/^[0-9a-f]{64}$/);
-    expect(states.consume("github", first)).toBe(false);
-    expect(states.consume("github", second)).toBe(true);
+    expect(states.consume("zoho", first)).toBe(false);
+    expect(states.consume("zoho", second)).toBe(true);
   });
 });
 
@@ -76,15 +75,15 @@ describe("createOAuthCallbackHandler", () => {
   afterEach(() => new Promise<void>((done) => server.close(() => done())));
 
   it("passes a callback with the issued state to the app", async () => {
-    const state = states.issue("github");
+    const state = states.issue("zoho");
     const response = await fetch(
-      `${base}/auth/github/callback?code=abc&state=${state}`
+      `${base}/auth/zoho/callback?code=abc&state=${state}`
     );
 
     expect(response.status).toBe(200);
     expect(onCallback).toHaveBeenCalledOnce();
     const [provider, url] = onCallback.mock.calls[0];
-    expect(provider).toBe("github");
+    expect(provider).toBe("zoho");
     expect(new URL(url).searchParams.get("code")).toBe("abc");
   });
 
@@ -99,10 +98,10 @@ describe("createOAuthCallbackHandler", () => {
   });
 
   it("ignores a replayed callback", async () => {
-    const state = states.issue("github");
-    await fetch(`${base}/auth/github/callback?code=abc&state=${state}`);
+    const state = states.issue("zoho");
+    await fetch(`${base}/auth/zoho/callback?code=abc&state=${state}`);
     const replay = await fetch(
-      `${base}/auth/github/callback?code=def&state=${state}`
+      `${base}/auth/zoho/callback?code=def&state=${state}`
     );
 
     expect(replay.status).toBe(400);
@@ -120,6 +119,12 @@ describe("createOAuthCallbackHandler", () => {
     expect(body).not.toContain("<script>");
     expect(body).toContain("&lt;script&gt;");
     expect(onCallback).toHaveBeenCalledOnce();
+  });
+
+  it("has no GitHub route, as GitHub signs in with the device flow", async () => {
+    const response = await fetch(`${base}/auth/github/callback?code=abc`);
+    expect(response.status).toBe(404);
+    expect(onCallback).not.toHaveBeenCalled();
   });
 
   it("answers unknown paths with 404", async () => {

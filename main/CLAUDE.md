@@ -1,6 +1,6 @@
 # `main/` — Electron main process
 
-Loads automatically when Claude reads a file under `main/`. Covers `main.ts` (lifecycle, 118 IPC handlers, tray menu — renamed from `background.ts`), `preload.ts`, `services/`, `utils/`, `helpers/`.
+Loads automatically when Claude reads a file under `main/`. Covers `main.ts` (lifecycle, 99 IPC handlers, tray menu — renamed from `background.ts`), `preload.ts`, `services/`, `utils/`, `helpers/`.
 
 Full channel list and service inventory are in the imported files below — read them when you need the exact channel/file, not this summary.
 
@@ -25,7 +25,7 @@ ipcMain.handle("namespace:action", async (_, { param1, param2 }) => {
 });
 ```
 
-- **Namespace prefix required** — 21 existing namespaces, see `docs/ipc-map.md`. Don't invent a new one without checking an existing one is actually wrong for the job.
+- **Namespace prefix required** — 19 existing namespaces, see `docs/ipc-map.md`. Don't invent a new one without checking an existing one is actually wrong for the job.
 - **Return shape is always `{ success, data?, error? }`.** Renderer callers rely on this — never return raw values.
 - **Wrap the entire handler body in try/catch.** No exception leaks across the IPC boundary.
 - **Business logic lives in services**, not the handler — the handler is a thin adapter.
@@ -45,15 +45,14 @@ ipcMain.handle("namespace:action", async (_, { param1, param2 }) => {
 
 - Each service is a class exported as a singleton: `export const fooService = new FooService();`.
 - No side effects on import — no `ipcMain.on`, no log spam, no I/O at module load.
-- All Supabase queries go through services. `main.ts` itself never makes raw Supabase calls.
-- `getSupabase()` for user-scoped queries; `getSupabaseAdmin()` for service-role operations (invite admin API, etc.) — both in `utils/supabase.ts`.
-- Always filter user-facing queries by `workspace_id`, even though RLS also enforces it (defense in depth — see `supabase/CLAUDE.md`).
+- Stored records go through services and the storage interfaces in `data/stores.ts` (local implementation `data/local-stores.ts`), so a team backend can implement the same interfaces later (ADR-0007). `main.ts` never reads or writes stores directly.
+- Always filter user-facing lookups by `workspace_id` (defense in depth).
 
 ## Performance
 
 - Don't spam IPC calls — batch requests when possible.
 - Permission checks are cached 60s in `captureService`; `capture:check-permission` force-clears the cache first regardless (see Capture below).
-- Debounce sync operations (`sync.ts`) — prevent concurrent syncs racing each other.
+- Tracker writes for one snap run in order (`tracker-sync.ts`), so concurrent syncs cannot race.
 
 ## Why `app/` is `__dirname` in production
 
@@ -65,39 +64,23 @@ Nextron bundles `main.ts` into `app/main.js` (per `package.json` `"main": "app/m
 - On permission denied, show a dialog linking to System Settings — don't fail silently.
 - Debug: confirm permission state via `capture:check-permission`, then excerpt the relevant log lines (last error stack + ~20 lines context, never a whole log file).
 
-## Auth + session
+## Profile, no sign-in
 
-- Login methods actually wired today: email/password and GitHub OAuth (`authService.githubSignIn()`). **No Google sign-in code path exists** despite CSP allowlisting `lh3.googleusercontent.com` and leftover Google-OAuth deep-link handling in `main.ts` — nothing in the app triggers it; treat as dead until re-verified. Magic link exists only as an invite-acceptance fallback (`workspace.ts`), not general login.
-- `authService.getSession()` is **async** — always `await`.
-- Auto-refresh before expiry; expiry monitor runs every minute; renderer listens for `session-expired` IPC.
-- Session tokens are persisted by the Supabase SDK through the electron-store adapter in `utils/supabase.ts`; `utils/session.ts` caches the user profile and token expiry.
+- There is no server and no sign-in (ADR-0007). `profileService` (`services/profile.ts`) creates the local profile on first launch and loads it on every launch, before the window opens; `user:get` returns it and `session:is-initialized` reports it is ready.
+- On first launch `data/adopt-local-data.ts` keeps an earlier account's id, name and email (so `~/SnapFlow/Users/<id>` stays in use), adopts snaps already on the computer into local workspaces, and clears the old stored sign-in. Snap files are never moved or deleted.
+- The window opens at `/onboarding` until onboarding is complete, then at `/home`.
 
-### Two separate GitHub OAuth integrations — don't conflate them
+## Tracker connectors
 
-Different GitHub OAuth Apps, different credentials, different code paths:
-
-|                   | **Login** ("Sign in with GitHub")                                      | **Sync connector** (push snaps as GitHub issues)                                                                                 |
-| ----------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Purpose           | Auth provider (via Supabase Auth)                                      | Per-workspace connector, like Zoho                                                                                               |
-| Code              | `services/auth.ts` `githubSignIn()`                                    | `services/github.ts`, `services/connectors.ts`                                                                                   |
-| Credentials       | Supabase Dashboard → Auth → Providers → GitHub                         | `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET`, seeded into the OS keychain via `npm run seed-secrets` (see `utils/secure-config.ts`) |
-| Callback URL      | `https://<project-ref>.supabase.co/auth/v1/callback`                   | `http://localhost:3000/auth/github/callback`                                                                                     |
-| App-side redirect | `snapflow://auth/callback` deep link → `main.ts` `handleOAuthCallback` | Same deep-link scheme for token exchange                                                                                         |
-| Token stored      | Supabase session                                                       | Per-workspace `connectors` table row                                                                                             |
-
-If GitHub login stops working, check the Supabase Dashboard, not the keychain-seeded credentials — those are for the sync connector only.
-
-## Invite / join flow
-
-1. Sender: `workspace-member:invite` → `workspace.ts` `inviteByEmail` → Supabase Admin API or OTP fallback → upsert into `pending_invites`. See ADR-0004 (repo root `docs/adr/`) for why this table exists instead of user metadata.
-2. Every OAuth callback goes through `handleOAuthCallback` in `main.ts`; except for password reset links (→ `/reset-password`), it routes in this priority order: (1) pending invite by email → `/join-workspace`; (2) existing tenant owner → `/home`; (3) existing workspace member → `/home`; (4) new user → `/onboarding`.
-3. `workspace:join` marks `accepted_at`, returns `{ alreadyOnboarded, nextPendingInvite }` so the renderer chains to the next invite.
-4. Multi-invite is supported. Never rely on Supabase user metadata for invite state — it's overwritable, not a log.
+- Connector records are kept locally; their tokens are kept apart, encrypted with `safeStorage` (`data/tracker-apps.ts` `connectorSecrets()`), and never sent to the renderer (`withoutSecrets` in `services/connectors.ts`). Tokens reach `connector:add` only from the sign-in main holds, never from the renderer.
+- **GitHub:** device flow (`githubService.startDeviceFlow` / `waitForDeviceToken`), which needs only the public `GITHUB_CLIENT_ID` (read from the environment, then the ID embedded at build time by `nextron.config.js`; development runs also read it from the project `.env`, `utils/dev-env.ts`). Without it, the user pastes a personal access token (`connector:github-use-token`). No client secret is shipped.
+- **Zoho:** each user enters their own Zoho app's client ID and secret (`connector:set-zoho-app`, stored encrypted by `trackerApps`). Sign-in returns to `http://localhost:3000/auth/zoho/callback` (`utils/callback-server.ts`).
+- Images go straight into the tracker: committed to the GitHub repository and linked from the issue; attached to a new Zoho bug as files (`zohoService.attachFile`, untested against a live portal, so a failure is reported in the sync message and the bug is kept).
 
 ## AI provider config
 
 - Provider routing in `services/ai.ts`. `Provider = "groq" | "openai" | "gemini" | "anthropic"`.
-- User-entered API keys live in `ai.ts`'s own electron-store (`snapflow-ai-settings`) via `setApiKey`/`getMaskedKey`/`clearApiKey`, encrypted with `safeStorage` through `utils/secret-box.ts` (plaintext keys from older versions are encrypted on first read). Don't confuse this with `utils/secure-config.ts` (`secureConfig`), which only holds the app's own bundled bootstrap secrets (Supabase/GitHub/Zoho client credentials), never per-user data. Never log either kind of key.
+- User-entered API keys live in `ai.ts`'s own electron-store (`snapflow-ai-settings`) via `setApiKey`/`getMaskedKey`/`clearApiKey`, encrypted with `safeStorage` through `utils/secret-box.ts` (plaintext keys from older versions are encrypted on first read). Connector tokens and the user's Zoho app details are kept separately (`data/tracker-apps.ts`). Never log any kind of key.
 - IPC surface: `ai:*` (see `docs/ipc-map.md`).
 
 ## Auto-updates

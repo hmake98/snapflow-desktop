@@ -45,10 +45,6 @@ describe("GitHub and Zoho syncs queued while offline", () => {
     const hook = useSyncQueue(vi.fn());
     await hook.syncIssue(issue.issueId, issue.connectorId);
     await hook.syncIssueToZoho(issue.issueId, issue.connectorId);
-    useStore.getState().addToSyncQueue({
-      type: "syncToCloud",
-      params: { userId: "u", workspaceId: "w" },
-    });
 
     // What the store starts with on the next launch.
     expect(loadTrackerQueue().map((item) => item.type)).toEqual([

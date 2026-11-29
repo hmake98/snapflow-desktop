@@ -4,12 +4,12 @@ This document contains guidelines for Codex when working on this Electron + Next
 
 ## Project Overview
 
-**SnapFlow Desktop** is a screenshot capture and session capture tool with team collaboration, multi-tenant workspaces, and sync to GitHub and Zoho Projects.
+**SnapFlow Desktop** is a screenshot capture and session capture tool with multi-tenant workspaces, and sync to GitHub and Zoho Projects.
 
 - **Stack**: Electron + Next.js + TypeScript + Tailwind CSS (Nextron framework)
-- **Database**: Supabase (PostgreSQL + Auth + Storage)
+- **Database**: none — no server; data is kept on the computer in electron-store files (`main/data/`, ADR-0007)
 - **State Management**: Zustand
-- **Auth**: Supabase Auth (Google OAuth + Email/Password + Magic Link)
+- **Auth**: none — no sign-in; a local profile is created on first launch
 - **Build Tool**: Electron Builder
 
 ## Architecture Patterns
@@ -40,9 +40,8 @@ This document contains guidelines for Codex when working on this Electron + Next
 ### Services (`main/services/`)
 
 - Modular service classes for database, auth, capture, etc.
-- All Supabase queries go through services, not in `background.ts`
+- All data access goes through services and the `main/data/` stores, not in `background.ts`
 - Services should NOT have side effects (no IPC sends, no log spam)
-- Use `getSupabase()` for user-scoped queries, `getSupabaseAdmin()` for service-role operations
 
 ## Key Design Decisions
 
@@ -56,24 +55,18 @@ This document contains guidelines for Codex when working on this Electron + Next
 
 ### 2. Invite & Join Flow
 
-- Invites are sent via Supabase Admin API (`auth.admin.inviteUserByEmail`) or OTP fallback
-- Every invite is recorded in the `pending_invites` table (email + workspace_id + role)
-- On OAuth callback, app queries `pending_invites` by email — supports multiple simultaneous invites processed one at a time in creation order
-- After joining, the invite row is marked `accepted_at` and the next unaccepted invite (if any) is returned for immediate navigation
-- `workspace:join` IPC handler returns `{ alreadyOnboarded, nextPendingInvite }` to drive routing
-- **Never** rely solely on Supabase user metadata for invite state — it only stores one value and gets overwritten
+- Removed with the server (ADR-0007): there are no members, invites or join screen until a team backend is added.
 
-### 3. OAuth Callback Navigation Priority
+### 3. Startup Navigation
 
-See `main/CLAUDE.md` § Invite / join flow.
+- The app opens at `/onboarding` until onboarding is complete, then at `/home`. There is no sign-in page.
 
 ### 4. Onboarding Flow
 
-- Persistent `onboarding_progress` table tracks current step per user
-- User can pause/resume from same step even after logout
+- Onboarding progress is kept on the computer (`onboardingService`, `main/data/`)
+- User can pause/resume from the same step after quitting the app
 - Steps: 1 = tenant, 3 = workspace, 4 = connectors (step 2 invite was removed)
-- `mode=member` onboarding: invited users skip tenant/workspace creation, go straight to connectors (step 4)
-- After joining a workspace via invite, `setActiveWorkspace(workspace.id)` is called before navigating to onboarding so the correct workspace is active
+- On first launch, snaps an earlier version left on the computer are adopted into local workspaces and onboarding is marked complete
 
 ### 5. Screen Recording Permission (macOS)
 
@@ -91,11 +84,7 @@ See `main/CLAUDE.md` § Invite / join flow.
 
 ### 7. Session Management
 
-- Uses Supabase session tokens (stored in secure store)
-- `authService.getSession()` is **async** — always `await` it
-- Auto-refresh tokens before expiry
-- Session expiry monitor runs every minute
-- Listen to `session-expired` IPC event to redirect to login
+- No sign-in session. `profileService` (`main/services/profile.ts`) holds the local profile; `session:is-initialized` reports when it is ready.
 
 ### 8. Offline Support
 
@@ -126,11 +115,10 @@ doSomething: (param: Type) => ipcRenderer.invoke('feature:do-something', { param
 const result = await window.api.doSomething(param);
 ```
 
-### Adding a Database Query
+### Adding Stored Data
 
 - Add method to service class in `main/services/`
-- Use `getSupabase()` for authenticated user queries
-- Use `getSupabaseAdmin()` for service-role operations (invite management, admin tasks)
+- Read and write through the storage interfaces in `main/data/stores.ts`, so a future backend adapter can implement them
 - Always include `workspace_id` filter for user-facing queries
 - Return `{ success, data, error }` from IPC handler
 
@@ -142,20 +130,16 @@ captureService.clearPermissionCache();
 const hasPermission = await captureService.checkScreenRecordingPermission();
 ```
 
-## Database Schema (Key Tables)
+## Stored Data (Key Records)
 
 ```
-tenants              — organizations, owned by one user
+profile              — the local person using SnapFlow (snapflow-local-data)
+tenants              — organizations, owned by the profile
 workspaces           — project spaces within a tenant
-workspace_members    — user ↔ workspace with role
-pending_invites      — email + workspace_id + role, accepted_at nullable (multi-invite tracking)
-onboarding_progress  — current_step + is_complete per user
-snaps                — captures (screenshots) scoped to workspace
-connectors           — GitHub/Zoho connector configs per workspace
-sync_history         — audit log of cloud sync operations
+onboarding           — current_step + is_complete
+connectors           — GitHub/Zoho connector configs per workspace (tokens apart, encrypted, in snapflow-tracker-secrets)
+snaps                — captures, in snapflow-snaps plus files under ~/SnapFlow
 ```
-
-Migration files are in `supabase/migrations/`. Apply with `supabase db push` or via Supabase Dashboard SQL Editor.
 
 ## File Structure Key
 
@@ -164,19 +148,16 @@ main/
   background.ts           # Electron main process, all IPC handlers
   preload.ts              # IPC bridge (window.api)
   services/               # Business logic
-    auth.ts               # Supabase auth (getSession is async)
+    profile.ts            # Local profile (no sign-in)
     capture.ts            # Screenshot capture
     connectors.ts         # Connector CRUD
     github.ts             # GitHub OAuth & API
     issues.ts             # Snap/issue CRUD
     onboarding.ts         # Onboarding progress
-    sync.ts               # Cloud sync
     tenant.ts             # Tenant management
-    workspace.ts          # Workspace + invite + pending_invites
+    workspace.ts          # Workspaces on this computer
     zoho.ts               # Zoho OAuth & Projects API
   utils/
-    supabase.ts           # getSupabase() + getSupabaseAdmin()
-    session.ts            # Local session management
     storage.ts            # File system storage
     tray-icon-manager.ts  # Tray icon state
 
@@ -184,9 +165,7 @@ renderer/
   pages/                  # Next.js pages
     _app.tsx              # Global providers + useNetworkStatus
     home.tsx              # Dashboard — uses useSyncQueue for offline support
-    auth.tsx              # Login/signup
     onboarding.tsx        # Multi-step onboarding (steps 1, 3, 4 — step 2 removed)
-    join-workspace.tsx    # Invite acceptance + multi-invite chaining
     settings.tsx          # Settings (account, connectors, sync, general)
   components/
     ui/
@@ -201,11 +180,6 @@ renderer/
     useStore.ts           # Zustand — user, workspace, snaps, isOnline, syncQueue
   types/
     index.ts              # WorkspaceWithRole includes tenantName
-
-supabase/
-  migrations/             # SQL migration files (apply in order)
-  templates/              # Branded email templates (confirmation, invite, magic_link, recovery)
-  config.toml             # Supabase CLI config (project_id, redirect URLs, template paths)
 
 resources/
 ```
@@ -241,13 +215,12 @@ npm run build:pack   # Full production build with installers
 
 ## Security Notes
 
-- Always validate `workspace_id` on backend (RLS policies enforce this)
+- Always filter by `workspace_id` in the services
 - Never log sensitive data (tokens, passwords)
-- Use `safeStorage` / `getSupabaseAdmin()` for service-role operations
+- Store tokens and keys encrypted with `safeStorage` (`main/utils/secret-box.ts`); ship no OAuth client secret
 - Never trust client-side auth checks — verify server-side
 - Don't hardcode URLs — use environment variables
 - Don't commit `.env` with real secrets
-- `pending_invites` RLS: users can only read/update rows matching their own email
 
 ## Recent Changes
 

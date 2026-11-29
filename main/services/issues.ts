@@ -11,7 +11,7 @@ interface SessionSnapData {
   screenshotCount: number;
   eventCount: number;
   screenshotPaths: string[];
-  /** Cloud storage URLs for each screenshot, populated after Supabase sync */
+  /** Set by versions that had cloud sync; no longer written. */
   cloudScreenshotUrls?: string[];
   timeline: unknown[];
   /** Per-screenshot active window/app metadata (parallel to screenshotPaths) */
@@ -178,6 +178,11 @@ export class SnapService {
     return filtered;
   }
 
+  /** Replace the snap list without touching any snap's files. */
+  replaceAllSnaps(snaps: Snap[]): void {
+    (store as any).set("snaps", snaps);
+  }
+
   getSnapById(snapId: string): Snap | undefined {
     const snaps = (store as any).get("snaps");
     return snaps.find((snap) => snap.id === snapId);
@@ -206,19 +211,6 @@ export class SnapService {
     await storageManager.saveMetadata(snapId, updatedSnap);
 
     return updatedSnap;
-  }
-
-  /**
-   * Insert a snap that already has its final ID (e.g. pulled down from the
-   * cloud during sync), bypassing local ID generation.
-   */
-  async createSnapWithId(snap: Snap): Promise<Snap> {
-    const cleaned = cleanSnap(snap);
-    const snaps = (store as any).get("snaps");
-    snaps.push(cleaned);
-    (store as any).set("snaps", snaps);
-    await storageManager.saveMetadata(cleaned.id, cleaned);
-    return cleaned;
   }
 
   /**
