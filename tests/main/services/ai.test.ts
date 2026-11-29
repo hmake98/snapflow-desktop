@@ -25,6 +25,10 @@ vi.mock("fs", () => ({
   default: { readFileSync: () => Buffer.from("image") },
 }));
 
+vi.mock("../../../main/utils/storage", () => ({
+  storageManager: { isLibraryFile: () => true },
+}));
+
 const session = {
   screenshotPaths: ["1.png", "2.png", "3.png", "4.png", "5.png"],
   typedTexts: [],

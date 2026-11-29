@@ -29,11 +29,15 @@ import { captureScreenSettings, homeScreenSettings } from "./services/settings";
 import type { HomeScreenPrefs } from "./services/settings";
 import { aiService, AiService } from "./services/ai";
 import { storageManager } from "./utils/storage";
+import {
+  libraryFileFromUrl,
+  readLibraryFileAsDataUrl,
+} from "./utils/file-access";
+import { openWebLink, restrictWindowLinks } from "./utils/external-links";
 import { sessionManager } from "./utils/session";
 import { CallbackServer } from "./utils/callback-server";
 import { getSupabase, getSupabaseAdmin } from "./utils/supabase";
 import { secureConfig, getEnvStatus } from "./utils/secure-config";
-import fs from "fs";
 import type { Workspace } from "../renderer/types";
 
 const {
@@ -1395,22 +1399,13 @@ if (app && app.requestSingleInstanceLock) {
           return;
         }
 
-        // Remove protocol - handle both snapflow:// and snapflow:///
-        let url = rawUrl.substring("snapflow://".length);
-
-        // Ensure absolute path starts with /
-        if (!url.startsWith("/")) {
-          url = "/" + url;
-        }
-
         try {
-          const decodedPath = decodeURIComponent(url);
+          const filePath = libraryFileFromUrl(rawUrl);
 
-          // Check if file exists
-          if (fs.existsSync(decodedPath)) {
-            callback({ path: decodedPath });
+          if (filePath) {
+            callback({ path: filePath });
           } else {
-            log.error("File not found:", decodedPath);
+            log.error("File not found in the library:", rawUrl);
             callback({ error: -6 }); // FILE_NOT_FOUND
           }
         } catch (error) {
@@ -1533,6 +1528,10 @@ if (app && app.requestSingleInstanceLock) {
 
 // Prevent app from quitting when all windows are closed
 if (app && app.on) {
+  app.on("web-contents-created", (_event, contents) => {
+    restrictWindowLinks(contents);
+  });
+
   app.on("window-all-closed", () => {
     // Do nothing, keep app running in tray
   });
@@ -3311,7 +3310,7 @@ function setupIPCHandlers() {
     "app:open-external-url",
     async (_event, { url }: { url: string }) => {
       try {
-        await shell.openExternal(url);
+        await openWebLink(url);
         return { success: true };
       } catch (error) {
         return {
@@ -3573,31 +3572,11 @@ function setupIPCHandlers() {
         return { success: false, error: `Invalid file path: ${filePath}` };
       }
 
-      // Check if file exists
-      if (!fs.existsSync(filePath)) {
-        log.warn("[File] File not found:", filePath);
-        return { success: false, error: `File not found: ${filePath}` };
-      }
-
-      // Read and convert file
-      const buffer = fs.readFileSync(filePath);
-      const base64 = buffer.toString("base64");
-      const ext = path.extname(filePath).toLowerCase();
-      const mimeType =
-        ext === ".png"
-          ? "image/png"
-          : ext === ".jpg" || ext === ".jpeg"
-            ? "image/jpeg"
-            : ext === ".webm"
-              ? "video/webm"
-              : ext === ".mp4"
-                ? "video/mp4"
-                : "image/png";
-      const dataUrl = `data:${mimeType};base64,${base64}`;
+      const dataUrl = readLibraryFileAsDataUrl(filePath);
 
       return { success: true, data: dataUrl };
     } catch (error) {
-      log.error("[File] Error reading image:", filePath, error);
+      log.warn("[File] Error reading image:", filePath, error);
       const errorMessage =
         error instanceof Error ? error.message : "An unexpected error occurred";
       return {
@@ -3632,7 +3611,7 @@ function setupIPCHandlers() {
       if (!url) {
         throw new Error("URL is required");
       }
-      await shell.openExternal(url);
+      await openWebLink(url);
       return { success: true };
     } catch (error) {
       log.error("[Util] Failed to open external URL:", url, error);

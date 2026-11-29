@@ -15,6 +15,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import Store from "electron-store";
 import fs from "fs";
 import log from "electron-log";
+import { storageManager } from "../utils/storage";
 
 // ── Provider definitions ─────────────────────────────────────────────────────
 
@@ -251,7 +252,7 @@ export class AiService {
 
     if (!dataUrl && input.filePath) {
       try {
-        const buf = fs.readFileSync(input.filePath);
+        const buf = this.readScreenshot(input.filePath);
         base64 = buf.toString("base64");
         const lower = input.filePath.toLowerCase();
         if (lower.endsWith(".jpg") || lower.endsWith(".jpeg"))
@@ -372,6 +373,13 @@ Severity guide: critical = crash/data loss/security; high = core feature broken;
     return raw;
   }
 
+  private readScreenshot(filePath: string): Buffer {
+    if (!storageManager.isLibraryFile(filePath)) {
+      throw new Error("File not found in the SnapFlow library");
+    }
+    return fs.readFileSync(filePath);
+  }
+
   // ── OpenAI-compatible providers (Groq, OpenAI, Gemini) ─────────────────
 
   private async generateWithOpenAICompat(
@@ -389,7 +397,7 @@ Severity guide: critical = crash/data loss/security; high = core feature broken;
     const maxImages = config.maxImages ?? MAX_SESSION_IMAGES;
     for (const filePath of params.screenshotPaths.slice(0, maxImages)) {
       try {
-        const base64 = fs.readFileSync(filePath).toString("base64");
+        const base64 = this.readScreenshot(filePath).toString("base64");
         imageContent.push({
           type: "image_url",
           image_url: { url: `data:image/png;base64,${base64}` },
@@ -444,7 +452,7 @@ Severity guide: critical = crash/data loss/security; high = core feature broken;
       MAX_SESSION_IMAGES
     )) {
       try {
-        const base64 = fs.readFileSync(filePath).toString("base64");
+        const base64 = this.readScreenshot(filePath).toString("base64");
         imageBlocks.push({
           type: "image",
           source: { type: "base64", media_type: "image/png", data: base64 },

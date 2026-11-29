@@ -1,6 +1,6 @@
 import { clipboard, nativeImage } from "electron";
-import fs from "fs";
 import log from "electron-log";
+import { storageManager } from "../utils/storage";
 
 export interface Snap {
   id: string;
@@ -103,7 +103,7 @@ export class ClipboardService {
     // Attachment takes priority — include image + text + html formats.
     if (snap.filePath) {
       try {
-        if (fs.existsSync(snap.filePath)) {
+        if (storageManager.isLibraryFile(snap.filePath)) {
           const image = nativeImage.createFromPath(snap.filePath);
           if (!image.isEmpty()) {
             const base64 = image.toPNG().toString("base64");
