@@ -6,7 +6,7 @@ Keys, tokens and passwords belong on your computer, never in the repository. Thi
 
 - Copy `.env.example` to `.env` and put your real values only in `.env`.
 - Keep `.env.example` filled with placeholders. It is the only env file that may be committed.
-- `resources/app-bootstrap.json` is generated from your `.env` when you run `npm run build:pack`. It holds the same values, so it stays on your machine too.
+- `npm run build:pack` generates `resources/app-bootstrap.json` from your `.env` if the file does not exist yet. It holds real values, so it stays on your machine too.
 - Keep private keys and signing certificates outside the project folder when you can.
 - Do not paste real values into code, tests, documentation, commit messages, issues or pull requests. Use obviously fake values such as `your-anon-key`.
 - Keep a backup of your values in a password manager, not in Git.

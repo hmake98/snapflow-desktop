@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
 // Runs after husky. Installs the secret check in the Git directory of a non-bare
 // clone, where it applies to every branch and worktree. core.hooksPath is set in an
 // included config file, which takes precedence over the value husky writes.
