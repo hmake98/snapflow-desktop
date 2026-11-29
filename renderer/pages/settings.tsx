@@ -189,7 +189,7 @@ export default function SettingsPage() {
           </aside>
 
           {/* Content */}
-          <div className="flex-1 overflow-y-auto">
+          <div className="flex-1 overflow-y-auto [scrollbar-gutter:stable]">
             <div className="max-w-4xl mx-auto px-6 py-5">
               <header className="mb-5">
                 <h1 className="text-display">{TAB_TITLES[activeTab].title}</h1>

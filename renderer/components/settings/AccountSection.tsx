@@ -242,7 +242,7 @@ export const AccountSection: React.FC = () => {
     <div className="flex flex-col h-full">
       {/* ── Sub-tab bar (only when there are multiple tabs) ───────────────── */}
       {visibleTabs.length > 1 && (
-        <div className="border-b border-gray-800/50 px-6 flex items-center gap-0.5">
+        <div className="border-b border-gray-800/50 flex items-center gap-0.5">
           {visibleTabs.map((tab) => (
             <button
               key={tab.id}
@@ -260,10 +260,10 @@ export const AccountSection: React.FC = () => {
       )}
 
       {/* ── Content area — scrollable ───────────────────────────────────────── */}
-      <div className="flex-1 overflow-y-auto px-6 py-5">
+      <div className="flex-1 py-5">
         {/* Profile tab */}
         {activeTab === "profile" && (
-          <div className="max-w-3xl space-y-3">
+          <div className="space-y-3">
             {/* Avatar card */}
             <div className="bg-gray-900 border border-gray-800 rounded-md overflow-hidden">
               <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-800">
@@ -492,7 +492,7 @@ export const AccountSection: React.FC = () => {
           (tenant ? (
             <WorkspacesSection tenant={tenant} />
           ) : (
-            <div className="max-w-3xl">
+            <div>
               <div className="bg-gray-900 border border-gray-800 rounded-md p-8 text-center">
                 <div className="w-10 h-10 bg-gray-700/40 rounded-lg flex items-center justify-center mx-auto mb-3">
                   <svg

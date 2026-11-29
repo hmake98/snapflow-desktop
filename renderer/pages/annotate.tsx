@@ -186,8 +186,8 @@ function AnnotateEditor({
         fitToContainer(
           img,
           {
-            width: Math.max(containerWidth - paddingX, 400),
-            height: Math.max(containerHeight - paddingY, 300),
+            width: Math.max(containerWidth - paddingX, 200),
+            height: Math.max(containerHeight - paddingY, 150),
           },
           window.devicePixelRatio || 1
         )
@@ -213,8 +213,8 @@ function AnnotateEditor({
         fitToContainer(
           image,
           {
-            width: Math.max(containerWidth - paddingX, 400),
-            height: Math.max(containerHeight - paddingY, 300),
+            width: Math.max(containerWidth - paddingX, 200),
+            height: Math.max(containerHeight - paddingY, 150),
           },
           window.devicePixelRatio || 1
         )
@@ -995,8 +995,8 @@ function AnnotateEditor({
           </div>
 
           {/* Right Panel — Issue Details */}
-          <div className="w-96 bg-gray-900/40 border-l border-gray-800/70 flex-shrink-0 flex flex-col overflow-y-auto">
-            <div className="flex flex-col gap-5 p-4 h-full">
+          <div className="w-80 lg:w-96 bg-gray-900/40 border-l border-gray-800/70 flex-shrink-0 flex flex-col overflow-y-auto">
+            <div className="flex flex-col gap-5 p-4 min-h-full">
               <p className="text-2xs font-semibold text-gray-500 uppercase tracking-widest mt-0.5">
                 Issue Details
               </p>
@@ -1020,7 +1020,7 @@ function AnnotateEditor({
               </div>
 
               {/* Description */}
-              <div className="flex-1 min-h-0 flex flex-col">
+              <div className="flex-1 flex flex-col">
                 <label className="block text-xs font-medium text-gray-300 mb-1.5">
                   Description{" "}
                   <span className="text-gray-600 font-normal">(optional)</span>
@@ -1031,7 +1031,7 @@ function AnnotateEditor({
                   placeholder="Add notes or context."
                   rows={14}
                   maxLength={2000}
-                  className="flex-1 min-h-[260px] w-full px-3 py-2 bg-gray-800 border border-gray-700 text-gray-100 rounded-lg text-sm resize-y focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-colors hover:border-gray-600 placeholder:text-gray-600"
+                  className="textarea flex-1 min-h-[260px] resize-y"
                 />
                 <p className="text-2xs text-gray-500 mt-1 text-right">
                   {description.length}/2000

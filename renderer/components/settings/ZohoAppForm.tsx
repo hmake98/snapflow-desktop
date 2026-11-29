@@ -61,9 +61,12 @@ export function ZohoAppForm({ onDone }: { onDone?: () => void }) {
         </p>
         <p className="text-xs text-gray-500 mt-0.5">
           Create a server-based client at api-console.zoho.com with the redirect
-          URI <span className="font-mono text-gray-300">{REDIRECT_URI}</span>,
-          then enter its client ID and secret. They are stored encrypted on this
-          computer only.
+          URI{" "}
+          <span className="font-mono text-gray-300 wrap-anywhere">
+            {REDIRECT_URI}
+          </span>
+          , then enter its client ID and secret. They are stored encrypted on
+          this computer only.
         </p>
       </div>
       <input

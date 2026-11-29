@@ -197,7 +197,7 @@ export const WorkspacesSection: React.FC<WorkspacesSectionProps> = ({
   };
 
   return (
-    <div className="max-w-3xl space-y-3">
+    <div className="space-y-3">
       {/* ── Organization card ─────────────────────────────────────────────── */}
       <div className="bg-gray-900 border border-gray-800 rounded-md overflow-hidden">
         <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-800">
