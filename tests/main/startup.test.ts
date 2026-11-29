@@ -526,4 +526,29 @@ describe("main process startup without a server", () => {
       /^enc:/
     );
   });
+
+  it("lets the user replace and then remove their Zoho app details", async () => {
+    await start();
+    await invoke("connector:set-zoho-app", {
+      clientId: "mistyped",
+      clientSecret: "old-secret",
+    });
+
+    await invoke("connector:set-zoho-app", {
+      clientId: "client",
+      clientSecret: "rotated",
+    });
+    expect(await invoke("connector:get-zoho-app")).toEqual({
+      success: true,
+      data: { configured: true, clientId: "client" },
+    });
+
+    expect(await invoke("connector:clear-zoho-app")).toEqual({
+      success: true,
+    });
+    expect(await invoke("connector:get-zoho-app")).toEqual({
+      success: true,
+      data: { configured: false, clientId: "" },
+    });
+  });
 });

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Connector } from "../../types";
 import { Button } from "../ui/Button";
 import { ZohoIcon } from "../ui/BrandIcons";
+import { ZohoAppForm } from "./ZohoAppForm";
 
 interface ZohoPortal {
   id: string;
@@ -33,6 +34,7 @@ export function ZohoConnectorManager() {
   const [workspaceId, setWorkspaceId] = useState<string>("");
   const [pendingAuth, setPendingAuth] = useState<PendingZohoAuth | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [editingApp, setEditingApp] = useState(false);
 
   useEffect(() => {
     getWorkspace();
@@ -413,6 +415,16 @@ export function ZohoConnectorManager() {
           One Zoho connector per workspace. Delete the existing one to connect a
           different project.
         </p>
+      )}
+
+      {editingApp ? (
+        <ZohoAppForm onDone={() => setEditingApp(false)} />
+      ) : (
+        <div className="flex justify-end">
+          <Button onClick={() => setEditingApp(true)} variant="ghost" size="xs">
+            Change app details
+          </Button>
+        </div>
       )}
 
       {/* Connect CTA — shown when no connectors */}

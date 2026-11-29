@@ -55,9 +55,13 @@ export async function adoptLocalData(
 
   const now = (options.now ?? (() => new Date().toISOString()))();
   const cached = legacy.cachedAccount();
+  // Only an adoption that stopped part-way leaves a tenant without a profile.
+  const unfinished = stores.tenants
+    .list()
+    .find((tenant) => tenant.name === ADOPTED_TENANT_NAME);
   const profile: Profile = {
     // The earlier account id keeps the files in ~/SnapFlow/Users/<id> in use.
-    id: cached?.id || options.newId(),
+    id: cached?.id || unfinished?.ownerId || options.newId(),
     name: cached?.name?.trim() || options.defaultName,
     email: cached?.email ?? "",
     avatarUrl: cached?.avatarUrl?.startsWith("data:")
@@ -72,7 +76,9 @@ export async function adoptLocalData(
     const all = () => stores;
     const tenants = new TenantService(all);
     const workspaces = new WorkspaceService(all);
-    const tenant = await tenants.createTenant(profile.id, ADOPTED_TENANT_NAME);
+    const tenant =
+      (await tenants.getTenantByOwner(profile.id)) ??
+      (await tenants.createTenant(profile.id, ADOPTED_TENANT_NAME));
 
     const active = legacy.activeWorkspaceId();
     const ids: string[] = [];
@@ -84,7 +90,12 @@ export async function adoptLocalData(
         ids.push(snap.workspaceId);
       }
     }
-    if (ids.length === 0) ids.push(options.newId());
+    if (ids.length === 0) {
+      const adopted = stores.workspaces
+        .list()
+        .find((ws) => ws.tenantId === tenant.id);
+      ids.push(adopted?.id ?? options.newId());
+    }
     ids.forEach((id, index) =>
       workspaces.adoptWorkspace(id, profile.id, tenant.id, workspaceName(index))
     );

@@ -69,6 +69,8 @@ export interface TrackerUpdate {
   /** Fields left as they are on the tracker */
   kept: Array<"title" | "description">;
   unconfirmed: Array<"title" | "description">;
+  /** Screenshots that could not be added to the tracker */
+  notUploaded?: string[];
 }
 
 function fingerprintOf(text: string | null | undefined): string {
@@ -78,6 +80,10 @@ function fingerprintOf(text: string | null | undefined): string {
 
 export function keptNotice(name: string, kept: TrackerUpdate["kept"]) {
   return `${name} ${kept.join(" and ")} left unchanged, as it may have been edited there`;
+}
+
+export function notUploadedNotice(name: string, files: string[]) {
+  return `${name} description left unchanged, as ${files.join(", ")} could not be uploaded`;
 }
 
 export function unconfirmedNotice(
@@ -407,24 +413,6 @@ export class ConnectorService {
         "[GitHub] Failed to upload screenshot to repository:",
         error.response?.data || error.message
       );
-
-      // Fallback: Use data URI for small files
-      try {
-        const fileBuffer = await fs.readFile(filePath);
-        const fileName = path.basename(filePath);
-
-        if (fileBuffer.length < 500000) {
-          const mimeType = fileName.endsWith(".png")
-            ? "image/png"
-            : "image/jpeg";
-          const base64Content = fileBuffer.toString("base64");
-          const dataUri = `data:${mimeType};base64,${base64Content}`;
-          return dataUri;
-        }
-      } catch (fallbackError) {
-        log.error("[GitHub] Fallback data URI also failed:", fallbackError);
-      }
-
       return null;
     }
   }
@@ -449,12 +437,13 @@ export class ConnectorService {
     connector: Connector,
     issue: TrackerSnap,
     issueNumber: number
-  ): Promise<string> {
+  ): Promise<{ body: string; notUploaded: string[] }> {
     let body = this.githubText(issue);
 
     // Images are committed to the repository and linked, so they need no
     // server of SnapFlow's own.
     const urls: string[] = [];
+    const notUploaded: string[] = [];
     for (const file of screenshotFiles(issue)) {
       const url = await this.uploadScreenshotToGitHub(
         connector,
@@ -462,6 +451,7 @@ export class ConnectorService {
         issueNumber
       );
       if (url) urls.push(url);
+      else notUploaded.push(path.basename(file));
     }
     if (issue.sessionData && urls.length > 0) {
       body += `\n\n## Screenshots\n\n`;
@@ -472,7 +462,7 @@ export class ConnectorService {
       body += `\n\n## Screenshot\n\n![Screenshot](${urls[0]})`;
     }
 
-    return body;
+    return { body, notUploaded };
   }
 
   private findGitHubLink(
@@ -511,6 +501,7 @@ export class ConnectorService {
     const fingerprint: TrackerFingerprint = {};
     const updated: TrackerUpdate["updated"] = [];
     const kept: TrackerUpdate["kept"] = [];
+    let notUploaded: string[] = [];
 
     const current =
       changed.title || changed.body
@@ -542,8 +533,14 @@ export class ConnectorService {
 
     if (changed.body) {
       if (fingerprintOf(current.body) === link.fingerprint?.body) {
-        const body = await this.githubBody(connector, issue, issueNumber);
-        if (fingerprintOf(body) !== link.fingerprint.body) patch.body = body;
+        const next = await this.githubBody(connector, issue, issueNumber);
+        notUploaded = next.notUploaded;
+        if (
+          notUploaded.length === 0 &&
+          fingerprintOf(next.body) !== link.fingerprint.body
+        ) {
+          patch.body = next.body;
+        }
       } else {
         kept.push("description");
       }
@@ -561,7 +558,7 @@ export class ConnectorService {
       }
     }
 
-    return { fingerprint, updated, kept, unconfirmed: [] };
+    return { fingerprint, updated, kept, unconfirmed: [], notUploaded };
   }
 
   /**
@@ -634,7 +631,7 @@ export class ConnectorService {
         const newIssueNumber = response.data.number;
         const issueUrl = response.data.html_url;
 
-        const updatedBody = await this.githubBody(
+        const { body: updatedBody, notUploaded } = await this.githubBody(
           connector,
           issue,
           newIssueNumber
@@ -667,6 +664,7 @@ export class ConnectorService {
           updated: [],
           kept: [],
           unconfirmed: [],
+          notUploaded,
         };
       }
     } catch (error) {
@@ -1093,6 +1091,9 @@ export class ConnectorService {
         }
         if (update.unconfirmed.length > 0) {
           warnings.push(unconfirmedNotice(name, update.unconfirmed));
+        }
+        if (update.notUploaded?.length) {
+          warnings.push(notUploadedNotice(name, update.notUploaded));
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

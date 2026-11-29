@@ -1,6 +1,6 @@
 # IPC map — `main/main.ts`
 
-98 IPC channels across 19 namespaces (renamed from `background.ts`; verify this count against `grep -c 'ipcMain\.handle(' main/main.ts` if it's been a while — it drifts as features land). **Use this instead of reading `main.ts`.** Once you find the channel by name, `grep -n "namespace:action" main/main.ts` lands you on the exact handler.
+99 IPC channels across 19 namespaces (renamed from `background.ts`; verify this count against `grep -c 'ipcMain\.handle(' main/main.ts` if it's been a while — it drifts as features land). **Use this instead of reading `main.ts`.** Once you find the channel by name, `grep -n "namespace:action" main/main.ts` lands you on the exact handler.
 
 ## Conventions
 
@@ -69,6 +69,7 @@
 Tokens never cross to the renderer: `connector:list`, `connector:add` and `connector:update` return configs without them.
 
 - `connector:add`
+- `connector:clear-zoho-app` — removes the saved Zoho app details
 - `connector:delete`
 - `connector:get-github-repos`
 - `connector:get-github-user`

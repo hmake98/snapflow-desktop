@@ -189,6 +189,7 @@ const api = {
   getZohoApp: () => ipcRenderer.invoke("connector:get-zoho-app"),
   setZohoApp: (clientId: string, clientSecret: string) =>
     ipcRenderer.invoke("connector:set-zoho-app", { clientId, clientSecret }),
+  clearZohoApp: () => ipcRenderer.invoke("connector:clear-zoho-app"),
 
   // GitHub connector sign-in: device flow, or a token the user pastes
   githubSignIn: () => ipcRenderer.invoke("connector:github-signin"),

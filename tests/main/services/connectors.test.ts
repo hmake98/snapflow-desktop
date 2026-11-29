@@ -467,4 +467,37 @@ describe("a session snap sent to GitHub", () => {
     expect(body).toContain("![Screenshot 1](https://raw/issue-7-one.png)");
     expect(body).toContain("![Screenshot 2](https://raw/issue-7-two.png)");
   });
+
+  it("reports a screenshot GitHub would not take instead of inlining it", async () => {
+    vi.resetAllMocks();
+    const service = localService();
+    fakeGitHubIssue();
+    http.get.mockRejectedValue(new Error("404"));
+    http.put.mockImplementation(async (url: string) => {
+      if (url.endsWith("issue-7-two.png")) {
+        throw Object.assign(new Error("403"), { response: { status: 403 } });
+      }
+      return {
+        data: {
+          content: { download_url: `https://raw/${url.split("/").pop()}` },
+        },
+      };
+    });
+
+    const result = await service.syncToGitHub(github, {
+      title: "Login flow",
+      filePath: "/library/one.png",
+      sessionData: {
+        duration: 3000,
+        screenshotCount: 2,
+        eventCount: 4,
+        screenshotPaths: ["/library/one.png", "/library/two.png"],
+      },
+    });
+
+    expect(result.notUploaded).toEqual(["two.png"]);
+    const body = http.patch.mock.calls.at(-1)[1].body;
+    expect(body).toContain("![Screenshot 1](https://raw/issue-7-one.png)");
+    expect(body).not.toContain("data:");
+  });
 });

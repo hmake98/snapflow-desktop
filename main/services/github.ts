@@ -7,6 +7,7 @@
 
 import axios from "axios";
 import log from "electron-log";
+import { githubClientId } from "../utils/dev-env";
 
 export interface GitHubRepository {
   id: number;
@@ -43,7 +44,7 @@ export class GitHubService {
 
   constructor(
     private readonly clientIdSource: () => string | undefined = () =>
-      process.env.GITHUB_CLIENT_ID,
+      githubClientId(),
     private readonly sleep: (ms: number) => Promise<unknown> = wait,
     private readonly now: () => number = Date.now
   ) {}

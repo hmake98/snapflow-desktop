@@ -19,3 +19,18 @@ export function loadDevEnv(isPackaged: boolean, cwd = process.cwd()): void {
     if (value && !process.env[m[1]]) process.env[m[1]] = value;
   }
 }
+
+/** `GITHUB_CLIENT_ID` at build time, embedded by `nextron.config.js`. */
+const BUILT_IN_GITHUB_CLIENT_ID =
+  process.env.SNAPFLOW_BUILT_IN_GITHUB_CLIENT_ID;
+
+/**
+ * The public GitHub OAuth App client ID for device-flow sign-in: the runtime
+ * environment (including a development `.env`) first, then the one built in.
+ */
+export function githubClientId(
+  env: NodeJS.ProcessEnv = process.env,
+  builtIn: string | undefined = BUILT_IN_GITHUB_CLIENT_ID
+): string | undefined {
+  return env.GITHUB_CLIENT_ID || builtIn || undefined;
+}

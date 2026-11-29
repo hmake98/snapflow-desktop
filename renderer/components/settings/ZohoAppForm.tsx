@@ -10,9 +10,10 @@ const REDIRECT_URI = "http://localhost:3000/auth/zoho/callback";
  * with SnapFlow's redirect URI. The details are stored encrypted on this
  * computer only.
  */
-export function ZohoAppForm({ onSaved }: { onSaved?: () => void }) {
+export function ZohoAppForm({ onDone }: { onDone?: () => void }) {
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
+  const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -23,21 +24,24 @@ export function ZohoAppForm({ onSaved }: { onSaved?: () => void }) {
         if (result.success && result.data?.clientId) {
           setClientId(result.data.clientId);
         }
+        setSaved(!!(result.success && result.data?.configured));
       })
       .catch(() => undefined);
   }, []);
 
-  const save = async () => {
+  const run = async (
+    change: () => Promise<{ success: boolean; error?: string }>
+  ) => {
     setSaving(true);
     setError("");
     try {
-      const result = await window.api.setZohoApp(clientId, clientSecret);
+      const result = await change();
       if (result.success) {
         setClientSecret("");
         await refreshFeatureFlags();
-        onSaved?.();
+        onDone?.();
       } else {
-        setError(result.error || "Could not save the Zoho app details");
+        setError(result.error || "Could not change the Zoho app details");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save");
@@ -78,9 +82,26 @@ export function ZohoAppForm({ onSaved }: { onSaved?: () => void }) {
         className={inputClass}
       />
       {error && <p className="text-xs text-red-300">{error}</p>}
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        {onDone && (
+          <Button onClick={onDone} variant="ghost" size="sm" disabled={saving}>
+            Cancel
+          </Button>
+        )}
+        {saved && (
+          <Button
+            onClick={() => run(() => window.api.clearZohoApp())}
+            variant="ghost"
+            size="sm"
+            disabled={saving}
+          >
+            Remove
+          </Button>
+        )}
         <Button
-          onClick={save}
+          onClick={() =>
+            run(() => window.api.setZohoApp(clientId, clientSecret))
+          }
           variant="primary"
           size="sm"
           disabled={!clientId.trim() || !clientSecret.trim() || saving}

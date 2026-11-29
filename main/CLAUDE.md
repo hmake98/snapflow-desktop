@@ -25,7 +25,7 @@ ipcMain.handle("namespace:action", async (_, { param1, param2 }) => {
 });
 ```
 
-- **Namespace prefix required** — 21 existing namespaces, see `docs/ipc-map.md`. Don't invent a new one without checking an existing one is actually wrong for the job.
+- **Namespace prefix required** — 19 existing namespaces, see `docs/ipc-map.md`. Don't invent a new one without checking an existing one is actually wrong for the job.
 - **Return shape is always `{ success, data?, error? }`.** Renderer callers rely on this — never return raw values.
 - **Wrap the entire handler body in try/catch.** No exception leaks across the IPC boundary.
 - **Business logic lives in services**, not the handler — the handler is a thin adapter.
@@ -73,7 +73,7 @@ Nextron bundles `main.ts` into `app/main.js` (per `package.json` `"main": "app/m
 ## Tracker connectors
 
 - Connector records are kept locally; their tokens are kept apart, encrypted with `safeStorage` (`data/tracker-apps.ts` `connectorSecrets()`), and never sent to the renderer (`withoutSecrets` in `services/connectors.ts`). Tokens reach `connector:add` only from the sign-in main holds, never from the renderer.
-- **GitHub:** device flow (`githubService.startDeviceFlow` / `waitForDeviceToken`), which needs only the public `GITHUB_CLIENT_ID` (read from the environment; development runs also read it from the project `.env`, `utils/dev-env.ts`). Without it, the user pastes a personal access token (`connector:github-use-token`). No client secret is shipped.
+- **GitHub:** device flow (`githubService.startDeviceFlow` / `waitForDeviceToken`), which needs only the public `GITHUB_CLIENT_ID` (read from the environment, then the ID embedded at build time by `nextron.config.js`; development runs also read it from the project `.env`, `utils/dev-env.ts`). Without it, the user pastes a personal access token (`connector:github-use-token`). No client secret is shipped.
 - **Zoho:** each user enters their own Zoho app's client ID and secret (`connector:set-zoho-app`, stored encrypted by `trackerApps`). Sign-in returns to `http://localhost:3000/auth/zoho/callback` (`utils/callback-server.ts`).
 - Images go straight into the tracker: committed to the GitHub repository and linked from the issue; attached to a new Zoho bug as files (`zohoService.attachFile`, untested against a live portal, so a failure is reported in the sync message and the bug is kept).
 

@@ -226,6 +226,7 @@ export type IPCChannel =
   | "connector:github-use-token"
   | "connector:get-zoho-app"
   | "connector:set-zoho-app"
+  | "connector:clear-zoho-app"
   | "sync:snap"
   | "sync:issue"
   | "settings:get"

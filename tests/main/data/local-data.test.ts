@@ -237,6 +237,41 @@ describe("first launch without a server", () => {
     expect(state.active).toBe(workspace.id);
   });
 
+  it("finishes on the next launch when the first adoption stopped part-way", async () => {
+    const { stores, onboarding } = services();
+    const { data, state } = legacy([{ id: "SF-1", userId: "u" }]);
+    const failing: LegacyData = {
+      ...data,
+      saveSnaps: () => {
+        throw new Error("disk full");
+      },
+    };
+    const newId = ids();
+
+    await expect(
+      adoptLocalData(stores, failing, { newId, defaultName: "me" })
+    ).rejects.toThrow("disk full");
+    expect(stores.profile.get()).toBeNull();
+
+    const profile = await adoptLocalData(stores, data, {
+      newId,
+      defaultName: "me",
+    });
+
+    expect(profile.id).toBe("new-1");
+    expect(stores.tenants.list()).toEqual([
+      expect.objectContaining({ name: ADOPTED_TENANT_NAME, ownerId: "new-1" }),
+    ]);
+    const [workspace] = stores.workspaces.list();
+    expect(stores.workspaces.list()).toHaveLength(1);
+    expect(state.snaps).toEqual([
+      { id: "SF-1", userId: "new-1", workspaceId: workspace.id },
+    ]);
+    expect(stores.profile.get()).toEqual(profile);
+    expect((await onboarding.getProgress())?.isComplete).toBe(true);
+    expect(state.cleared).toBe(1);
+  });
+
   it("does nothing once the profile exists", async () => {
     const { stores } = services();
     const first = legacy([{ id: "SF-1", userId: "u", workspaceId: "w" }]);

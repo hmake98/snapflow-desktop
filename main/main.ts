@@ -2134,6 +2134,15 @@ function setupIPCHandlers() {
     }
   );
 
+  ipcMain.handle("connector:clear-zoho-app", () => {
+    try {
+      trackerApps.clearZoho();
+      return { success: true };
+    } catch (error) {
+      return fail("Clear Zoho app", error);
+    }
+  });
+
   // Zoho OAuth Sign In
   ipcMain.handle("connector:zoho-signin", async () => {
     try {

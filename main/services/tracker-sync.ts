@@ -2,6 +2,7 @@ import { issueService, type Snap } from "./issues";
 import {
   connectorService,
   keptNotice,
+  notUploadedNotice,
   unconfirmedNotice,
   type PreviousSnapText,
   type TrackerUpdate,
@@ -91,7 +92,19 @@ export class TrackerSyncService {
         fingerprint: result.fingerprint,
       });
 
-      return { ...result, message: syncMessage("GitHub", "issue", result) };
+      const sentences = [syncMessage("GitHub", "issue", result)];
+      const notUploaded = result.notUploaded ?? [];
+      if (result.isUpdate && notUploaded.length > 0) {
+        sentences.push(notUploadedNotice("GitHub", notUploaded));
+      } else {
+        sentences.push(
+          ...notUploaded.map(
+            (file) => `Screenshot not added to the GitHub issue: ${file}`
+          )
+        );
+      }
+      const message = sentences.join(". ");
+      return { ...result, message };
     });
   }
 

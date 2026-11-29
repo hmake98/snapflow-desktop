@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GitHubService, type DeviceCode } from "../../../main/services/github";
+import { githubClientId } from "../../../main/utils/dev-env";
 
 const http = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }));
 
@@ -95,5 +96,24 @@ describe("GitHub device sign-in", () => {
       service().github.waitForDeviceToken(code, () => true)
     ).rejects.toThrow("GitHub sign-in was cancelled");
     expect(http.post).not.toHaveBeenCalled();
+  });
+});
+
+describe("the GitHub client ID", () => {
+  it("prefers the runtime environment over the one built in", () => {
+    expect(githubClientId({ GITHUB_CLIENT_ID: "from-env" }, "built-in")).toBe(
+      "from-env"
+    );
+  });
+
+  it("falls back to the built-in ID when the environment has none", () => {
+    expect(githubClientId({}, "built-in")).toBe("built-in");
+  });
+
+  it("offers no device sign-in when neither is set", () => {
+    expect(githubClientId({ GITHUB_CLIENT_ID: "" }, "")).toBeUndefined();
+    expect(new GitHubService(() => githubClientId({}, "")).canSignIn).toBe(
+      false
+    );
   });
 });

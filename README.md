@@ -103,7 +103,7 @@ In development, the app reads one optional value from `.env` in the project root
 | ------------------ | ---------------------------------------- | ----------------------------------------------------- |
 | `GITHUB_CLIENT_ID` | "Sign in with GitHub" (optional, public) | A GitHub OAuth app with **Enable Device Flow** ticked |
 
-No OAuth client secret is used or shipped. Packaged builds have no `GITHUB_CLIENT_ID`, so they connect GitHub with a pasted token only.
+No OAuth client secret is used or shipped. `npm run build:pack` embeds `GITHUB_CLIENT_ID` from its environment; a build made without it connects GitHub with a pasted token only.
 
 ### Trackers
 
