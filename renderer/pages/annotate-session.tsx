@@ -472,6 +472,11 @@ export default function AnnotateSessionPage() {
     }
   }
 
+  async function handleDiscard() {
+    await window.api.discardSession().catch(() => undefined);
+    router.push("/home");
+  }
+
   // ── Loading ──────────────────────────────────────────────────────────────
 
   if (loading) {
@@ -547,7 +552,8 @@ export default function AnnotateSessionPage() {
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => router.push("/home")}
+                disabled={saving}
+                onClick={handleDiscard}
               >
                 Discard
               </Button>

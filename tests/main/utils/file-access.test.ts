@@ -22,8 +22,8 @@ beforeEach(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), "snapflow-access-"));
   storageManager.setBaseDir(path.join(root, "library"));
   saved = await storageManager.saveCapture(
-    "SF 1",
-    "capture.jpg",
+    "SF-1",
+    "capture one.jpg",
     Buffer.from("capture")
   );
   other = path.join(root, "other.png");
