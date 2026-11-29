@@ -109,11 +109,11 @@ export default function JoinWorkspacePage() {
   const handleCancel = async () => {
     try {
       const tenantResult = await window.api.getUserTenant();
-      if (tenantResult.success && tenantResult.data) {
-        await router.push("/home");
-      } else {
+      if (tenantResult.success && !tenantResult.data) {
         await signOut();
         await router.push("/auth");
+      } else {
+        await router.push("/home");
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : "An error occurred";

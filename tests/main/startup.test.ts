@@ -119,6 +119,7 @@ vi.mock("../../main/services/auth", () => ({
     createUser: mocks.createUser,
     setSession: mocks.setSession,
     setNewPassword: mocks.setNewPassword,
+    getSession: async () => null,
   },
 }));
 vi.mock("../../main/utils/storage", () => ({
@@ -178,15 +179,28 @@ type Tables = Record<string, object[]>;
 
 /**
  * A database client answering as PostgREST does, where asking for one object
- * and matching no row is error PGRST116. The request numbered `failing` errors.
+ * and matching no row is error PGRST116, and an insert answers with its row.
+ * The request numbered or matched by `failing` errors.
  */
-function database(tables: Tables, failing?: number) {
+function database(
+  tables: Tables,
+  failing?: number | ((table: string, method: string) => boolean)
+) {
   let requests = 0;
   const fetch = async (url: string | URL | Request, init?: RequestInit) => {
-    if (++requests === failing || failing === 0) {
+    const table = new URL(String(url)).pathname.split("/").pop()!;
+    const fails =
+      typeof failing === "function"
+        ? failing(table, init!.method!)
+        : failing === 0 || failing === requests + 1;
+    requests++;
+    if (fails) {
       return Response.json({ message: "query failed" }, { status: 500 });
     }
-    const rows = tables[new URL(String(url)).pathname.split("/").pop()!] ?? [];
+    const rows =
+      init?.method === "POST"
+        ? [JSON.parse(String(init.body))]
+        : (tables[table] ?? []);
     const accept = new Headers(init?.headers).get("accept");
     if (!accept?.includes("vnd.pgrst.object")) return Response.json(rows);
     return rows.length
@@ -376,6 +390,25 @@ describe("main process startup and sign-in", () => {
           `query ${failing}`
         ).toEqual({ success: false, error: "query failed" });
       }
+    }
+  );
+
+  it.each(["POST", "PATCH"])(
+    "completes a join if the onboarding %s request fails",
+    async (failing) => {
+      await start();
+      app.user = person;
+      app.supabase = database(
+        {},
+        (table, method) => table === "onboarding_progress" && method === failing
+      ).client;
+
+      expect(
+        await invoke("workspace:join", { workspaceId: "ws-1", role: "member" })
+      ).toEqual({
+        success: true,
+        data: { alreadyOnboarded: false, nextPendingInvite: null },
+      });
     }
   );
 

@@ -2256,10 +2256,14 @@ function setupIPCHandlers() {
 
       if (!alreadyOnboarded) {
         // First-time user: initialize progress and send to connector step
-        if (!progress) {
-          await onboardingService.initializeProgress(userId);
+        try {
+          if (!progress) {
+            await onboardingService.initializeProgress(userId);
+          }
+          await onboardingService.setStep(userId, 4);
+        } catch (error) {
+          log.warn("[workspace:join] Could not save onboarding step:", error);
         }
-        await onboardingService.setStep(userId, 4);
       }
 
       // Check whether there are more unaccepted invites for this user so the
