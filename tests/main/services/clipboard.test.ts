@@ -43,10 +43,20 @@ describe("copying a bug report", () => {
     expect(html).toContain("&quot;&gt;&lt;img src=x onerror=alert(1)&gt;");
   });
 
-  it("does not link a URL that is not https", () => {
-    const html = copiedHtml("javascript:alert(1)");
-
-    expect(html).not.toContain("<a ");
-    expect(html).toContain("javascript:alert(1)");
+  it("links an http tracker URL", () => {
+    expect(copiedHtml("http://tracker.local/issues/1")).toContain(
+      '<a href="http://tracker.local/issues/1">'
+    );
   });
+
+  it.each(["javascript:alert(1)", "data:text/html,<b>x</b>"])(
+    "shows %s as text, not a link",
+    (url) => {
+      const html = copiedHtml(url);
+
+      expect(html).not.toContain("<a ");
+      expect(html).not.toContain("<b>");
+      expect(html).toContain(url.replace("<b>x</b>", "&lt;b&gt;x&lt;/b&gt;"));
+    }
+  );
 });

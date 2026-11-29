@@ -92,6 +92,15 @@ describe("a session awaiting review", () => {
     await expect(fs.access(session.screenshots[0].file_path)).rejects.toThrow();
   });
 
+  it("is not replaced by a different session", async () => {
+    const first = await sessionWithShot();
+    const store = new PendingSessionStore();
+    store.save(first);
+
+    expect(store.save({ ...first, id: "session-2" })).toBe(false);
+    expect(new PendingSessionStore().load()).toEqual(first);
+  });
+
   it("is ignored when the saved record is damaged", () => {
     saved.set("session", { id: "broken" });
 

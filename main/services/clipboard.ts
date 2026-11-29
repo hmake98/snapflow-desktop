@@ -26,11 +26,12 @@ function escapeHtml(text: string): string {
     .replace(/'/g, "&#39;");
 }
 
-/** A link for an https URL; any other text is shown, escaped, unlinked. */
+/** A link for an http(s) URL; any other text is shown, escaped, unlinked. */
 function htmlLink(url: string): string {
   const text = escapeHtml(url);
   try {
-    if (new URL(url).protocol === "https:") {
+    const { protocol } = new URL(url);
+    if (protocol === "https:" || protocol === "http:") {
       return `<a href="${text}">${text}</a>`;
     }
   } catch {

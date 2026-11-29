@@ -934,6 +934,9 @@ async function handleCaptureCurrentScreen() {
  * label reflects the active state.  Pressing the shortcut again stops
  * the session and saves the timeline.
  */
+const UNSAVED_SESSION_MESSAGE =
+  "Review or discard the unsaved session from the banner on Home before starting a new one.";
+
 function handleCaptureSessionToggle() {
   const active = debugCollector.getActiveSession();
   if (active) {
@@ -999,6 +1002,16 @@ function handleCaptureSessionToggle() {
       log.error("[Session] Failed to stop capture session:", err);
       closeSessionHudWindow();
     }
+  } else if (pendingSession) {
+    dialog
+      .showMessageBox({
+        type: "info",
+        title: "Unsaved Session",
+        message: UNSAVED_SESSION_MESSAGE,
+      })
+      .catch((err) => {
+        log.error("[Session] Failed to show unsaved-session notice:", err);
+      });
   } else {
     try {
       debugCollector.startSession();
@@ -3635,6 +3648,8 @@ function setupIPCHandlers() {
   // ------------------------------------------------------------------
 
   ipcMain.handle("collector:start-session", () => {
+    if (pendingSession)
+      return { success: false, error: UNSAVED_SESSION_MESSAGE };
     try {
       const session = debugCollector.startSession();
       syncGlobalShortcuts();

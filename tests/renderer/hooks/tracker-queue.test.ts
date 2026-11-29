@@ -95,6 +95,42 @@ describe("GitHub and Zoho syncs queued while offline", () => {
     expect(syncIssue).toHaveBeenCalledTimes(2);
   });
 
+  it("are retried when Retry is pressed while another sync runs", async () => {
+    let finishFirst!: (result: unknown) => void;
+    const syncIssue = vi
+      .fn()
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (finishFirst = resolve))
+      )
+      .mockResolvedValue({ success: true, data: { message: "Created" } });
+    vi.stubGlobal("window", {
+      api: { syncIssue, showNotification: vi.fn() },
+    });
+    const store = useStore.getState();
+    store.addToSyncQueue({ type: "syncIssue", params: issue });
+    store.addToSyncQueue({
+      type: "syncIssue",
+      params: { issueId: "SF-2", connectorId: "c" },
+    });
+    const [first, second] = useStore.getState().syncQueue;
+    store.markSyncFailed(first.id, "offline");
+    store.markSyncFailed(second.id, "offline");
+    const hook = useSyncQueue(vi.fn());
+
+    hook.retry(first.id);
+    await vi.waitFor(() => expect(syncIssue).toHaveBeenCalledTimes(1));
+    hook.retry(second.id);
+    finishFirst({ success: false, error: "Repository not found" });
+
+    await vi.waitFor(() =>
+      expect(syncIssue).toHaveBeenLastCalledWith("SF-2", "c")
+    );
+    await vi.waitFor(() =>
+      expect(useStore.getState().syncQueue.map((q) => q.id)).toEqual([first.id])
+    );
+    expect(useStore.getState().syncQueue[0].failedAt).toBeDefined();
+  });
+
   it("can be dismissed", async () => {
     vi.stubGlobal("window", { api: { showNotification: vi.fn() } });
     const hook = useSyncQueue(vi.fn());

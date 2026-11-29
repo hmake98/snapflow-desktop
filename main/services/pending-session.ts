@@ -55,8 +55,12 @@ export class PendingSessionStore {
     }
   }
 
-  save(session: PendingSession): void {
+  /** Keep the session, unless a different one is already awaiting review. */
+  save(session: PendingSession): boolean {
+    const current = this.load();
+    if (current && current.id !== session.id) return false;
     store.set("session", session);
+    return true;
   }
 
   clear(): void {

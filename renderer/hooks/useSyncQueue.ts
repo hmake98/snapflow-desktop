@@ -36,6 +36,7 @@ export function useSyncQueue(
       .syncQueue.filter((item) => !item.failedAt);
     if (queue.length === 0) return;
 
+    const drained = new Set(queue);
     processingRef.current = true;
     try {
       for (const item of queue) {
@@ -96,6 +97,10 @@ export function useSyncQueue(
     } finally {
       processingRef.current = false;
     }
+
+    const { syncQueue: latest, isOnline: stillOnline } = useStore.getState();
+    const missed = latest.some((item) => !item.failedAt && !drained.has(item));
+    if (stillOnline && missed) await processQueue();
   }, [removeFromSyncQueue, onQueueItemProcessed, trackerFailed]);
 
   /** Try a failed GitHub or Zoho sync again. */
