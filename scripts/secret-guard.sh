@@ -52,9 +52,8 @@ local_only_files() {
     key_file = name ~ /\.(pem|key|p8|p12|pfx|ppk|jks|keystore|mobileprovision|provisionprofile)$/ ||
       name ~ /^(id_rsa|id_ecdsa|id_ed25519|credentials\.json)$/ ||
       name ~ /^(client_secret|service-account).*\.json$/
-    template = name ~ /\.(example|template)\.[^.]+$/
     if (path == "resources/app-bootstrap.json" || path == ".claude/settings.local.json" ||
-        env_file || (key_file && !template))
+        env_file || key_file)
       print "  " $0
   }'
 }

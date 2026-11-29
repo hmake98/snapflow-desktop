@@ -34,16 +34,12 @@ const localOnlyFiles = [
   "config/credentials.json",
   "client_secret_123.json",
   "service-account-prod.json",
-];
-
-const shareableFiles = [
-  ".env.example",
   "client_secret.example.json",
   "service-account.template.json",
   "certs/server.example.pem",
-  "id_rsa.pub",
-  "src/keys.ts",
 ];
+
+const shareableFiles = [".env.example", "id_rsa.pub", "src/keys.ts"];
 
 describe.skipIf(!hasGitleaks)("secret-guard.sh", { timeout: 30_000 }, () => {
   let dir: string;
@@ -275,10 +271,10 @@ describe.skipIf(!hasGitleaks)("secret-guard.sh", { timeout: 30_000 }, () => {
     }
   );
 
-  it("allows templates, examples and public files", () => {
+  it("allows the env example and public files", () => {
     for (const file of shareableFiles) stage(file, "placeholder\n");
 
-    git("commit", "--quiet", "-m", "add templates");
+    git("commit", "--quiet", "-m", "add shareable files");
     git("push", "--quiet", "origin", "main");
 
     expect(remoteRefs()).toContain(git("rev-parse", "HEAD").trim());

@@ -23,7 +23,7 @@ Git ignores env files, the bootstrap file and common key and credential files (s
 | Credential files       | `credentials.json`, `client_secret*.json`, `service-account*.json`                                                    |
 | Local app files        | `.claude/settings.local.json`, `resources/app-bootstrap.json`                                                         |
 
-Upper and lower case are treated the same. A template for a key or credential file may be committed if its name ends in `.example.<extension>` or `.template.<extension>`, such as `client_secret.example.json`. Git may still ignore it, so add it with `git add -f`. Its content is scanned like any other file.
+Upper and lower case are treated the same.
 
 ## Set up the check
 
