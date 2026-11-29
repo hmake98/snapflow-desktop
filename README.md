@@ -125,7 +125,7 @@ snapflow-desktop/
 │   ├── utils/
 │   │   ├── secure-config.ts     # Bootstrap secrets → encrypt → electron-store
 │   │   ├── supabase.ts          # getSupabase() / getSupabaseAdmin()
-│   │   ├── session.ts           # JWT session helpers
+│   │   ├── session.ts           # Session restore and signed-in user
 │   │   └── storage.ts           # File system helpers
 │   └── helpers/
 │       └── create-window.ts     # BrowserWindow factory

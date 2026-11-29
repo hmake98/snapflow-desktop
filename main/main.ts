@@ -1039,20 +1039,16 @@ function handleCaptureSessionToggle() {
   syncGlobalShortcuts();
 }
 
-/**
- * Handle OAuth callback deep link (snapflow://auth/callback)
- *
- * Strategy: Just set the session and let the auth listener handle user setup.
- * The auth listener (sessionManager.attachAuthListener) will fire on SIGNED_IN
- * and call sessionManager.setUser() which handles all the business logic.
- * We just need to ensure navigation happens after the user is set.
- */
 const notifyOAuthFailure = (message: string) => {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send("user-oauth-error", message);
   }
 };
 
+/**
+ * Handle an auth deep link (snapflow://auth/callback): set the session and the
+ * user, then navigate the renderer.
+ */
 const handleOAuthCallback = async (url: string) => {
   log.info("[OAuth] Deep link received:", url.split(/[?#]/)[0]);
   try {
@@ -1110,10 +1106,8 @@ const handleOAuthCallback = async (url: string) => {
       }
     }
 
-    // User is now set via setSession (implicit flow) or auth listener (PKCE flow)
-
-    // Determine where to navigate.
-    // Priority order:
+    // Determine where to navigate. A password reset link goes to
+    // /reset-password; otherwise the priority order is:
     //   1. Pending invite in pending_invites table (not yet accepted, not yet a member) → /join-workspace
     //      This must come FIRST — even tenant owners can be invited to another org's workspace.
     //      Multiple pending invites are processed one at a time in creation order.
