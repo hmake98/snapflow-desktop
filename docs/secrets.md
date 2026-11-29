@@ -40,6 +40,8 @@ Upper and lower case are treated the same. A template for a key or credential fi
 
 The installed check covers commits and pushes on every branch and worktree of the clone, whichever files are checked out. Hooks in `.husky/` run after it.
 
+The setup step installs the check in non-bare clones only; in a worktree of a bare repository it installs nothing.
+
 Run `npm install` again, on a branch that contains the check, to update the installed copy or after moving the clone to another folder. The check applies to a new or moved clone once you have done this. It is turned off by deleting `.git/secret-guard` or by overriding `core.hooksPath` for a worktree or a single command.
 
 ## What gets checked

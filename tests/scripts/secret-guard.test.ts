@@ -304,6 +304,25 @@ describe.skipIf(!hasGitleaks)("secret-guard.sh", { timeout: 30_000 }, () => {
     }
   );
 
+  it("installs nothing from a worktree of a bare repository", () => {
+    const bare = path.join(dir, "bare.git");
+    const worktree = path.join(dir, "bare-worktree");
+    git("clone", "--quiet", "--bare", repo, bare);
+    git("-C", bare, "worktree", "add", "--quiet", worktree, "main");
+    const config = () => git("-C", bare, "config", "--local", "--list");
+    const before = config();
+
+    const installed = spawnSync(process.execPath, [hookInstaller], {
+      cwd: worktree,
+      env,
+      encoding: "utf-8",
+    });
+
+    expect(installed.status, installed.stderr).toBe(0);
+    expect(fs.existsSync(path.join(bare, "secret-guard"))).toBe(false);
+    expect(config()).toBe(before);
+  });
+
   describe("installed in a clone", () => {
     const runInstaller = (installer: string) => {
       const result = run(process.execPath, [installer]);

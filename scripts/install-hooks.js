@@ -1,6 +1,6 @@
-// Runs after husky. Installs the secret check in the clone's Git directory, where it
-// applies to every branch and worktree. core.hooksPath is set in an included config
-// file, which takes precedence over the value husky writes.
+// Runs after husky. Installs the secret check in the Git directory of a non-bare
+// clone, where it applies to every branch and worktree. core.hooksPath is set in an
+// included config file, which takes precedence over the value husky writes.
 const { execFileSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
@@ -26,11 +26,12 @@ const hooks = [
 const git = (...args) =>
   execFileSync("git", args, { encoding: "utf-8" }).trim();
 
-if (fs.existsSync(".git")) {
-  const dir = path.resolve(
-    git("rev-parse", "--git-common-dir"),
-    "secret-guard"
-  );
+const commonDir = fs.existsSync(".git") && git("rev-parse", "--git-common-dir");
+const isBare = (gitDir) =>
+  git("--git-dir", gitDir, "rev-parse", "--is-bare-repository") === "true";
+
+if (commonDir && !isBare(commonDir)) {
+  const dir = path.resolve(commonDir, "secret-guard");
   const install = (source, name) =>
     fs.copyFileSync(path.join(__dirname, source), path.join(dir, name));
 
