@@ -1,6 +1,6 @@
 # `main/` — Electron main process
 
-Loads automatically when Claude reads a file under `main/`. Covers `main.ts` (lifecycle, 116 IPC handlers, tray menu — renamed from `background.ts`), `preload.ts`, `services/`, `utils/`, `helpers/`.
+Loads automatically when Claude reads a file under `main/`. Covers `main.ts` (lifecycle, 118 IPC handlers, tray menu — renamed from `background.ts`), `preload.ts`, `services/`, `utils/`, `helpers/`.
 
 Full channel list and service inventory are in the imported files below — read them when you need the exact channel/file, not this summary.
 
@@ -70,7 +70,7 @@ Nextron bundles `main.ts` into `app/main.js` (per `package.json` `"main": "app/m
 - Login methods actually wired today: email/password and GitHub OAuth (`authService.githubSignIn()`). **No Google sign-in code path exists** despite CSP allowlisting `lh3.googleusercontent.com` and leftover Google-OAuth deep-link handling in `main.ts` — nothing in the app triggers it; treat as dead until re-verified. Magic link exists only as an invite-acceptance fallback (`workspace.ts`), not general login.
 - `authService.getSession()` is **async** — always `await`.
 - Auto-refresh before expiry; expiry monitor runs every minute; renderer listens for `session-expired` IPC.
-- Session tokens stored via `safeStorage`, in `utils/session.ts`.
+- Session tokens are persisted by the Supabase SDK through the electron-store adapter in `utils/supabase.ts`; `utils/session.ts` caches the user profile and token expiry.
 
 ### Two separate GitHub OAuth integrations — don't conflate them
 
@@ -90,7 +90,7 @@ If GitHub login stops working, check the Supabase Dashboard, not the keychain-se
 ## Invite / join flow
 
 1. Sender: `workspace-member:invite` → `workspace.ts` `inviteByEmail` → Supabase Admin API or OTP fallback → upsert into `pending_invites`. See ADR-0004 (repo root `docs/adr/`) for why this table exists instead of user metadata.
-2. Every OAuth callback goes through `handleOAuthCallback` in `main.ts`, routing in this priority order: (1) pending invite by email → `/join-workspace`; (2) existing tenant owner → `/home`; (3) existing workspace member → `/home`; (4) new user → `/onboarding`.
+2. Every OAuth callback goes through `handleOAuthCallback` in `main.ts`; except for password reset links (→ `/reset-password`), it routes in this priority order: (1) pending invite by email → `/join-workspace`; (2) existing tenant owner → `/home`; (3) existing workspace member → `/home`; (4) new user → `/onboarding`.
 3. `workspace:join` marks `accepted_at`, returns `{ alreadyOnboarded, nextPendingInvite }` so the renderer chains to the next invite.
 4. Multi-invite is supported. Never rely on Supabase user metadata for invite state — it's overwritable, not a log.
 

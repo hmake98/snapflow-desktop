@@ -2,6 +2,7 @@ import React from "react";
 import { useRouter } from "next/router";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 import { ProfileDropdown } from "./ProfileDropdown";
+import { signOut } from "../../utils/sign-out";
 
 interface GlobalHeaderProps {
   user: { name?: string; email?: string; avatarUrl?: string } | null;
@@ -21,7 +22,7 @@ export function GlobalHeader({ user }: GlobalHeaderProps) {
 
   const handleLogout = async () => {
     try {
-      await window.api.logout();
+      await signOut();
       await router.push("/auth");
     } catch (_error) {
       window.api.showNotification("Error", "Failed to logout");

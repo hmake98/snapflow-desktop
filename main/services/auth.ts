@@ -2,19 +2,19 @@
  * Auth Service — Main Process
  *
  * Thin wrapper around Supabase Auth for the main process.
- * All network calls go through the custom fetch in supabase.ts which
- * normalises connectivity errors to AbortError, so we never need to
- * catch raw undici errors here — Supabase wraps them first.
+ * All network calls go through the custom fetch in supabase.ts. Supabase
+ * wraps its failures, so we never need to catch raw network errors here.
  *
- * Public surface used by session.ts and background.ts:
+ * Public surface used by session.ts and main.ts:
  *   createUser / login / logout / getCurrentUser / updateUser /
+ *   requestPasswordReset / setNewPassword /
  *   changePassword / deleteUser / githubSignIn / exchangeCodeForSession /
  *   getSession / setSession / hasAnyUser / getUserById
  */
 
 import { User as SupabaseUser } from "@supabase/supabase-js";
 import log from "electron-log";
-import { getSupabase } from "../utils/supabase";
+import { clearStoredAuth, getSupabase } from "../utils/supabase";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -25,6 +25,13 @@ import { getSupabase } from "../utils/supabase";
  * them separate from snap captures (which use "${userId}/${snapId}/...").
  */
 const AVATAR_BUCKET = "snapflow-public-bucket";
+
+/** Deep link that email links and OAuth redirects return to. */
+const AUTH_CALLBACK_URL = "snapflow://auth/callback";
+
+// Longer than the 10 s request timeout, so only the SDK's offline retry loop
+// can reach it.
+const SIGN_OUT_LIMIT_MS = 12_000;
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -74,7 +81,7 @@ class AuthService {
     name: string,
     email: string,
     password: string
-  ): Promise<AuthUser> {
+  ): Promise<{ user: AuthUser; needsEmailConfirmation: boolean }> {
     const supabase = requireSupabase();
 
     const { data, error } = await supabase.auth.signUp({
@@ -93,8 +100,35 @@ class AuthService {
 
     if (!data.user) throw new Error("Sign-up succeeded but no user returned.");
 
-    const user = mapUser(data.user);
-    return user;
+    // No session means the project requires the email address to be confirmed.
+    return {
+      user: mapUser(data.user),
+      needsEmailConfirmation: !data.session,
+    };
+  }
+
+  // ── Password reset ───────────────────────────────────────────────────────────
+
+  /** Email a link that opens the app so a new password can be chosen. */
+  async requestPasswordReset(email: string): Promise<void> {
+    const supabase = requireSupabase();
+
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: AUTH_CALLBACK_URL,
+    });
+
+    if (error) {
+      log.error("[Auth] password reset request error:", error.message);
+      throw new Error(error.message);
+    }
+  }
+
+  /** Set a new password for the session opened by a reset link. */
+  async setNewPassword(newPassword: string): Promise<void> {
+    const supabase = requireSupabase();
+
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) throw new Error(error.message);
   }
 
   // ── Sign-in ──────────────────────────────────────────────────────────────────
@@ -115,6 +149,11 @@ class AuthService {
         msg.includes("invalid login")
       ) {
         throw new Error("Invalid email or password.");
+      }
+      if (msg.includes("email not confirmed")) {
+        throw new Error(
+          "Please confirm your email address first. Check your inbox for the confirmation link."
+        );
       }
       throw new Error(error.message);
     }
@@ -221,7 +260,7 @@ class AuthService {
       const { data, error } = await supabase.auth.getUser();
 
       if (error) {
-        // status === 0 means network unreachable (AbortError path from our custom fetch)
+        // status === 0 means the server could not be reached
         if (error.status === 0) {
           log.warn("[Auth] getUser: server unreachable, returning null");
           return null;
@@ -232,8 +271,7 @@ class AuthService {
 
       return data.user ? mapUser(data.user) : null;
     } catch {
-      // Safety net — should not normally reach here because our custom fetch
-      // converts all network errors to AbortError before Supabase sees them.
+      // Safety net — Supabase normally returns network failures as errors.
       log.warn("[Auth] getUser threw unexpectedly, returning null");
       return null;
     }
@@ -344,7 +382,7 @@ class AuthService {
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: "github",
       options: {
-        redirectTo: "snapflow://auth/callback",
+        redirectTo: AUTH_CALLBACK_URL,
         skipBrowserRedirect: true,
       },
     });
@@ -452,9 +490,24 @@ class AuthService {
     const supabase = getSupabase();
     if (!supabase) return;
 
-    const { error } = await supabase.auth.signOut();
-    if (error) {
-      log.error("[Auth] signOut error:", error.message);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<{ error: Error }>((resolve) => {
+      timer = setTimeout(
+        () => resolve({ error: new Error("Timed out") }),
+        SIGN_OUT_LIMIT_MS
+      );
+    });
+
+    try {
+      const { error } = await Promise.race([supabase.auth.signOut(), limit]);
+      if (error) {
+        log.error("[Auth] signOut error:", error.message);
+        // Offline with an expired token the SDK returns early and keeps the
+        // stored session, which would sign the user back in on next launch.
+        clearStoredAuth();
+      }
+    } finally {
+      clearTimeout(timer);
     }
   }
 }

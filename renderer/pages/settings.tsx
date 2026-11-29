@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import Head from "next/head";
 import { useRouter } from "next/router";
 import { useStore } from "../store/useStore";
+import { signOut } from "../utils/sign-out";
 import {
   AccountSection,
   AiSection,
@@ -19,7 +20,7 @@ type Tab = "account" | "connectors" | "ai" | "general";
 
 export default function SettingsPage() {
   const router = useRouter();
-  const { user: storeUser, resetStore } = useStore();
+  const { user: storeUser } = useStore();
   const { zoho: zohoAvailable } = useFeatureFlags();
   const [activeTab, setActiveTab] = useState<Tab>("account");
 
@@ -31,9 +32,8 @@ export default function SettingsPage() {
   }, [router.query.tab]);
 
   const handleLogout = async () => {
-    resetStore();
     try {
-      await window.api.logout();
+      await signOut();
     } catch {
       // swallow — still navigate away
     } finally {

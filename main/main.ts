@@ -2,7 +2,7 @@ import path from "path";
 import electron from "electron";
 import serve from "electron-serve";
 import log from "electron-log";
-import http from "http";
+import type http from "http";
 import { URL } from "url";
 import Store from "electron-store";
 import { createWindow, WindowInstance } from "./helpers";
@@ -30,6 +30,7 @@ import type { HomeScreenPrefs } from "./services/settings";
 import { aiService, AiService } from "./services/ai";
 import { storageManager } from "./utils/storage";
 import { sessionManager } from "./utils/session";
+import { CallbackServer } from "./utils/callback-server";
 import { getSupabase, getSupabaseAdmin } from "./utils/supabase";
 import { secureConfig, getEnvStatus } from "./utils/secure-config";
 import fs from "fs";
@@ -140,6 +141,25 @@ let currentRoute = "";
 // Active workspace scoped to the current session (set by renderer on login/switch)
 let activeWorkspaceId: string | null = null;
 
+// The user who opened a password reset link and has yet to choose a password.
+let passwordRecoveryUserId: string | null = null;
+
+// Auth deep links that arrive before startup finishes are held until it does.
+let isStartupComplete = false;
+let pendingAuthLink: string | null = null;
+let hasStartedMainWindow = false;
+
+const oauthCallbackServer = new CallbackServer(createCallbackHandler());
+
+/** Drop everything held for the account that is going away. */
+function resetAccountState(): void {
+  activeWorkspaceId = null;
+  passwordRecoveryUserId = null;
+  pendingGitHubTokens = null;
+  pendingZohoTokens = null;
+  homeScreenSettings.update({ activeWorkspaceId: null });
+}
+
 async function getPostAuthNavigationTarget(
   userId: string | null,
   userEmail?: string | null
@@ -148,55 +168,65 @@ async function getPostAuthNavigationTarget(
     return "/onboarding";
   }
 
-  const supabase = getSupabase();
+  // A failed lookup says nothing about onboarding, and the sign-in or password
+  // change before it has already happened. Home checks the status again.
+  try {
+    const supabase = getSupabase();
 
-  // Pending invites must win over existing tenant/workspace checks so an
-  // already-onboarded user can still accept an invite into another workspace.
-  if (userEmail && supabase) {
-    const { data: pendingInvites } = await supabase
-      .from("pending_invites")
-      .select("workspace_id, role")
-      .eq("email", userEmail)
-      .is("accepted_at", null)
-      .order("created_at", { ascending: true });
+    // Pending invites must win over existing tenant/workspace checks so an
+    // already-onboarded user can still accept an invite into another workspace.
+    if (userEmail && supabase) {
+      const { data: pendingInvites, error: invitesError } = await supabase
+        .from("pending_invites")
+        .select("workspace_id, role")
+        .eq("email", userEmail)
+        .is("accepted_at", null)
+        .order("created_at", { ascending: true });
+      if (invitesError) throw new Error(invitesError.message);
 
-    if (pendingInvites && pendingInvites.length > 0) {
-      for (const invite of pendingInvites) {
-        const { data: existingMember } = await supabase
-          .from("workspace_members")
-          .select("id")
-          .eq("user_id", userId)
-          .eq("workspace_id", invite.workspace_id)
-          .maybeSingle();
+      if (pendingInvites && pendingInvites.length > 0) {
+        for (const invite of pendingInvites) {
+          const { data: existingMember, error: memberError } = await supabase
+            .from("workspace_members")
+            .select("id")
+            .eq("user_id", userId)
+            .eq("workspace_id", invite.workspace_id)
+            .maybeSingle();
+          if (memberError) throw new Error(memberError.message);
 
-        if (!existingMember) {
-          return `/join-workspace?workspaceId=${invite.workspace_id}&role=${invite.role}`;
+          if (!existingMember) {
+            return `/join-workspace?workspaceId=${invite.workspace_id}&role=${invite.role}`;
+          }
         }
-      }
 
+        return "/home";
+      }
+    }
+
+    const existingTenant = await tenantService.getTenantByOwner(userId);
+    if (existingTenant) {
       return "/home";
     }
-  }
 
-  const existingTenant = await tenantService.getTenantByOwner(userId);
-  if (existingTenant) {
+    if (supabase) {
+      const { data: memberData, error: memberError } = await supabase
+        .from("workspace_members")
+        .select("workspace_id")
+        .eq("user_id", userId)
+        .limit(1)
+        .maybeSingle();
+      if (memberError) throw new Error(memberError.message);
+
+      if (memberData?.workspace_id) {
+        return "/home";
+      }
+    }
+
+    return "/onboarding";
+  } catch (error) {
+    log.warn("[Auth] Could not determine navigation target:", error);
     return "/home";
   }
-
-  if (supabase) {
-    const { data: memberData } = await supabase
-      .from("workspace_members")
-      .select("workspace_id")
-      .eq("user_id", userId)
-      .limit(1)
-      .maybeSingle();
-
-    if (memberData?.workspace_id) {
-      return "/home";
-    }
-  }
-
-  return "/onboarding";
 }
 
 const ZOHO_UNAVAILABLE =
@@ -397,11 +427,12 @@ async function takeSessionScreenshot() {
   }
 }
 
-// Capture actions are unavailable on the auth and onboarding screens
+// Capture actions are unavailable on the sign-in and onboarding screens
 function isRestrictedRoute(): boolean {
   return (
     currentRoute === "/auth" ||
     currentRoute === "/onboarding" ||
+    currentRoute === "/reset-password" ||
     currentRoute === ""
   );
 }
@@ -1009,31 +1040,38 @@ function handleCaptureSessionToggle() {
   syncGlobalShortcuts();
 }
 
-/**
- * Handle OAuth callback deep link (snapflow://auth/callback)
- *
- * Strategy: Just set the session and let the auth listener handle user setup.
- * The auth listener (sessionManager.attachAuthListener) will fire on SIGNED_IN
- * and call sessionManager.setUser() which handles all the business logic.
- * We just need to ensure navigation happens after the user is set.
- */
 const notifyOAuthFailure = (message: string) => {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send("user-oauth-error", message);
   }
 };
 
+/**
+ * Handle an auth deep link (snapflow://auth/callback): set the session and the
+ * user, then navigate the renderer.
+ */
 const handleOAuthCallback = async (url: string) => {
   log.info("[OAuth] Deep link received:", url.split(/[?#]/)[0]);
   try {
     // Bring the app forward — the browser still has focus after the redirect.
     await showMainWindow();
 
-    // Supabase v2 uses PKCE by default: callback has ?code=... in query params.
-    // Older implicit flow puts tokens in the hash (#access_token=...).
-    // Try PKCE first, fall back to implicit.
+    // PKCE callbacks carry ?code=... in query params; implicit ones put tokens
+    // in the hash (#access_token=...). Try PKCE first, fall back to implicit.
     const parsedUrl = new URL(url);
     const code = parsedUrl.searchParams.get("code");
+    const hashParams = new URLSearchParams(parsedUrl.hash.slice(1));
+    // Set for expired or already-used email links.
+    const linkError =
+      parsedUrl.searchParams.get("error_description") ??
+      hashParams.get("error_description");
+    let isPasswordRecovery = false;
+
+    if (linkError) {
+      log.warn("[OAuth] Callback returned an error:", linkError);
+      notifyOAuthFailure(linkError);
+      return;
+    }
 
     if (code) {
       // PKCE flow — exchange authorization code for session
@@ -1047,10 +1085,9 @@ const handleOAuthCallback = async (url: string) => {
       await sessionManager.setUser(authService.mapSessionUser(session.user));
     } else {
       // Implicit flow — extract tokens from hash fragment
-      const hashFragment = url.substring(url.indexOf("#") + 1);
-      const params = new URLSearchParams(hashFragment);
-      const accessToken = params.get("access_token");
-      const refreshToken = params.get("refresh_token");
+      const accessToken = hashParams.get("access_token");
+      const refreshToken = hashParams.get("refresh_token");
+      isPasswordRecovery = hashParams.get("type") === "recovery";
 
       if (!accessToken || !refreshToken) {
         log.warn("[OAuth] No code or tokens found in callback URL");
@@ -1070,30 +1107,22 @@ const handleOAuthCallback = async (url: string) => {
       }
     }
 
-    // User is now set via setSession (implicit flow) or auth listener (PKCE flow)
-
-    // Determine where to navigate.
-    // Priority order:
+    // Determine where to navigate. A password reset link goes to
+    // /reset-password; otherwise the priority order is:
     //   1. Pending invite in pending_invites table (not yet accepted, not yet a member) → /join-workspace
     //      This must come FIRST — even tenant owners can be invited to another org's workspace.
     //      Multiple pending invites are processed one at a time in creation order.
     //   2. Already owns a tenant or is already a workspace member → /home
     //   3. Brand-new user with no affiliation → /onboarding
     let navigateTo = "/onboarding";
-    try {
-      const currentUserId = sessionManager.getUserId();
-      const session = await authService.getSession();
-      const userEmail = session?.user?.email;
-      if (currentUserId) {
-        navigateTo = await getPostAuthNavigationTarget(
-          currentUserId,
-          userEmail
-        );
-      }
-    } catch (navCheckError) {
-      log.warn(
-        "[OAuth] Could not determine navigation target, defaulting to /onboarding:",
-        navCheckError
+    const currentUser = sessionManager.getUser();
+    if (currentUser && isPasswordRecovery) {
+      passwordRecoveryUserId = currentUser.id;
+      navigateTo = "/reset-password";
+    } else if (currentUser) {
+      navigateTo = await getPostAuthNavigationTarget(
+        currentUser.id,
+        currentUser.email
       );
     }
 
@@ -1120,6 +1149,14 @@ const handleOAuthCallback = async (url: string) => {
       error instanceof Error ? error.message : "Sign-in failed."
     );
   }
+};
+
+const receiveAuthLink = (url: string) => {
+  if (!isStartupComplete) {
+    pendingAuthLink = url;
+    return;
+  }
+  handleOAuthCallback(url);
 };
 
 /**
@@ -1309,7 +1346,7 @@ if (app && app.requestSingleInstanceLock) {
     app.on("open-url", (event, url) => {
       event.preventDefault();
       if (url.startsWith("snapflow://auth/callback")) {
-        handleOAuthCallback(url);
+        receiveAuthLink(url);
       }
     });
 
@@ -1320,8 +1357,8 @@ if (app && app.requestSingleInstanceLock) {
         arg.startsWith("snapflow://auth/callback")
       );
       if (callbackUrl) {
-        handleOAuthCallback(callbackUrl);
-      } else {
+        receiveAuthLink(callbackUrl);
+      } else if (isStartupComplete) {
         // Regular second instance - just focus the window
         await showMainWindow();
       }
@@ -1357,7 +1394,7 @@ if (app && app.requestSingleInstanceLock) {
           // Trigger the OAuth callback handler directly from here as a safety net,
           // because on macOS the open-url event fires before the app is ready in
           // some cases and can be missed.
-          handleOAuthCallback(rawUrl);
+          receiveAuthLink(rawUrl);
           callback({ error: -3 }); // ERR_FILE_NOT_FOUND — benign, browser already closed
           return;
         }
@@ -1391,8 +1428,19 @@ if (app && app.requestSingleInstanceLock) {
         log.error("[App] Could not clean saved session activity:", err);
       });
 
+      // The renderer calls IPC as soon as it loads, so register handlers
+      // before any window exists.
+      setupIPCHandlers();
+
+      sessionManager.onAccountDropped(resetAccountState);
+      sessionManager.onSessionEnded(() => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send("session-expired");
+        }
+      });
+
       // Initialize session from persistent storage (non-blocking — renderer handles auth state)
-      sessionManager.initialize().catch((err) => {
+      const sessionReady = sessionManager.initialize().catch((err) => {
         log.error("[App] Session initialization failed:", err);
       });
 
@@ -1409,16 +1457,15 @@ if (app && app.requestSingleInstanceLock) {
       trackRendererRoute();
 
       // Create main window
+      hasStartedMainWindow = true;
       await createMainWindow();
-
-      // Setup IPC handlers
-      setupIPCHandlers();
 
       // Start session expiry monitor
       startSessionExpiryMonitor();
 
-      // Start OAuth callback server (localhost HTTP server)
-      startOAuthCallbackServer();
+      // Start OAuth callback server (localhost HTTP server). A port clash is
+      // reported to the user when they start a connector sign-in.
+      oauthCallbackServer.ensureListening().catch(() => undefined);
 
       // Create system tray
       createSystemTray();
@@ -1474,6 +1521,16 @@ if (app && app.requestSingleInstanceLock) {
             );
         }, 3000);
       }
+
+      // A link that launched the app arrives through open-url on macOS and as
+      // a command-line argument elsewhere.
+      await sessionReady;
+      isStartupComplete = true;
+      const launchLink =
+        pendingAuthLink ??
+        process.argv.find((arg) => arg.startsWith("snapflow://auth/callback"));
+      pendingAuthLink = null;
+      if (launchLink) receiveAuthLink(launchLink);
     })();
   }
 }
@@ -1510,15 +1567,13 @@ function startSessionExpiryMonitor() {
       mainWindow.webContents.send("session-expiring-soon", expiresAt);
     }
 
-    // Token expired
+    // Access token expired (e.g. after sleep or offline) — refresh it
     if (timeUntilExpiry <= 0) {
-      log.warn("[Session] Token has expired, clearing session");
       sessionManager
-        .clearUser()
+        .refreshSession()
         .catch((err) =>
-          log.error("[Session] Error clearing expired session:", err)
+          log.error("[Session] Error refreshing expired session:", err)
         );
-      mainWindow.webContents.send("session-expired");
     }
   }, 60 * 1000); // Check every minute
 }
@@ -1532,14 +1587,8 @@ function _stopSessionExpiryMonitor() {
 
 // ─── OAuth Callback HTTP Server ────────────────────────────────────────────
 
-let oauthCallbackServer: http.Server | null = null;
-
-function startOAuthCallbackServer() {
-  if (oauthCallbackServer) {
-    return;
-  }
-
-  oauthCallbackServer = http.createServer((req, res) => {
+function createCallbackHandler(): http.RequestListener {
+  return (req, res) => {
     const url = new URL(req.url || "/", "http://localhost:3000");
     const pathname = url.pathname;
 
@@ -1625,20 +1674,7 @@ function startOAuthCallbackServer() {
     // 404 for unknown paths
     res.writeHead(404, { "Content-Type": "text/html" });
     res.end(`<html><body><h1>Not Found</h1></body></html>`);
-  });
-
-  oauthCallbackServer.listen(3000, "localhost", () => {});
-
-  oauthCallbackServer.on("error", (err) => {
-    log.error("[OAuth Server] Error:", err);
-  });
-}
-
-function _stopOAuthCallbackServer() {
-  if (oauthCallbackServer) {
-    oauthCallbackServer.close();
-    oauthCallbackServer = null;
-  }
+  };
 }
 
 // Trigger auto-sync to cloud (fire-and-forget)
@@ -1682,7 +1718,17 @@ function setupIPCHandlers() {
   // Auth handlers
   ipcMain.handle("user:create", async (_event, { name, email, password }) => {
     try {
-      const user = await authService.createUser(name, email, password);
+      const { user, needsEmailConfirmation } = await authService.createUser(
+        name,
+        email,
+        password
+      );
+      if (needsEmailConfirmation) {
+        return {
+          success: true,
+          data: { needsEmailConfirmation: true, email: user.email },
+        };
+      }
       // Store user in session (same as login)
       await sessionManager.setUser(user);
       const redirectTo = await getPostAuthNavigationTarget(user.id, user.email);
@@ -1707,6 +1753,38 @@ function setupIPCHandlers() {
       const errorMessage =
         error instanceof Error ? error.message : "An unexpected error occurred";
       log.error("[IPC] Login error:", error);
+      return { success: false, error: errorMessage };
+    }
+  });
+
+  ipcMain.handle("user:request-password-reset", async (_event, { email }) => {
+    try {
+      await authService.requestPasswordReset(email);
+      return { success: true };
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : "An unexpected error occurred";
+      log.error("[IPC] Password reset request error:", error);
+      return { success: false, error: errorMessage };
+    }
+  });
+
+  ipcMain.handle("user:set-new-password", async (_event, { password }) => {
+    try {
+      const user = sessionManager.getUser();
+      if (!user || user.id !== passwordRecoveryUserId) {
+        throw new Error(
+          "Open the password reset link from your email to set a new password."
+        );
+      }
+      await authService.setNewPassword(password);
+      passwordRecoveryUserId = null;
+      const redirectTo = await getPostAuthNavigationTarget(user.id, user.email);
+      return { success: true, data: { redirectTo } };
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : "An unexpected error occurred";
+      log.error("[IPC] Set new password error:", error);
       return { success: false, error: errorMessage };
     }
   });
@@ -1812,7 +1890,7 @@ function setupIPCHandlers() {
 
   ipcMain.handle("user:logout", async () => {
     try {
-      activeWorkspaceId = null;
+      resetAccountState();
       await sessionManager.clearUser();
       return { success: true };
     } catch (error) {
@@ -2037,11 +2115,9 @@ function setupIPCHandlers() {
 
   ipcMain.handle("workspace:get-user-workspaces", async () => {
     try {
-      const userId = sessionManager.getUserId();
-      if (!userId) {
-        throw new Error("User not authenticated");
-      }
-      const workspaces = await workspaceService.getUserWorkspaces(userId);
+      const workspaces = await sessionManager.afterRestore((userId) =>
+        workspaceService.getUserWorkspaces(userId)
+      );
       return { success: true, data: workspaces };
     } catch (error) {
       const errorMessage =
@@ -2097,12 +2173,17 @@ function setupIPCHandlers() {
       };
 
       const getAlreadyOnboarded = async () => {
-        const existingTenant = await tenantService.getTenantByOwner(userId);
-        const progress = await onboardingService.getProgress(userId);
-        return {
-          alreadyOnboarded: !!existingTenant || progress?.isComplete === true,
-          progress,
-        };
+        try {
+          const existingTenant = await tenantService.getTenantByOwner(userId);
+          const progress = await onboardingService.getProgress(userId);
+          return {
+            alreadyOnboarded: !!existingTenant || progress?.isComplete === true,
+            progress,
+          };
+        } catch (error) {
+          log.warn("[workspace:join] Could not check onboarding:", error);
+          return { alreadyOnboarded: true, progress: null };
+        }
       };
 
       const getNextPendingInvite = async (): Promise<{
@@ -2176,10 +2257,14 @@ function setupIPCHandlers() {
 
       if (!alreadyOnboarded) {
         // First-time user: initialize progress and send to connector step
-        if (!progress) {
-          await onboardingService.initializeProgress(userId);
+        try {
+          if (!progress) {
+            await onboardingService.initializeProgress(userId);
+          }
+          await onboardingService.setStep(userId, 4);
+        } catch (error) {
+          log.warn("[workspace:join] Could not save onboarding step:", error);
         }
-        await onboardingService.setStep(userId, 4);
       }
 
       // Check whether there are more unaccepted invites for this user so the
@@ -2282,8 +2367,7 @@ function setupIPCHandlers() {
   );
   ipcMain.handle("onboarding:get-status", async () => {
     try {
-      const userId = sessionManager.getUserId();
-      if (!userId) {
+      if (!sessionManager.getUserId()) {
         return {
           success: true,
           data: {
@@ -2296,101 +2380,104 @@ function setupIPCHandlers() {
         };
       }
 
-      const tenant = await tenantService.getTenantByOwner(userId);
+      return await sessionManager.afterRestore(async (userId) => {
+        const tenant = await tenantService.getTenantByOwner(userId);
 
-      // Check if user is an invited member of a workspace (non-owner)
-      let isInvitedMember = false;
-      let invitedWorkspace: Workspace | null = null;
-      if (!tenant) {
-        const supabase = getSupabase();
-        if (supabase) {
-          const { data: memberData } = await supabase
-            .from("workspace_members")
-            .select("workspace_id")
-            .eq("user_id", userId)
-            .limit(1)
-            .maybeSingle();
-          if (memberData?.workspace_id) {
-            isInvitedMember = true;
-            // Load workspace info for invited members
-            invitedWorkspace = await workspaceService.getWorkspaceById(
-              memberData.workspace_id
-            );
+        // Check if user is an invited member of a workspace (non-owner)
+        let isInvitedMember = false;
+        let invitedWorkspace: Workspace | null = null;
+        if (!tenant) {
+          const supabase = getSupabase();
+          if (supabase) {
+            const { data: memberData, error: memberError } = await supabase
+              .from("workspace_members")
+              .select("workspace_id")
+              .eq("user_id", userId)
+              .limit(1)
+              .maybeSingle();
+            if (memberError) throw new Error(memberError.message);
+            if (memberData?.workspace_id) {
+              isInvitedMember = true;
+              // Load workspace info for invited members
+              invitedWorkspace = await workspaceService.getWorkspaceById(
+                memberData.workspace_id
+              );
+            }
           }
         }
-      }
 
-      // Invited members have their own onboarding flow (simplified - just connectors)
-      if (isInvitedMember) {
-        let progress = await onboardingService.getProgress(userId);
-        if (!progress) {
+        // Invited members have their own onboarding flow (simplified - just connectors)
+        if (isInvitedMember) {
+          let progress = await onboardingService.getProgress(userId);
+          if (!progress) {
+            await onboardingService.initializeProgress(userId);
+            progress = { currentStep: 4, isComplete: false };
+          }
+
+          return {
+            success: true,
+            data: {
+              hasTenant: false,
+              hasWorkspace: true,
+              hasConnector: false,
+              isComplete: progress.isComplete,
+              currentStep: progress.isComplete ? 5 : progress.currentStep,
+              userType: "member", // Indicate this is member mode
+              workspace: invitedWorkspace ?? undefined,
+            },
+          };
+        }
+
+        const workspaces = tenant
+          ? await workspaceService.listWorkspaces(tenant.id)
+          : [];
+        const workspace = workspaces[0] ?? null;
+        const connectors = workspace
+          ? await connectorService.getConnectors(workspace.id)
+          : [];
+
+        const hasTenant = !!tenant;
+        const hasWorkspace = !!workspace;
+        const hasConnector = connectors.length > 0;
+        // Onboarding is complete after creating tenant + workspace (connectors optional)
+        const isComplete = hasTenant && hasWorkspace;
+
+        // Fetch persisted onboarding step
+        let persistedProgress = await onboardingService.getProgress(userId);
+        if (!persistedProgress) {
+          // Initialize if not exists
           await onboardingService.initializeProgress(userId);
-          progress = { currentStep: 4, isComplete: false };
+          persistedProgress = {
+            currentStep: 1,
+            isComplete: false,
+          };
+        }
+
+        // If user has completed onboarding or completed flag is set, return step 5
+        let currentStep = persistedProgress.currentStep;
+        if (isComplete && !persistedProgress.isComplete) {
+          // User just completed onboarding (created tenant + workspace)
+          currentStep = 5;
+          await onboardingService.complete(userId);
+        } else if (persistedProgress.isComplete) {
+          // Already marked complete, show step 5
+          currentStep = 5;
         }
 
         return {
           success: true,
           data: {
-            hasTenant: false,
-            hasWorkspace: true,
-            hasConnector: false,
-            isComplete: progress.isComplete,
-            currentStep: progress.isComplete ? 5 : progress.currentStep,
-            userType: "member", // Indicate this is member mode
-            workspace: invitedWorkspace ?? undefined,
+            hasTenant,
+            hasWorkspace,
+            hasConnector,
+            isComplete,
+            currentStep,
+            userType: "owner", // Indicate this is owner mode
+            tenant: tenant ?? undefined,
+            workspace: workspace ?? undefined,
           },
         };
-      }
-
-      const workspaces = tenant
-        ? await workspaceService.listWorkspaces(tenant.id)
-        : [];
-      const workspace = workspaces[0] ?? null;
-      const connectors = workspace
-        ? await connectorService.getConnectors(workspace.id)
-        : [];
-
-      const hasTenant = !!tenant;
-      const hasWorkspace = !!workspace;
-      const hasConnector = connectors.length > 0;
-      // Onboarding is complete after creating tenant + workspace (connectors optional)
-      const isComplete = hasTenant && hasWorkspace;
-
-      // Fetch persisted onboarding step
-      let persistedProgress = await onboardingService.getProgress(userId);
-      if (!persistedProgress) {
-        // Initialize if not exists
-        await onboardingService.initializeProgress(userId);
-        persistedProgress = {
-          currentStep: 1,
-          isComplete: false,
-        };
-      }
-
-      // If user has completed onboarding or completed flag is set, return step 5
-      let currentStep = persistedProgress.currentStep;
-      if (isComplete && !persistedProgress.isComplete) {
-        // User just completed onboarding (created tenant + workspace)
-        currentStep = 5;
-        await onboardingService.complete(userId);
-      } else if (persistedProgress.isComplete) {
-        // Already marked complete, show step 5
-        currentStep = 5;
-      }
-
-      return {
-        success: true,
-        data: {
-          hasTenant,
-          hasWorkspace,
-          hasConnector,
-          isComplete,
-          currentStep,
-          userType: "owner", // Indicate this is owner mode
-          tenant: tenant ?? undefined,
-          workspace: workspace ?? undefined,
-        },
-      };
+      });
     } catch (error) {
       const errorMessage =
         error instanceof Error ? error.message : "An unexpected error occurred";
@@ -3290,6 +3377,7 @@ function setupIPCHandlers() {
   ipcMain.handle("connector:zoho-signin", async () => {
     try {
       if (!zohoService.isConfigured) throw new Error(ZOHO_UNAVAILABLE);
+      await oauthCallbackServer.ensureListening();
       const url = zohoService.getAuthUrl();
       await shell.openExternal(url);
       return { success: true };
@@ -3377,6 +3465,7 @@ function setupIPCHandlers() {
   // GitHub OAuth Sign In
   ipcMain.handle("connector:github-signin", async () => {
     try {
+      await oauthCallbackServer.ensureListening();
       const url = githubService.getAuthUrl();
       await shell.openExternal(url);
       return { success: true };
@@ -4019,6 +4108,7 @@ if (app && app.on) {
 
   // Handle activate event (macOS) - show window when clicking dock icon
   app.on("activate", async () => {
+    if (!hasStartedMainWindow) return;
     if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible()) {
       await showMainWindow();
     }

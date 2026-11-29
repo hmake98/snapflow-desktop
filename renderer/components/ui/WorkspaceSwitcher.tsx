@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { useStore } from "../../store/useStore";
+import { useStore, watchAccount } from "../../store/useStore";
 import type { WorkspaceWithRole, UserRole } from "../../types";
 
 export function WorkspaceSwitcher() {
@@ -27,8 +27,10 @@ export function WorkspaceSwitcher() {
 
   const loadWorkspaces = async () => {
     setLoading(true);
+    const accountChanged = watchAccount();
     try {
       const r = await window.api.getUserWorkspaces();
+      if (accountChanged()) return;
       if (r.success && r.data) {
         setWorkspaces(r.data);
 

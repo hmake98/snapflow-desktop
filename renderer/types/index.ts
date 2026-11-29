@@ -189,6 +189,8 @@ export type IPCChannel =
   | "user:get"
   | "user:login"
   | "user:logout"
+  | "user:request-password-reset"
+  | "user:set-new-password"
   | "user:get-session-expiry"
   | "user:is-session-expiring-soon"
   | "tenant:create"

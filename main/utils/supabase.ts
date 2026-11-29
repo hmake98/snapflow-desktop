@@ -7,16 +7,16 @@
  *    Supabase SDK can persist & restore sessions across app restarts without
  *    touching the renderer's localStorage.
  *
- * 2. FETCH    — A custom fetch wrapper converts every network/timeout error
- *    into a DOMException("…", "AbortError").  Supabase's internal
- *    `_handleRequest` catches all thrown errors as AuthRetryableFetchError,
- *    preventing raw TypeErrors from leaking as unhandled rejections.
+ * 2. FETCH    — A custom fetch wrapper adds a timeout. Network failures on
+ *    auth requests are thrown, which Supabase reports as
+ *    AuthRetryableFetchError and leaves the stored session in place.
  *
  * 3. AUTO-REFRESH — autoRefreshToken is kept ON.  The custom fetch above
  *    ensures that refresh failures on poor networks are handled gracefully.
  *
- * 4. SINGLETON — one client instance per process, stored on `global` in dev
- *    so hot-reload doesn't create duplicate clients.
+ * 4. SINGLETON — one client instance per process, stored on `global` so that
+ *    hot-reload doesn't create duplicates. Separate clients would each refresh
+ *    the same rotating refresh token and end the session.
  */
 
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
@@ -50,7 +50,8 @@ function isNetworkOrTimeoutError(err: unknown): boolean {
     msg.includes("connect timeout") ||
     msg.includes("network request failed") ||
     msg.includes("econnrefused") ||
-    msg.includes("enotfound")
+    msg.includes("enotfound") ||
+    msg.startsWith("net::")
   ) {
     return true;
   }
@@ -76,42 +77,24 @@ function isNetworkOrTimeoutError(err: unknown): boolean {
 // ─── Custom fetch with timeout ───────────────────────────────────────────────
 
 /**
- * Wraps the global `fetch` with an AbortController-based timeout and silent
- * network-error handling.
+ * Wraps Electron's `net.fetch` with an AbortController-based timeout.
  *
- * WHY we return a fake Response instead of throwing:
- *
- * Supabase's `_handleRequest` (fetch.js) has this structure:
- *
- *   try {
- *     result = await fetcher(url, options);
- *   } catch (e) {
- *     console.error(e);          ← THIS is the source of all the noise
- *     throw new AuthRetryableFetchError(...);
- *   }
- *   if (!result.ok) {
- *     await handleError(result); ← silent path — no console.error
- *   }
- *
- * If we throw, the catch block runs console.error before re-throwing as
- * AuthRetryableFetchError.  With autoRefreshToken ticking every 30 s and
- * each failed tick retrying multiple times, that produces dozens of
- * console.error lines per minute when offline.
- *
- * If instead we RETURN a fake not-ok Response (status 0, ok: false),
- * _handleRequest takes the `if (!result.ok)` branch.  handleError() sees a
- * looksLikeFetchResponse-compatible object with status 0, throws
- * AuthRetryableFetchError internally — completely silently, zero console output.
+ * Connectivity failures are reported differently by request type:
+ *  • Auth requests throw. The auth SDK treats a thrown fetch as retryable and
+ *    keeps the stored session, whereas any not-ok response to a token refresh
+ *    can make it delete the session.
+ *  • Other requests get a status-0 response, so queries fail at once instead
+ *    of going through the query SDK's retry delays.
  */
 function buildFetchWithTimeout(timeoutMs: number) {
-  /** Minimal object that satisfies Supabase's looksLikeFetchResponse() check. */
+  const networkErrorMessage = "Network request failed (offline/unreachable)";
   const networkErrorResponse = {
     ok: false as const,
     status: 0,
     headers: new Headers(),
     json: async () => ({
       error: "network_error",
-      error_description: "Network request failed (offline/unreachable)",
+      error_description: networkErrorMessage,
     }),
     text: async () => "network_error",
   } as unknown as Response;
@@ -149,8 +132,10 @@ function buildFetchWithTimeout(timeoutMs: number) {
           err instanceof Error ? err.name : "",
           cause?.code ?? cause?.message ?? (err as Error).message
         );
-        // Return a fake not-ok Response — bypasses the catch(e){console.error(e)}
-        // block in Supabase's _handleRequest entirely.
+        const href = typeof url === "string" ? url : url.toString();
+        if (new URL(href).pathname.startsWith("/auth/")) {
+          throw new Error(networkErrorMessage, { cause: err });
+        }
         return networkErrorResponse;
       }
       // Non-network errors (programming mistakes, etc.) should still surface.
@@ -204,8 +189,7 @@ function createSupabaseClient(): SupabaseClient | null {
     auth: {
       /**
        * autoRefreshToken — keep ON so the SDK proactively refreshes the JWT
-       * before it expires.  Our custom fetch converts network failures to
-       * AbortError so the background refresh loop never crashes the process.
+       * before it expires.
        */
       autoRefreshToken: true,
 
@@ -227,11 +211,7 @@ function createSupabaseClient(): SupabaseClient | null {
     },
 
     global: {
-      /**
-       * 10-second timeout.  Any error (including undici's ConnectTimeoutError)
-       * is normalised to AbortError so Supabase handles it without leaking
-       * noisy stack traces to the console.
-       */
+      /** 10-second timeout per request. */
       fetch: buildFetchWithTimeout(10_000),
     },
   });
@@ -245,8 +225,7 @@ function createSupabaseClient(): SupabaseClient | null {
 /**
  * Returns the singleton Supabase client for the main process.
  *
- * Lazily created on first call; stored on `global` in development so
- * Nextron hot-reload doesn't create duplicate instances.
+ * Lazily created on first call, then reused for the life of the process.
  */
 export function getSupabase(): SupabaseClient | null {
   if (global.__supabaseClient) {
@@ -256,12 +235,14 @@ export function getSupabase(): SupabaseClient | null {
   const client = createSupabaseClient();
   if (!client) return null;
 
-  // Cache on global so hot-reload doesn't spawn duplicate clients.
-  if (process.env.NODE_ENV !== "production") {
-    global.__supabaseClient = client;
-  }
+  global.__supabaseClient = client;
 
   return client;
+}
+
+/** Removes the persisted session from this device without contacting the server. */
+export function clearStoredAuth(): void {
+  (supabaseStore as any).clear();
 }
 
 /**

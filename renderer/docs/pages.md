@@ -8,6 +8,7 @@
 | `home.tsx`             | Main dashboard. Snap list with view modes, sort, filters. Uses `useSyncQueue`.            |
 | `onboarding.tsx`       | Multi-step onboarding (steps 1 = tenant, 3 = workspace, 4 = connectors). Step 2 removed.  |
 | `join-workspace.tsx`   | Invite acceptance. Multi-invite chaining via `nextPendingInvite`.                         |
+| `reset-password.tsx`   | Set a new password after opening a password reset link.                                   |
 | `settings.tsx`         | Tabs: account, connectors, sync, general, AI providers.                                   |
 | `area-capture.tsx`     | Area-screenshot capture overlay, including the drag-rectangle selection UI.               |
 | `annotate.tsx`         | Snap annotation editor (Konva).                                                           |

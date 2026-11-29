@@ -25,6 +25,10 @@ const api = {
     ipcRenderer.invoke("user:create", { name, email, password }),
   loginUser: (email: string, password: string) =>
     ipcRenderer.invoke("user:login", { email, password }),
+  requestPasswordReset: (email: string) =>
+    ipcRenderer.invoke("user:request-password-reset", { email }),
+  setNewPassword: (password: string) =>
+    ipcRenderer.invoke("user:set-new-password", { password }),
   getUser: () => ipcRenderer.invoke("user:get"),
   updateUser: (userId: string, updates: { name?: string; email?: string }) =>
     ipcRenderer.invoke("user:update", { userId, updates }),

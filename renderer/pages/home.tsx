@@ -28,10 +28,11 @@ import {
   DialogTitle,
   DialogVisuallyHidden,
 } from "../components/ui/Dialog";
-import { useStore } from "../store/useStore";
+import { useStore, watchAccount } from "../store/useStore";
 import { LocalImage } from "../components/ui/LocalImage";
 import { AppShell } from "../components/layout";
 import { useSyncQueue } from "../hooks/useSyncQueue";
+import { activateWorkspace } from "../utils/active-workspace";
 import type { Issue } from "../types";
 
 // A Snap is a Session if type says so, or (for rows created before the
@@ -76,10 +77,6 @@ function formatBugReportMarkdown(report: BugReport): string {
   return lines.join("\n");
 }
 
-// Tracks workspaces that have already been synced from cloud this session.
-// Module-level so it survives page navigation remounts.
-const syncedWorkspaces = new Set<string>();
-
 const DELETED_FILES_WARNING =
   "Deleting a snap removes its files from SnapFlow cloud storage, so screenshots embedded in GitHub or Zoho items from those files will stop loading and cannot be restored, even if the tracker item is kept.";
 
@@ -96,7 +93,6 @@ export default function HomePage() {
     deleteIssue,
     updateIssue,
     activeWorkspace,
-    setActiveWorkspace,
   } = useStore();
 
   const syncQueue = useSyncQueue(() => loadData());
@@ -107,7 +103,6 @@ export default function HomePage() {
   // Connectors loaded once at page level; passed as a prop to sync dropdowns
   // so that 12 cards don't each make their own IPC call on mount.
   const [connectors, setConnectors] = useState<any[]>([]);
-  const [_workspaceId, setWorkspaceId] = useState<string>("");
   const [filter, setFilter] = useState<"all" | "screenshot" | "session">("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "github" | "zoho">(
     "all"
@@ -242,6 +237,8 @@ export default function HomePage() {
   const loadSnapsForWorkspace = async (wsId?: string) => {
     // Claim this fetch slot — any in-flight fetch with an older token is stale.
     const myToken = ++fetchIdRef.current;
+    const accountChanged = watchAccount();
+    const isStale = () => myToken !== fetchIdRef.current || accountChanged();
 
     // ── Clear immediately so the UI never shows another workspace's snaps ──
     setIssues([]);
@@ -272,26 +269,28 @@ export default function HomePage() {
         return;
       }
 
-      const [issuesResult, connectorsResult] = await Promise.all([
-        window.api.listIssues(effectiveUserId, wsId),
-        window.api.listConnectors(wsId),
-      ]);
+      // Connectors come from the server; local snaps must not wait for them.
+      const connectorsRequest = window.api.listConnectors(wsId);
+      const issuesResult = await window.api.listIssues(effectiveUserId, wsId);
 
-      // Discard if a newer fetch has already started (workspace switched again)
-      if (myToken !== fetchIdRef.current) return;
+      // Discard if a newer fetch has started or the account has changed
+      if (isStale()) return;
 
       if (issuesResult.success) {
         setIssues(issuesResult.data || []);
       }
+      setLoading(false);
+
+      const connectorsResult = await connectorsRequest;
+      if (isStale()) return;
       if (connectorsResult.success) {
         setConnectors(connectorsResult.data || []);
       }
 
-      setLoading(false);
-
-      // Pull from cloud only on first visit per workspace per session.
+      // Pull from cloud only on first visit per workspace per signed-in account.
       // Subsequent navigations back to home skip this — local data is already
       // up to date. onAutoSyncCompleted handles refreshes when something changes.
+      const { syncedWorkspaces } = useStore.getState();
       if (!syncedWorkspaces.has(wsId)) {
         syncedWorkspaces.add(wsId);
         try {
@@ -299,14 +298,17 @@ export default function HomePage() {
             effectiveUserId,
             wsId
           );
+          if (!cloudResult?.success) {
+            syncedWorkspaces.delete(wsId); // allow retry next visit on failure
+          }
           // Discard if workspace switched while we were pulling
-          if (myToken !== fetchIdRef.current) return;
+          if (isStale()) return;
           if (cloudResult?.success && cloudResult.data?.syncedCount) {
             const refreshed = await window.api.listIssues(
               effectiveUserId,
               wsId
             );
-            if (myToken !== fetchIdRef.current) return;
+            if (isStale()) return;
             if (refreshed.success) {
               setIssues(refreshed.data || []);
             }
@@ -342,16 +344,18 @@ export default function HomePage() {
 
   const loadData = async () => {
     // loadData's job is auth/onboarding checks + workspace bootstrap.
-    // Snap fetching is delegated entirely to loadSnapsForWorkspace, which is
-    // triggered by the activeWorkspace?.id effect above. This prevents the
-    // double-fetch that used to happen when _app.tsx pre-populated the store
-    // before home.tsx mounted.
+    // Snap fetching is delegated entirely to loadSnapsForWorkspace, which the
+    // activeWorkspace?.id effect above triggers; it is called here only when no
+    // workspace is open. This prevents the double-fetch that used to happen when
+    // _app.tsx pre-populated the store before home.tsx mounted.
+    const accountChanged = watchAccount();
     try {
       const [userResult, onboardingResult, wsResult] = await Promise.all([
         window.api.getUser(),
         window.api.getOnboardingStatus(),
         window.api.getUserWorkspaces(),
       ]);
+      if (accountChanged()) return;
 
       if (!userResult.success || !userResult.data) {
         router.push("/auth");
@@ -360,29 +364,17 @@ export default function HomePage() {
 
       setUser(userResult.data);
 
-      if (!onboardingResult.success || !onboardingResult.data?.isComplete) {
+      if (onboardingResult.success && !onboardingResult.data?.isComplete) {
         router.push("/onboarding");
         return;
       }
 
-      // If _app.tsx already set the active workspace, honour it — don't
-      // override with wsResult.data[0] which might be a different workspace.
-      if (wsResult.success && wsResult.data?.length) {
-        if (!activeWorkspace) {
-          // First load — pick the first workspace and activate it.
-          const first = wsResult.data[0];
-          setActiveWorkspace(first);
-          setWorkspaceId(first.id);
-          window.api.setActiveWorkspace(first.id);
-          // The effect on activeWorkspace?.id will fire and call loadSnapsForWorkspace.
-        } else {
-          // activeWorkspace is already set by _app.tsx; just sync the local workspaceId.
-          setWorkspaceId(activeWorkspace.id);
-          // loadSnapsForWorkspace was already triggered by the activeWorkspace?.id effect.
-          // Nothing more to do here.
-        }
-      }
+      // The activeWorkspace?.id effect loads the snaps of the one activated.
+      await activateWorkspace(wsResult);
+      if (accountChanged()) return;
+      if (!useStore.getState().activeWorkspace) await loadSnapsForWorkspace();
     } catch (error) {
+      if (accountChanged()) return;
       console.error("[Home] Failed to load data:", error);
       window.api.showNotification("SnapFlow", "Failed to load data");
       router.push("/auth");

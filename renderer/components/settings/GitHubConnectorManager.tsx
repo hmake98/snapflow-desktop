@@ -407,6 +407,23 @@ export function GitHubConnectorManager() {
         </div>
       )}
 
+      {/* OAuth: sign-in failed before anything could be selected */}
+      {pendingAuth?.stage === "idle" && pendingAuth.error && (
+        <div className="bg-red-500/10 border border-red-500/25 rounded-xl p-5 flex items-center gap-4">
+          <p className="flex-1 text-xs text-red-300">{pendingAuth.error}</p>
+          <Button
+            onClick={() => setPendingAuth(null)}
+            variant="ghost"
+            size="sm"
+          >
+            Dismiss
+          </Button>
+          <Button onClick={handleStartOAuth} variant="primary" size="sm">
+            Try again
+          </Button>
+        </div>
+      )}
+
       {/* OAuth: Waiting for browser */}
       {pendingAuth?.stage === "waiting" && (
         <div className="bg-blue-950/30 border border-blue-800/40 rounded-xl p-5 flex items-center gap-4">

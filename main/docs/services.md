@@ -5,7 +5,7 @@ One line per service. Line counts as of last index update. **Use this to pick a 
 | Service file | Lines | Class / singleton | Responsibility |
 | ------------------------ | ----- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------- |
 | `ai.ts` | 611 | `AiService` / `aiService` | In-app AI provider routing (Anthropic, OpenAI, Groq, Gemini). API-key storage, active-provider selection, snap-description and bug-report generation. |
-| `auth.ts` | 458 | `AuthService` / `authService` | Supabase Auth: email/password + GitHub OAuth login, session lifecycle. `getSession` is async. Session expiry monitor. No Google sign-in wired up despite CSP/deep-link leftovers — verify before relying on it. |
+| `auth.ts` | 515 | `AuthService` / `authService` | Supabase Auth: email/password + GitHub OAuth login, password reset, session lifecycle. `getSession` is async. Session expiry monitor. No Google sign-in wired up despite CSP/deep-link leftovers — verify before relying on it. |
 | `capture.ts` | 584 | `CaptureService` extends `EventEmitter` | Screenshots (full screen, all screens, specific screen, active window, selected region). macOS permission handling. |
 | `capture-overlays.ts` | 194 | `CaptureOverlayService` / `captureOverlayService` | Full-screen overlay windows for area and window picking; Escape-to-cancel. |
 | `clipboard.ts` | 132 | `ClipboardService` / `clipboardService` | Paste-as-bug snap creation from clipboard images. |
@@ -18,7 +18,7 @@ One line per service. Line counts as of last index update. **Use this to pick a 
 | `shortcuts.ts` | 71 | `ShortcutService` / `shortcutService` | Global shortcut accelerators (`SHORTCUTS`) and when each is registered. |
 | `snap-deletion.ts` | 29 | `SnapDeletionService` / `snapDeletionService` | Deletes a snap from SnapFlow only (local, then cloud) and returns its tracker links and cloud cleanup warnings. |
 | `sync.ts` | 1114 | `SyncService` / `syncService` | Cloud sync: snap upload/download, sync history, workspace-aware. Debounced; respects offline queue. |
-| `tenant.ts` | 291 | `TenantService` / `tenantService` | Tenant (organization) CRUD. `getTenantByOwner`. |
+| `tenant.ts` | 297 | `TenantService` / `tenantService` | Tenant (organization) CRUD. `getTenantByOwner`. |
 | `tracker-sync.ts` | 114 | `TrackerSyncService` / `trackerSyncService` | Orders tracker writes per snap, records tracker fingerprints, builds sync result messages. |
 | `updater.ts` | 544 | `UpdaterService` / `updaterService` | Auto-update via `electron-updater`. Manual check, download, install. |
 | `workspace.ts` | 704 | `WorkspaceService` / `workspaceService` | Workspaces + members + invites + `pending_invites`. `inviteByEmail` (admin API + OTP fallback). |
@@ -54,7 +54,8 @@ Not services (no IPC-facing business logic), but load-bearing infrastructure oth
 | File                        | Responsibility                                                                                                                                                                                                                        |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `utils/supabase.ts`         | `getSupabase()` / `getSupabaseAdmin()`. electron-store as Supabase's custom storage adapter.                                                                                                                                          |
-| `utils/session.ts`          | Main-process session manager: reads existing session on startup, no network unless the token's expired.                                                                                                                               |
+| `utils/session.ts`          | Main-process session manager: restores the stored session on startup, using the cached user when the network is down or slow.                                                                                                         |
+| `utils/callback-server.ts`  | `CallbackServer` — localhost server (port 3000) for GitHub/Zoho connector sign-in redirects; reports a port clash.                                                                                                                    |
 | `utils/storage.ts`          | `StorageManager` — filesystem reads/writes for snap metadata and files.                                                                                                                                                               |
 | `utils/capture-geometry.ts` | Matches a display to its `desktopCapturer` source; maps an overlay selection to a crop rectangle.                                                                                                                                     |
 | `utils/pending-capture.ts`  | `PendingCapture` — hands each new screenshot to the editor.                                                                                                                                                                           |
