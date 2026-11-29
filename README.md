@@ -129,7 +129,7 @@ In development, the app reads `.env` from the project root at startup. Restart t
 | `ZOHO_CLIENT_ID`            | Zoho Projects (optional)     | Zoho API console                           |
 | `ZOHO_CLIENT_SECRET`        | Zoho Projects (optional)     | Zoho API console                           |
 
-Without both Zoho values, Zoho features are shown as unavailable. Team invites require the service role key.
+Without both Zoho values, Zoho features are shown as unavailable. `SUPABASE_SERVICE_ROLE_KEY` is for development only: it is never packaged, and installed builds ignore it. Without it, team invites are sent as an email sign-in link.
 
 ### OAuth apps
 
@@ -210,7 +210,7 @@ Connect a tracker under **Settings → Connectors**, then add a repository or pr
 - Title and description edits are sent to connected trackers; a field that may have been edited on the tracker is left unchanged.
 - You can copy a snap's report to the clipboard and paste it elsewhere.
 
-With `SUPABASE_SERVICE_ROLE_KEY` set, invite teammates under **Settings → Account**. They accept after signing in with the invited email address.
+Invite teammates under **Settings → Account**. Packaged builds send the invite as an email sign-in link; in development, a set `SUPABASE_SERVICE_ROLE_KEY` sends a Supabase invite email instead. Teammates accept after signing in with the invited email address.
 
 ## Privacy and data
 
