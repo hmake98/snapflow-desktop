@@ -427,11 +427,12 @@ async function takeSessionScreenshot() {
   }
 }
 
-// Capture actions are unavailable on the auth and onboarding screens
+// Capture actions are unavailable on the sign-in and onboarding screens
 function isRestrictedRoute(): boolean {
   return (
     currentRoute === "/auth" ||
     currentRoute === "/onboarding" ||
+    currentRoute === "/reset-password" ||
     currentRoute === ""
   );
 }

@@ -11,6 +11,9 @@ const app = vi.hoisted(() => ({
   user: null as { id: string; email: string } | null,
   supabase: null as unknown,
   dropAccount: () => {},
+  shortcuts: new Set<string>(),
+  trayMenu: [] as { label?: string; enabled?: boolean }[],
+  webContents: null as unknown,
 }));
 
 const mocks = vi.hoisted(() => ({
@@ -28,7 +31,13 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("electron", () => {
   const noop = () => {};
+  const globalShortcut = {
+    register: (accelerator: string) => !!app.shortcuts.add(accelerator),
+    unregister: (accelerator: string) => app.shortcuts.delete(accelerator),
+    unregisterAll: noop,
+  };
   return {
+    globalShortcut,
     default: {
       app: {
         whenReady: async () => {},
@@ -41,7 +50,8 @@ vi.mock("electron", () => {
         quit: noop,
       },
       ipcMain: {
-        on: noop,
+        on: (channel: string, listener: (...args: any[]) => unknown) =>
+          app.listeners.set(channel, listener),
         handle: (channel: string, handler: Handler) => {
           app.events.push(`handle:${channel}`);
           app.handlers.set(channel, handler);
@@ -51,7 +61,11 @@ vi.mock("electron", () => {
         setContextMenu = noop;
         setToolTip = noop;
       },
-      Menu: { setApplicationMenu: noop, buildFromTemplate: () => ({}) },
+      Menu: {
+        setApplicationMenu: noop,
+        buildFromTemplate: (template: typeof app.trayMenu) =>
+          (app.trayMenu = template),
+      },
       nativeImage: {
         createFromPath: () => ({
           resize: () => ({ setTemplateImage: noop }),
@@ -63,7 +77,7 @@ vi.mock("electron", () => {
       },
       shell: { openExternal: mocks.openExternal },
       screen: { on: noop },
-      globalShortcut: { register: () => true, unregisterAll: noop },
+      globalShortcut,
     },
   };
 });
@@ -73,27 +87,31 @@ vi.mock("electron-log", () => ({
 }));
 vi.mock("electron-store", () => ({ default: class {} }));
 vi.mock("../../main/helpers", () => ({
-  createWindow: () => ({
-    maximize: () => {},
-    isMaximized: () => true,
-    isDestroyed: () => false,
-    isMinimized: () => false,
-    isVisible: () => true,
-    focus: () => {},
-    show: () => {},
-    on: () => {},
-    loadURL: async () => {
-      app.events.push("load");
-    },
-    webContents: {
+  createWindow: () => {
+    const webContents = {
       on: () => {},
       once: () => {},
       isLoading: () => false,
       openDevTools: () => {},
       send: (...args: unknown[]) => app.sent.push(args),
       session: { webRequest: { onHeadersReceived: () => {} } },
-    },
-  }),
+    };
+    app.webContents = webContents;
+    return {
+      maximize: () => {},
+      isMaximized: () => true,
+      isDestroyed: () => false,
+      isMinimized: () => false,
+      isVisible: () => true,
+      focus: () => {},
+      show: () => {},
+      on: () => {},
+      loadURL: async () => {
+        app.events.push("load");
+      },
+      webContents,
+    };
+  },
 }));
 vi.mock("../../main/utils/callback-server", () => ({
   CallbackServer: class {
@@ -234,6 +252,7 @@ describe("main process startup and sign-in", () => {
     app.sent.length = 0;
     app.handlers.clear();
     app.listeners.clear();
+    app.shortcuts.clear();
     app.user = null;
     app.supabase = null;
     mocks.ensureListening.mockResolvedValue(undefined);
@@ -263,6 +282,25 @@ describe("main process startup and sign-in", () => {
     expect(app.events.indexOf("load")).toBeGreaterThan(
       app.events.findLastIndex((event) => event.startsWith("handle:"))
     );
+  });
+
+  it("offers no capture actions on the password reset screen", async () => {
+    await start();
+    const visit = (route: string) =>
+      app.listeners.get("route:change")!({ sender: app.webContents }, route);
+    const captureActions = () =>
+      app.trayMenu
+        .filter((item) => item.label?.includes("Capture"))
+        .map((item) => item.enabled);
+    visit("/home");
+    expect(captureActions()).not.toContain(false);
+    expect(app.shortcuts.size).toBeGreaterThan(0);
+
+    visit("/reset-password");
+
+    expect(captureActions().length).toBeGreaterThan(0);
+    expect(captureActions()).not.toContain(true);
+    expect(Array.from(app.shortcuts)).toEqual([]);
   });
 
   it("does not sign in an account that still needs confirmation", async () => {
