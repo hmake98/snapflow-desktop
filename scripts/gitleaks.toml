@@ -1,0 +1,15 @@
+# Used by secret-guard.sh: the gitleaks default rules, plus the rules below.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "supabase-secret-key"
+description = "Supabase secret API key"
+regex = '''sb_secret_[A-Za-z0-9_-]{22}_[A-Za-z0-9_-]{8}'''
+keywords = ["sb_secret_"]
+
+[[rules]]
+id = "groq-api-key"
+description = "Groq API key"
+regex = '''\bgsk_[A-Za-z0-9]{40,}'''
+keywords = ["gsk_"]

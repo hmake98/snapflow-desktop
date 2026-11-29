@@ -5,18 +5,16 @@
  * (OS Keychain on macOS, DPAPI on Windows, libsecret on Linux).
  *
  * Flow:
- *   Prod, first launch: read plaintext bootstrap JSON (CI-generated,
- *     gitignored, never committed) → encrypt via safeStorage → store in
- *     electron-store → delete bootstrap file.
- *   Dev, first run: no bootstrap file exists. Run `npm run seed-secrets`
- *     once — it prompts on the terminal and encrypts straight into
- *     electron-store. No file is read or written either way.
- *   Every subsequent launch (dev or prod): decrypt from electron-store.
+ *   Dev with a project-root `.env` that sets any of these keys: read it on
+ *     every launch → encrypt into electron-store → use those values.
+ *   Dev without a `.env`: run `npm run seed-secrets` once — it prompts on the
+ *     terminal and encrypts straight into electron-store.
+ *   Prod, first launch: read plaintext bootstrap JSON (CI or
+ *     `npm run build:pack` generated, gitignored, never committed) → encrypt
+ *     via safeStorage → store in electron-store → delete bootstrap file.
+ *   Otherwise: decrypt from electron-store.
  *   Linux without a keyring: fall back to AES-256-GCM with a machine-derived
  *     key.
- *
- * There is no plaintext-file fallback anymore, in dev or prod — secrets only
- * ever exist on disk encrypted, inside electron-store.
  *
  * Bootstrap file is never bundled into .asar; it sits outside in extraResources
  * and is deleted after first successful encryption.
@@ -317,9 +315,8 @@ class SecureConfig {
         log.info("[SecureConfig] Imported dev .env into the OS keychain");
         return;
       }
-      // No bootstrap file (normal in local dev) and nothing usable in the
-      // encrypted store yet. There is no file-based fallback anymore —
-      // secrets never live in a plaintext file, locally or otherwise.
+      // No bootstrap file (normal in local dev), no dev `.env`, and nothing
+      // usable in the encrypted store yet.
       log.warn(
         "[SecureConfig] No bootstrap file and no secrets in encrypted store:",
         err
