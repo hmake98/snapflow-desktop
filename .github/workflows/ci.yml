@@ -42,6 +42,9 @@ jobs:
       - name: Run type check
         run: npm run type-check
 
+      - name: Install gitleaks
+        uses: ./.github/actions/install-gitleaks
+
       - name: Run tests
         run: npm test
 

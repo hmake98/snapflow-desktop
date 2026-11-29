@@ -58,11 +58,9 @@ process.on("unhandledRejection", (reason: unknown) => {
 // Determine if we're in production
 const isProd = process.env.NODE_ENV === "production";
 
-// Secrets (Supabase/GitHub/Zoho credentials) are never loaded from a
-// plaintext file, in dev or prod. secureConfig.initialize() (called after
-// app.whenReady() below) reads them from the OS keychain — see
-// utils/secure-config.ts. Local dev seeds that keychain once via
-// `npm run seed-secrets`.
+// Secrets (Supabase/GitHub/Zoho credentials) are loaded by
+// secureConfig.initialize(), called after app.whenReady() below. See
+// utils/secure-config.ts for the sources.
 
 // Register custom protocol scheme before app is ready (if available)
 if (protocol && protocol.registerSchemesAsPrivileged) {
@@ -1376,9 +1374,7 @@ if (app && app.requestSingleInstanceLock) {
         return;
       }
 
-      // Loads encrypted secrets from the OS keychain (or bootstraps from the
-      // CI-provided JSON on first launch in prod). Same path for dev and
-      // prod — see utils/secure-config.ts.
+      // Loads secrets into process.env — see utils/secure-config.ts.
       await secureConfig.initialize();
 
       // Register custom protocol for local file access.

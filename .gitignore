@@ -18,7 +18,27 @@ dist
 
 # env files (keep template tracked)
 .env*
+*.env
 !.env.example
+
+# private keys, signing material and other local credentials
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+*.ppk
+*.jks
+*.keystore
+*.mobileprovision
+*.provisionprofile
+id_rsa
+id_ecdsa
+id_ed25519
+credentials.json
+client_secret*.json
+service-account*.json
+.claude/settings.local.json
 
 # macOS
 .DS_Store

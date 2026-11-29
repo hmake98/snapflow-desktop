@@ -85,7 +85,7 @@ Different GitHub OAuth Apps, different credentials, different code paths:
 | App-side redirect | `snapflow://auth/callback` deep link → `main.ts` `handleOAuthCallback` | Same deep-link scheme for token exchange                                                                                         |
 | Token stored      | Supabase session                                                       | Per-workspace `connectors` table row                                                                                             |
 
-If GitHub login stops working, check the Supabase Dashboard, not the keychain-seeded credentials — those are for the sync connector only. Neither is ever read from a plaintext file, in dev or prod.
+If GitHub login stops working, check the Supabase Dashboard, not the keychain-seeded credentials — those are for the sync connector only.
 
 ## Invite / join flow
 
