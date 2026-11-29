@@ -222,7 +222,7 @@ Invite teammates under **Settings → Account**. Packaged builds send the invite
 | Window details           | Application name and window title noted with session screenshots                                               |
 | Typed text               | Not recorded                                                                                                   |
 | AI requests              | Sent to your chosen provider only when you choose an AI action, with screenshots and related notes or activity |
-| AI keys                  | Stored in the app's settings on your computer                                                                  |
+| AI keys                  | Stored encrypted in the app's settings on your computer                                                        |
 | Tracker content          | GitHub or Zoho, when you send or update a snap                                                                 |
 
 Screenshots capture whatever is visible, so check what is on screen before capturing and sharing. Cloud screenshot links open without signing in, so avoid syncing anything sensitive.
