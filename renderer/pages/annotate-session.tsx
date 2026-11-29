@@ -452,7 +452,7 @@ export default function AnnotateSessionPage() {
           {/* Form panel — visually on the right via flex-row-reverse.
               Flex-grows to fill the remaining width so the description editor
               gets the bulk of the horizontal space. */}
-          <div className="flex-1 min-w-[480px] border-l border-gray-800 bg-gray-900/30 flex flex-col overflow-hidden">
+          <div className="flex-1 min-w-0 border-l border-gray-800 bg-gray-900/30 flex flex-col overflow-hidden">
             {/* Session meta — compact rows */}
             <div className="px-4 py-2.5 border-b border-gray-800/60 flex-shrink-0">
               <p className="text-2xs font-semibold text-gray-500 uppercase tracking-wider mb-2">
@@ -652,7 +652,7 @@ export default function AnnotateSessionPage() {
 
           {/* Timeline panel — visually on the left via flex-row-reverse.
               Fixed narrower width so the description side gets the room. */}
-          <div className="w-[420px] flex-shrink-0 flex flex-col overflow-hidden min-w-0 bg-gray-950/40">
+          <div className="w-80 lg:w-[420px] flex-shrink-0 flex flex-col overflow-hidden min-w-0 bg-gray-950/40">
             {/* Panel header */}
             <div className="px-4 pt-3 pb-2.5 border-b border-gray-800/60 flex-shrink-0 flex items-center justify-between">
               <div>

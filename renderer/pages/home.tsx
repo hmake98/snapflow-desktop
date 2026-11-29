@@ -1435,6 +1435,8 @@ export default function HomePage() {
                     ? {
                         label: "Session",
                         cls: "bg-purple-500/15 text-purple-300 border-purple-500/30",
+                        overlayCls:
+                          "bg-gray-950/80 text-purple-200 border-purple-400/40",
                         icon: (
                           <svg
                             className="w-3 h-3"
@@ -1454,6 +1456,8 @@ export default function HomePage() {
                     : {
                         label: "Screenshot",
                         cls: "bg-blue-500/15 text-blue-300 border-blue-500/30",
+                        overlayCls:
+                          "bg-gray-950/80 text-blue-200 border-blue-400/40",
                         icon: (
                           <svg
                             className="w-3 h-3"
@@ -1686,7 +1690,7 @@ export default function HomePage() {
 
                           {/* Type chip — top-left */}
                           <span
-                            className={`absolute top-2 left-2 inline-flex items-center gap-1 h-5 px-1.5 text-2xs font-medium rounded-full border backdrop-blur-sm ${typeMeta.cls}`}
+                            className={`absolute top-2 left-2 inline-flex items-center gap-1 h-5 px-1.5 text-2xs font-medium rounded-full border backdrop-blur-sm ${typeMeta.overlayCls}`}
                           >
                             {typeMeta.icon}
                             {typeMeta.label}
@@ -1696,7 +1700,7 @@ export default function HomePage() {
                           {isSynced && (
                             <span
                               title="Sent to a tracker"
-                              className="absolute top-2 right-2 inline-flex items-center gap-1 h-5 px-1.5 text-2xs font-medium rounded-full bg-blue-500/20 text-blue-200 border border-blue-400/30 backdrop-blur-sm"
+                              className="absolute top-2 right-2 inline-flex items-center gap-1 h-5 px-1.5 text-2xs font-medium rounded-full bg-gray-950/80 text-blue-200 border border-blue-400/40 backdrop-blur-sm"
                             >
                               <svg
                                 className="w-2.5 h-2.5"
@@ -1961,7 +1965,7 @@ export default function HomePage() {
                 </div>
 
                 {/* Right Sidebar - Details */}
-                <div className="w-full md:w-[520px] bg-gray-900 border-t md:border-t-0 md:border-l border-gray-800 flex flex-col h-auto md:h-full max-h-[50vh] md:max-h-full shrink-0">
+                <div className="w-full md:w-[380px] lg:w-[460px] xl:w-[520px] bg-gray-900 border-t md:border-t-0 md:border-l border-gray-800 flex flex-col h-auto md:h-full max-h-[50vh] md:max-h-full shrink-0">
                   {/* Header with Close Button */}
                   <div className="px-5 py-3 border-b border-gray-800 flex items-center justify-between flex-shrink-0">
                     <div className="flex items-center gap-2 min-w-0">

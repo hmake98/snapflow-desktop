@@ -74,7 +74,9 @@ export function AppShell({
     <div className="flex h-screen flex-col bg-gray-950 text-gray-100 pt-8">
       {header && <GlobalHeader user={user} />}
       {subHeader}
-      <main className="flex-1 overflow-auto">{children}</main>
+      <main className="flex-1 overflow-auto [scrollbar-gutter:stable]">
+        {children}
+      </main>
     </div>
   );
 }
