@@ -89,10 +89,10 @@ No configuration is needed to start. To offer "Sign in with GitHub", see [Config
 ### 3. First launch
 
 1. On macOS, allow [the permissions](#permissions) when asked.
-2. Create an organisation and a workspace. There is no account or sign-in.
+2. Create an organisation and a workspace. There is no account or sign-in: a local profile is made for you, named after your computer's user account, and you can change it in **Settings → Account**.
 3. Optionally connect GitHub or Zoho Projects.
 
-Snaps left on the computer by an earlier version that used sign-in are adopted into local workspaces on first launch, and the app opens at Home. Connectors from that version are not carried over; connect them again.
+Snaps left on the computer by an earlier version that used sign-in are adopted into local workspaces on first launch, and the app opens at Home. Connectors from that version are not carried over; connect them again. AI provider keys saved by earlier versions are deleted on first start.
 
 ## Configuration
 
@@ -102,7 +102,9 @@ In development, the app reads one optional value from `.env` in the project root
 | ------------------ | ---------------------------------------- | ----------------------------------------------------- |
 | `GITHUB_CLIENT_ID` | "Sign in with GitHub" (optional, public) | A GitHub OAuth app with **Enable Device Flow** ticked |
 
-No OAuth client secret is used or shipped. `npm run build:pack` embeds `GITHUB_CLIENT_ID` from its environment; a build made without it connects GitHub with a pasted token only.
+No OAuth client secret is used or shipped. `npm run build:pack` embeds `GITHUB_CLIENT_ID` from its environment; a build made without it connects GitHub with a pasted token only. A packaged app reads nothing from `.env`.
+
+The [Build and Release](.github/workflows/release.yml) workflow, started by hand, takes `GITHUB_CLIENT_ID` from the `SNAPFLOW_GITHUB_CLIENT_ID` repository variable.
 
 ### Trackers
 
@@ -147,7 +149,7 @@ A capture opens in the editor. Choose a tool, mark up the image, enter a title a
 3. Press `F9` again or choose **Stop**.
 4. Review the screenshots and timeline, edit the title, severity and description, and save.
 
-A session that ends with no screenshots skips the review step.
+A session that ends with no screenshots skips the review step. A stopped session that was not saved is kept, even after the app restarts, and Home offers to **Review** or **Discard** it.
 
 ### Permissions
 
@@ -172,6 +174,7 @@ Connect a tracker under **Settings → Connectors**, then add a repository or pr
 - Deleting a snap removes it from SnapFlow. Removing its tracker record is a separate confirmation.
 - Zoho attachments have not been tested against a live Zoho portal yet. If an attachment fails, the bug is still created and the sync message says the screenshot was not attached.
 - Title and description edits are sent to connected trackers; a field that may have been edited on the tracker is left unchanged.
+- A send made while offline waits in a queue and runs when you reconnect. The queue is kept when the app restarts, and a send that fails is listed on Home with **Retry** and **Dismiss**.
 - You can copy a snap's report to the clipboard and paste it elsewhere.
 
 There are no teammates, invites or shared workspaces yet: they return with a team backend ([ADR-0007](docs/adr/0007-no-server-now-pocketbase-later.md)).
@@ -241,7 +244,7 @@ flowchart LR
     UI[Renderer: Next.js and React] <-->|IPC via preload| Main[Main process: capture, tray, trackers]
   end
   Main --> Disk[(Local files)]
-  Main --> Keys[(OS keychain: encrypted tokens)]
+  Main --> Keys[(Tokens encrypted with the OS keychain)]
   Main --> GH[GitHub Issues]
   Main --> ZO[Zoho Projects]
 ```
