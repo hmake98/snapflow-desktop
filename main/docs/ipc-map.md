@@ -110,6 +110,7 @@
 
 ### `session:*` — Debug-collector session control (`main/services/debug-collector/`)
 
+- `session:discard`
 - `session:get-pending`
 - `session:is-initialized`
 - `session:save-snap`

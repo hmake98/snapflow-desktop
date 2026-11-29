@@ -14,6 +14,7 @@ One line per service. Line counts as of last index update. **Use this to pick a 
 | `github.ts` | 248 | `GitHubService` / `githubService` | GitHub OAuth flow, repo/user fetch, token exchange. |
 | `issues.ts` | 368 | `SnapService` / `snapService` + legacy `IssueService` / `issueService` | Snap (formerly Issue) CRUD via `electron-store` (store name `snapflow-snaps`, file `snapflow-snaps.json`). |
 | `onboarding.ts` | 146 | `OnboardingService` / `onboardingService` | Persistent onboarding progress (`onboarding_progress` table). Steps 1, 3, 4. |
+| `pending-session.ts` | 76 | `PendingSessionStore` / `pendingSessionStore` | Keeps a finished capture session awaiting review on disk until it is saved or discarded. |
 | `settings.ts` | 76 | (named exports) | App-level settings (default capture screen, home view mode, sort, type filter, auto-sync). |
 | `shortcuts.ts` | 71 | `ShortcutService` / `shortcutService` | Global shortcut accelerators (`SHORTCUTS`) and when each is registered. |
 | `snap-deletion.ts` | 29 | `SnapDeletionService` / `snapDeletionService` | Deletes a snap from SnapFlow only (local, then cloud) and returns its tracker links and cloud cleanup warnings. |
