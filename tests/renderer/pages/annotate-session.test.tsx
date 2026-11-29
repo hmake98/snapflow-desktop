@@ -25,11 +25,6 @@ const api = {
   maximizeWindow: vi.fn(async () => {}),
   getPendingSession: vi.fn(async () => ({ success: true, data: session })),
   readImageFile: vi.fn(),
-  aiIsConfigured: vi.fn(async () => ({ success: true, data: true })),
-  aiGenerateDescription: vi.fn(async (_params: Record<string, unknown>) => ({
-    success: false,
-    error: "unavailable",
-  })),
 };
 
 let container: HTMLDivElement;
@@ -49,33 +44,16 @@ afterEach(async () => {
   container.remove();
 });
 
-function button(label: string) {
-  return Array.from(container.querySelectorAll("button")).find(
-    (element) => element.textContent?.trim() === label
-  );
-}
-
 describe("session review", () => {
-  it("does not ask the AI provider for anything on opening", () => {
+  it("opens the session for review", () => {
     expect(container.textContent).toContain("Review Session");
-    expect(api.aiGenerateDescription).not.toHaveBeenCalled();
-  });
-
-  it("generates a description when asked, without typed text", async () => {
-    await act(async () => button("Generate with AI").click());
-
-    expect(api.aiGenerateDescription).toHaveBeenCalledTimes(1);
-    const params = api.aiGenerateDescription.mock.calls[0][0];
-    expect(params).not.toHaveProperty("typedTexts");
-    expect(params.shortcuts).toEqual(["Enter"]);
-    expect(params.timeline).not.toMatch(/typed|qz/i);
   });
 
   it("shows no typed text in the activity list", () => {
     expect(container.textContent).not.toMatch(/Typed text|qz/);
   });
 
-  it("does not label a hand-written description as generated", async () => {
+  it("keeps a hand-written description", async () => {
     const textarea = container.querySelector("textarea");
     await act(async () => {
       Object.getOwnPropertyDescriptor(
@@ -86,7 +64,5 @@ describe("session review", () => {
     });
 
     expect(textarea.value).toBe("Checked the sign-in button");
-    expect(container.textContent).not.toContain("AI-generated");
-    expect(button("Generate with AI")).toBeDefined();
   });
 });

@@ -4,7 +4,6 @@ One line per service. Line counts as of last index update. **Use this to pick a 
 
 | Service file | Lines | Class / singleton | Responsibility |
 | ------------------------ | ----- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------- |
-| `ai.ts` | 653 | `AiService` / `aiService` | In-app AI provider routing (Anthropic, OpenAI, Groq, Gemini). API-key storage, active-provider selection, snap-description and bug-report generation. |
 | `capture.ts` | 584 | `CaptureService` extends `EventEmitter` | Screenshots (full screen, all screens, specific screen, active window, selected region). macOS permission handling. |
 | `capture-overlays.ts` | 194 | `CaptureOverlayService` / `captureOverlayService` | Full-screen overlay windows for area and window picking; Escape-to-cancel. |
 | `clipboard.ts` | 132 | `ClipboardService` / `clipboardService` | Paste-as-bug snap creation from clipboard images. |
@@ -26,20 +25,19 @@ One line per service. Line counts as of last index update. **Use this to pick a 
 
 ## Picking the right service
 
-| If your task touches...                           | Open...                                                                                           |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Taking a screenshot of anything                   | `capture.ts`                                                                                      |
-| Area / window picker overlays                     | `capture-overlays.ts`                                                                             |
-| Global keyboard shortcuts                         | `shortcuts.ts`                                                                                    |
-| Saving / loading snaps locally                    | `issues.ts`                                                                                       |
-| Pushing to GitHub or Zoho                         | `connectors.ts` (config + record writes), `zoho.ts` (Zoho API), `tracker-sync.ts` (orchestration) |
-| Deleting a snap                                   | `snap-deletion.ts`                                                                                |
-| Local profile (no sign-in)                        | `profile.ts`                                                                                      |
-| Org / workspace creation                          | `tenant.ts` + `workspace.ts`                                                                      |
-| Onboarding step state                             | `onboarding.ts`                                                                                   |
-| AI provider config or snap-description generation | `ai.ts`                                                                                           |
-| Bug-report session capture (collector)            | `debug-collector/`                                                                                |
-| Auto-update behavior                              | `updater.ts`                                                                                      |
+| If your task touches...                | Open...                                                                                           |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Taking a screenshot of anything        | `capture.ts`                                                                                      |
+| Area / window picker overlays          | `capture-overlays.ts`                                                                             |
+| Global keyboard shortcuts              | `shortcuts.ts`                                                                                    |
+| Saving / loading snaps locally         | `issues.ts`                                                                                       |
+| Pushing to GitHub or Zoho              | `connectors.ts` (config + record writes), `zoho.ts` (Zoho API), `tracker-sync.ts` (orchestration) |
+| Deleting a snap                        | `snap-deletion.ts`                                                                                |
+| Local profile (no sign-in)             | `profile.ts`                                                                                      |
+| Org / workspace creation               | `tenant.ts` + `workspace.ts`                                                                      |
+| Onboarding step state                  | `onboarding.ts`                                                                                   |
+| Bug-report session capture (collector) | `debug-collector/`                                                                                |
+| Auto-update behavior                   | `updater.ts`                                                                                      |
 
 ## Files exceeding 1000 lines
 
@@ -47,19 +45,19 @@ One line per service. Line counts as of last index update. **Use this to pick a 
 
 ## `main/utils/` and `main/helpers/`
 
-Not services (no IPC-facing business logic), but load-bearing infrastructure other services depend on. Stored records go through `main/data/`: the storage interfaces (`stores.ts`), their electron-store implementation (`local-stores.ts`), the encrypted connector tokens and Zoho app details (`tracker-apps.ts`), and the first-launch adoption of earlier snaps (`adopt-local-data.ts`).
+Not services (no IPC-facing business logic), but load-bearing infrastructure other services depend on. Stored records go through `main/data/`: the storage interfaces (`stores.ts`), their electron-store implementation (`local-stores.ts`), the encrypted connector tokens and Zoho app details (`tracker-apps.ts`), the first-launch adoption of earlier snaps (`adopt-local-data.ts`), and the startup deletion of AI provider keys saved by earlier versions (`remove-ai-keys.ts`).
 
-| File                        | Responsibility                                                                                                                                                                     |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `utils/callback-server.ts`  | `CallbackServer` — localhost server (port 3000) for the Zoho connector sign-in redirect; reports a port clash. GitHub uses the device flow and needs no redirect.                  |
-| `utils/storage.ts`          | `StorageManager` — filesystem reads/writes for snap metadata and files. `isLibraryFile` gates reads of caller-supplied paths.                                                      |
-| `utils/file-access.ts`      | Library files as data URLs (`file:read-image`) and `snapflow://` file URL resolution.                                                                                              |
-| `utils/external-links.ts`   | `openWebLink` (https only) and `restrictWindowLinks`, applied to every window's contents.                                                                                          |
-| `utils/capture-geometry.ts` | Matches a display to its `desktopCapturer` source; maps an overlay selection to a crop rectangle.                                                                                  |
-| `utils/pending-capture.ts`  | `PendingCapture` — hands each new screenshot to the editor.                                                                                                                        |
-| `utils/dev-env.ts`          | Development runs read `GITHUB_CLIENT_ID` from the project `.env`; `githubClientId()` falls back to the ID embedded at build time.                                                  |
-| `utils/secret-box.ts`       | `encryptSecret` / `decryptSecret` — `safeStorage` encryption (AES-256-GCM fallback on Linux without a keyring), used by the AI key store in `ai.ts` and the connector token store. |
-| `utils/id-generator.ts`     | Generates snap/issue IDs (date-based, not UUID).                                                                                                                                   |
-| `helpers/create-window.ts`  | `BrowserWindow` factory for the main window (persists window state) — re-exported via `helpers/index.ts`.                                                                          |
+| File                        | Responsibility                                                                                                                                                    |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `utils/callback-server.ts`  | `CallbackServer` — localhost server (port 3000) for the Zoho connector sign-in redirect; reports a port clash. GitHub uses the device flow and needs no redirect. |
+| `utils/storage.ts`          | `StorageManager` — filesystem reads/writes for snap metadata and files. `isLibraryFile` gates reads of caller-supplied paths.                                     |
+| `utils/file-access.ts`      | Library files as data URLs (`file:read-image`) and `snapflow://` file URL resolution.                                                                             |
+| `utils/external-links.ts`   | `openWebLink` (https only) and `restrictWindowLinks`, applied to every window's contents.                                                                         |
+| `utils/capture-geometry.ts` | Matches a display to its `desktopCapturer` source; maps an overlay selection to a crop rectangle.                                                                 |
+| `utils/pending-capture.ts`  | `PendingCapture` — hands each new screenshot to the editor.                                                                                                       |
+| `utils/dev-env.ts`          | Development runs read `GITHUB_CLIENT_ID` from the project `.env`; `githubClientId()` falls back to the ID embedded at build time.                                 |
+| `utils/secret-box.ts`       | `encryptSecret` / `decryptSecret` — `safeStorage` encryption (AES-256-GCM fallback on Linux without a keyring), used by the connector token store.                |
+| `utils/id-generator.ts`     | Generates snap/issue IDs (date-based, not UUID).                                                                                                                  |
+| `helpers/create-window.ts`  | `BrowserWindow` factory for the main window (persists window state) — re-exported via `helpers/index.ts`.                                                         |
 
 There is no `tray-icon-manager.ts` — tray menu logic lives inline in `main/main.ts` (`updateTrayMenu()`).

@@ -1,6 +1,6 @@
 # IPC map — `main/main.ts`
 
-99 IPC channels across 19 namespaces (renamed from `background.ts`; verify this count against `grep -c 'ipcMain\.handle(' main/main.ts` if it's been a while — it drifts as features land). **Use this instead of reading `main.ts`.** Once you find the channel by name, `grep -n "namespace:action" main/main.ts` lands you on the exact handler.
+89 IPC channels across 18 namespaces (renamed from `background.ts`; verify this count against `grep -c 'ipcMain\.handle(' main/main.ts` if it's been a while — it drifts as features land). **Use this instead of reading `main.ts`.** Once you find the channel by name, `grep -n "namespace:action" main/main.ts` lands you on the exact handler.
 
 ## Conventions
 
@@ -9,19 +9,6 @@
 - Renderer calls via `window.api.<method>` (defined in `main/preload.ts`).
 
 ## Channels by namespace
-
-### `ai:*` — AI provider config (`main/services/ai.ts`)
-
-- `ai:clear-key`
-- `ai:generate-description`
-- `ai:generate-description-from-snap`
-- `ai:generate-screenshot-description`
-- `ai:get-active-provider`
-- `ai:get-all-status`
-- `ai:get-key`
-- `ai:is-configured`
-- `ai:set-active-provider`
-- `ai:set-key`
 
 ### `app:*` — Window lifecycle (`main/main.ts`)
 
