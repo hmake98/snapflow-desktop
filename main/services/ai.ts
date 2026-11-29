@@ -190,6 +190,7 @@ export class AiService {
   }
 
   setActiveProvider(provider: Provider): void {
+    this.storeKey(provider);
     aiStore.set("activeProvider", provider);
   }
 

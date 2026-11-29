@@ -1589,6 +1589,15 @@ function _stopSessionExpiryMonitor() {
   }
 }
 
+// The snap may be gone (never existed, or deleted mid-sync); the sync error is what to report.
+async function markTrackerSyncFailed(snapId: string) {
+  try {
+    await issueService.updateSyncStatus(snapId, "failed");
+  } catch (error) {
+    log.warn("[Sync] Could not mark snap as failed:", error);
+  }
+}
+
 // Trigger auto-sync to cloud (fire-and-forget)
 function pushSnapsToCloud(userId: string, workspaceId?: string) {
   syncService
@@ -3072,7 +3081,7 @@ function setupIPCHandlers() {
       }
 
       const connector = await connectorService.getConnectorById(connectorId);
-      if (!connector || !connector.enabled) {
+      if (!connector || connector.type !== "github" || !connector.enabled) {
         throw new Error("GitHub connector not found or disabled");
       }
 
@@ -3086,7 +3095,7 @@ function setupIPCHandlers() {
 
       return { success: true, data: result };
     } catch (error) {
-      await issueService.updateSyncStatus(issueId, "failed");
+      await markTrackerSyncFailed(issueId);
       const errorMessage =
         error instanceof Error ? error.message : "An unexpected error occurred";
       log.error("IPC Handler error:", error);
@@ -3125,7 +3134,7 @@ function setupIPCHandlers() {
 
         return { success: true, data: result };
       } catch (error) {
-        await issueService.updateSyncStatus(issueId, "failed");
+        await markTrackerSyncFailed(issueId);
         const errorMessage =
           error instanceof Error
             ? error.message
