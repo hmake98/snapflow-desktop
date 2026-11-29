@@ -4,9 +4,9 @@ import { useRouter } from "next/router";
 import { TooltipProvider } from "../components/ui/Tooltip";
 import { SplashScreen } from "../components/ui/SplashScreen";
 import { ToastHost } from "../components/ui/Toast";
-import { useStore } from "../store/useStore";
+import { useStore, watchAccount } from "../store/useStore";
 import { useNetworkStatus } from "../hooks/useNetworkStatus";
-import type { UserRole } from "../types";
+import { activateWorkspace } from "../utils/active-workspace";
 
 import "../styles/globals.css";
 
@@ -36,8 +36,7 @@ function MyApp({ Component, pageProps }: AppProps) {
   const isOverlay = OVERLAY_ROUTES.some((r) => router.pathname.includes(r));
   const [authChecked, setAuthChecked] = React.useState(isOverlay);
   const [hasInitialized, setHasInitialized] = React.useState(isOverlay);
-  const { setUser, setActiveWorkspace, setCurrentUserRole, resetStore } =
-    useStore();
+  const { setUser, resetStore } = useStore();
 
   // Notify main process of route changes so tray can enable/disable capture actions
   useEffect(() => {
@@ -78,7 +77,10 @@ function MyApp({ Component, pageProps }: AppProps) {
         "/window-capture",
         "/session-hud",
       ];
-      const semiProtectedRoutes = ["/join-workspace"]; // Auth required, but skip onboarding check
+      // Auth required, but skip onboarding check
+      const semiProtectedRoutes = ["/join-workspace", "/reset-password"];
+
+      const accountChanged = watchAccount();
 
       try {
         // Wait for session initialization to complete (max 5 seconds)
@@ -141,15 +143,24 @@ function MyApp({ Component, pageProps }: AppProps) {
           return;
         }
 
+        // Requested now so that it and the onboarding check wait side by side
+        const workspacesRequest = window.api.getUserWorkspaces();
+
         // User is authenticated, check onboarding status for non-auth, non-semi-protected routes
         if (
           !["/onboarding", ...semiProtectedRoutes].includes(router.pathname)
         ) {
           const onboardingResult = await window.api.getOnboardingStatus();
 
-          if (onboardingResult.success && !onboardingResult.data?.isComplete) {
+          if (
+            !accountChanged() &&
+            onboardingResult.success &&
+            !onboardingResult.data?.isComplete
+          ) {
             // Onboarding incomplete, redirect to onboarding
             await router.push("/onboarding");
+            setAuthChecked(true);
+            setHasInitialized(true);
             return;
           }
         }
@@ -160,22 +171,15 @@ function MyApp({ Component, pageProps }: AppProps) {
         try {
           const [freshUser, workspacesResult] = await Promise.all([
             window.api.getUser(),
-            window.api.getUserWorkspaces(),
+            workspacesRequest,
           ]);
 
-          if (freshUser.success && freshUser.data) {
-            setUser(freshUser.data);
-          }
+          if (!accountChanged()) {
+            if (freshUser.success && freshUser.data) {
+              setUser(freshUser.data);
+            }
 
-          if (workspacesResult.success && workspacesResult.data?.length) {
-            // Restore the previously active workspace (main process tracks it)
-            // or fall back to the first workspace in the list.
-            const activeResult = await window.api.getActiveWorkspaceId?.();
-            const savedId = activeResult?.success ? activeResult.data : null;
-            const list = workspacesResult.data;
-            const toActivate = list.find((w) => w.id === savedId) ?? list[0];
-            setActiveWorkspace(toActivate);
-            setCurrentUserRole((toActivate.role ?? "member") as UserRole);
+            await activateWorkspace(workspacesResult);
           }
         } catch (ctxErr) {
           console.error(

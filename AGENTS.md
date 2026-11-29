@@ -65,12 +65,7 @@ This document contains guidelines for Codex when working on this Electron + Next
 
 ### 3. OAuth Callback Navigation Priority
 
-In `handleAuthCallback` (background.ts), navigation is decided in this order:
-
-1. **Pending invite** — query `pending_invites` by email, first unaccepted invite → `/join-workspace`
-2. **Existing tenant owner** — `tenantService.getTenantByOwner()` → `/home`
-3. **Existing workspace member** — `workspace_members` query → `/home`
-4. **New user** — `/onboarding`
+See `main/CLAUDE.md` § Invite / join flow.
 
 ### 4. Onboarding Flow
 

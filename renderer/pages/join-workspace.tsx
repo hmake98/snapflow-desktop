@@ -5,6 +5,7 @@ import type { Workspace } from "../types";
 import { CenteredLayout } from "../components/layout";
 import { Button } from "../components/ui/Button";
 import { Skeleton } from "../components/ui/Skeleton";
+import { signOut } from "../utils/sign-out";
 
 export default function JoinWorkspacePage() {
   const router = useRouter();
@@ -108,11 +109,11 @@ export default function JoinWorkspacePage() {
   const handleCancel = async () => {
     try {
       const tenantResult = await window.api.getUserTenant();
-      if (tenantResult.success && tenantResult.data) {
-        await router.push("/home");
-      } else {
-        await window.api.logout();
+      if (tenantResult.success && !tenantResult.data) {
+        await signOut();
         await router.push("/auth");
+      } else {
+        await router.push("/home");
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : "An error occurred";

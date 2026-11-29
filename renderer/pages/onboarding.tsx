@@ -22,7 +22,7 @@ function slugify(text: string): string {
 export default function OnboardingPage() {
   const { zoho: zohoAvailable } = useFeatureFlags();
   const router = useRouter();
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -105,6 +105,7 @@ export default function OnboardingPage() {
       try {
         // Check for member mode from query param or status
         const queryMode = router.query.mode as string;
+        setIsMemberMode(queryMode === "member");
         const result = await window.api.getOnboardingStatus();
         if (!result.success) {
           setError("Failed to load onboarding status");
@@ -583,7 +584,8 @@ export default function OnboardingPage() {
     );
   }
 
-  const stepList = isMemberMode ? [4, 5] : [1, 3, 4, 5];
+  const knownSteps = isMemberMode ? [4, 5] : [1, 3, 4, 5];
+  const stepList = step > 0 ? knownSteps : [];
 
   return (
     <>
@@ -654,7 +656,7 @@ export default function OnboardingPage() {
         </div>
 
         {/* Top nav (back / next) */}
-        {step !== 5 && (
+        {step > 0 && step !== 5 && (
           <div className="flex justify-between items-center mb-4">
             {!isMemberMode ? (
               <Button
@@ -807,6 +809,11 @@ export default function OnboardingPage() {
                     <p className="text-caption">
                       Sign in with GitHub to connect a repository.
                     </p>
+                    {githubOAuthError && (
+                      <p className="text-xs text-red-300 bg-red-500/10 border border-red-500/25 rounded-md px-2 py-1.5">
+                        {githubOAuthError}
+                      </p>
+                    )}
                     <Button
                       onClick={handleGitHubSignIn}
                       variant="primary"
@@ -926,6 +933,11 @@ export default function OnboardingPage() {
                     <p className="text-caption">
                       Sign in with Zoho to connect a project.
                     </p>
+                    {zohoOAuthError && (
+                      <p className="text-xs text-red-300 bg-red-500/10 border border-red-500/25 rounded-md px-2 py-1.5">
+                        {zohoOAuthError}
+                      </p>
+                    )}
                     <Button
                       onClick={handleZohoSignIn}
                       variant="primary"

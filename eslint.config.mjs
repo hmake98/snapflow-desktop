@@ -52,6 +52,7 @@ export default [
         URLSearchParams: "readonly",
         RequestInfo: "readonly",
         RequestInit: "readonly",
+        Request: "readonly",
         AbortController: "readonly",
         Headers: "readonly",
         Response: "readonly",

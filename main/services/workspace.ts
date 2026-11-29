@@ -136,7 +136,7 @@ export class WorkspaceService {
 
     if (error) {
       log.error("[Workspace Service] Error listing workspaces:", error.message);
-      return [];
+      throw new Error(error.message);
     }
 
     return (data || []).map((ws) => this.mapSupabaseWorkspace(ws));
@@ -163,7 +163,7 @@ export class WorkspaceService {
         return null;
       }
       log.error("[Workspace Service] Error fetching workspace:", error.message);
-      return null;
+      throw new Error(error.message);
     }
 
     return this.mapSupabaseWorkspace(data);
@@ -635,7 +635,7 @@ export class WorkspaceService {
         "[Workspace Service] Error fetching user workspace memberships:",
         memberError.message
       );
-      return [];
+      throw new Error(memberError.message);
     }
 
     if (!memberRows || memberRows.length === 0) return [];
@@ -652,7 +652,7 @@ export class WorkspaceService {
         "[Workspace Service] Error fetching workspace details:",
         wsError.message
       );
-      return [];
+      throw new Error(wsError.message);
     }
 
     // Step 3: Merge role and tenant name into each workspace

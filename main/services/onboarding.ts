@@ -27,7 +27,7 @@ export class OnboardingService {
         return null;
       }
       log.error("[Onboarding Service] Error fetching progress:", error.message);
-      return null;
+      throw new Error(error.message);
     }
 
     return {

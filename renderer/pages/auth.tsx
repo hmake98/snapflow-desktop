@@ -94,7 +94,19 @@ export default function AuthPage() {
           formData.password
         );
         clearTimeout(authTimeout);
-        if (result.success) {
+        if (result.success && result.data?.needsEmailConfirmation) {
+          setIsLogin(true);
+          setFormData({
+            name: "",
+            email: formData.email,
+            password: "",
+            confirmPassword: "",
+          });
+          setSuccess(
+            `Check ${formData.email} for a confirmation link, then sign in.`
+          );
+          setLoading(false);
+        } else if (result.success) {
           const redirectTo = result.data?.redirectTo || "/home";
           try {
             await router.push(redirectTo);
@@ -111,6 +123,33 @@ export default function AuthPage() {
       clearTimeout(authTimeout);
       console.error("[AUTH] Unexpected error:", err);
       setError("An unexpected error occurred");
+      setLoading(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    setError("");
+    setSuccess("");
+    const email = formData.email.trim();
+    if (!email) {
+      setError("Enter your email address first");
+      return;
+    }
+    setLoading(true);
+    try {
+      const result = await window.api.requestPasswordReset(email);
+      if (result.success) {
+        setSuccess(
+          `If an account exists for ${email}, a password reset link is on its way.`
+        );
+      } else {
+        setError(
+          getDisplayError(result.error || "Could not send the reset link")
+        );
+      }
+    } catch {
+      setError("Could not send the reset link");
+    } finally {
       setLoading(false);
     }
   };
@@ -258,6 +297,19 @@ export default function AuthPage() {
               }
               placeholder="••••••••"
             />
+          )}
+
+          {isLogin && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={handleForgotPassword}
+                disabled={loading}
+                className="text-xs text-blue-400 hover:text-blue-300 font-medium transition-colors disabled:opacity-50"
+              >
+                Forgot password?
+              </button>
+            </div>
           )}
 
           <Button
