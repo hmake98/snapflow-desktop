@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Connector } from "../../types";
 import { Button } from "../ui/Button";
+import { useFeatureFlags } from "../../hooks/useFeatureFlags";
+import { GitHubTokenInput } from "./GitHubTokenInput";
 
 interface GitHubRepo {
   id: number;
@@ -11,7 +13,7 @@ interface GitHubRepo {
   };
 }
 
-type OAuthStage = "idle" | "waiting" | "selecting" | "saving";
+type OAuthStage = "idle" | "waiting" | "token" | "selecting" | "saving";
 
 interface PendingGitHubAuth {
   user: { login: string; name?: string; avatar_url?: string } | null;
@@ -22,7 +24,20 @@ interface PendingGitHubAuth {
   connectorName: string;
   stage: OAuthStage;
   error: string;
+  /** The device-flow code the user enters on GitHub. */
+  userCode?: string;
 }
+
+const emptyAuth = (stage: OAuthStage): PendingGitHubAuth => ({
+  user: null,
+  repos: [],
+  selectedRepoId: 0,
+  selectedRepoName: "",
+  selectedRepoFullName: "",
+  connectorName: "",
+  stage,
+  error: "",
+});
 
 export function GitHubConnectorManager() {
   const [connectors, setConnectors] = useState<Connector[]>([]);
@@ -32,6 +47,7 @@ export function GitHubConnectorManager() {
     null
   );
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const { githubSignIn: canSignIn } = useFeatureFlags();
 
   useEffect(() => {
     getWorkspace();
@@ -92,19 +108,14 @@ export function GitHubConnectorManager() {
   };
 
   const handleStartOAuth = async () => {
-    setPendingAuth({
-      user: null,
-      repos: [],
-      selectedRepoId: 0,
-      selectedRepoName: "",
-      selectedRepoFullName: "",
-      connectorName: "",
-      stage: "waiting",
-      error: "",
-    });
+    setPendingAuth(emptyAuth("waiting"));
     try {
       const result = await window.api.githubSignIn();
-      if (!result.success) {
+      if (result.success) {
+        setPendingAuth((prev) =>
+          prev ? { ...prev, userCode: result.data?.userCode } : null
+        );
+      } else {
         setPendingAuth((prev) =>
           prev
             ? {
@@ -193,16 +204,6 @@ export function GitHubConnectorManager() {
     if (!pendingAuth?.selectedRepoId) return;
     setPendingAuth((prev) => (prev ? { ...prev, stage: "saving" } : null));
     try {
-      let accessToken = "";
-      try {
-        const tokenResult = await window.api.getGitHubAccessToken?.();
-        if (tokenResult?.success && tokenResult?.accessToken) {
-          accessToken = tokenResult.accessToken;
-        }
-      } catch (error) {
-        console.error("Failed to get GitHub access token", error);
-      }
-
       const [owner, repo] = pendingAuth.selectedRepoFullName.split("/");
       const connectorName =
         pendingAuth.connectorName ||
@@ -212,7 +213,7 @@ export function GitHubConnectorManager() {
         name: connectorName,
         type: "github",
         enabled: true,
-        config: { accessToken, owner, repo },
+        config: { owner, repo },
       });
 
       if (result.success) {
@@ -397,14 +398,30 @@ export function GitHubConnectorManager() {
             <div>
               <p className="text-sm font-medium text-gray-300">Not connected</p>
               <p className="text-xs text-gray-500 mt-0.5">
-                Sign in with GitHub to sync issues to a repository
+                Connect GitHub to sync issues to a repository
               </p>
             </div>
           </div>
-          <Button onClick={handleStartOAuth} variant="primary" size="sm">
-            Connect GitHub
+          <Button
+            onClick={() => setPendingAuth(emptyAuth("token"))}
+            variant={canSignIn ? "ghost" : "primary"}
+            size="sm"
+          >
+            Use a token
           </Button>
+          {canSignIn && (
+            <Button onClick={handleStartOAuth} variant="primary" size="sm">
+              Connect GitHub
+            </Button>
+          )}
         </div>
+      )}
+
+      {pendingAuth?.stage === "token" && (
+        <GitHubTokenInput
+          onConnected={handleOAuthSuccess}
+          onCancel={() => setPendingAuth(null)}
+        />
       )}
 
       {/* OAuth: sign-in failed before anything could be selected */}
@@ -418,7 +435,15 @@ export function GitHubConnectorManager() {
           >
             Dismiss
           </Button>
-          <Button onClick={handleStartOAuth} variant="primary" size="sm">
+          <Button
+            onClick={
+              canSignIn
+                ? handleStartOAuth
+                : () => setPendingAuth(emptyAuth("token"))
+            }
+            variant="primary"
+            size="sm"
+          >
             Try again
           </Button>
         </div>
@@ -433,7 +458,17 @@ export function GitHubConnectorManager() {
               Waiting for GitHub…
             </p>
             <p className="text-xs text-gray-500 mt-0.5">
-              Complete the authorization in your browser window
+              {pendingAuth.userCode ? (
+                <>
+                  Enter{" "}
+                  <span className="font-mono text-gray-200">
+                    {pendingAuth.userCode}
+                  </span>{" "}
+                  on the GitHub page that opened in your browser
+                </>
+              ) : (
+                "Opening GitHub in your browser…"
+              )}
             </p>
           </div>
           <Button

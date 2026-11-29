@@ -10,15 +10,14 @@ import { activateWorkspace } from "../utils/active-workspace";
 
 import "../styles/globals.css";
 
-// Overlay/utility routes that don't need auth checks.
+// Overlay/utility routes that skip the startup checks.
 // Checked synchronously so these windows never flash the splash screen.
 // IMPORTANT: every route that runs in its own BrowserWindow (not the main
-// window) MUST be listed here so it skips the auth-check/splash-screen flow.
+// window) MUST be listed here so it skips the startup/splash-screen flow.
 const OVERLAY_ROUTES = [
   "/area-capture",
   "/window-capture",
   "/session-hud",
-  "/auth",
   "/500",
 ];
 
@@ -36,7 +35,7 @@ function MyApp({ Component, pageProps }: AppProps) {
   const isOverlay = OVERLAY_ROUTES.some((r) => router.pathname.includes(r));
   const [authChecked, setAuthChecked] = React.useState(isOverlay);
   const [hasInitialized, setHasInitialized] = React.useState(isOverlay);
-  const { setUser, resetStore } = useStore();
+  const { setUser } = useStore();
 
   // Notify main process of route changes so tray can enable/disable capture actions
   useEffect(() => {
@@ -44,21 +43,12 @@ function MyApp({ Component, pageProps }: AppProps) {
   }, [router.pathname]);
 
   useEffect(() => {
-    // Setup OAuth callback listener
     const unsubscribeNavigate = window.api.onNavigate((route: string) => {
       router.push(route);
     });
 
-    // Session expiry — wipe all state and redirect to login so the next user
-    // starts with a completely clean store instead of stale data.
-    const unsubscribeExpired = window.api.onSessionExpired?.(() => {
-      resetStore();
-      router.push("/auth");
-    });
-
     return () => {
       unsubscribeNavigate();
-      unsubscribeExpired?.();
     };
   }, []);
 
@@ -69,75 +59,34 @@ function MyApp({ Component, pageProps }: AppProps) {
     }
 
     const checkAuth = async () => {
-      // Pages that don't require auth checks (includes overlay windows for capture)
       const publicRoutes = [
-        "/auth",
         "/500",
         "/area-capture",
         "/window-capture",
         "/session-hud",
       ];
-      // Auth required, but skip onboarding check
-      const semiProtectedRoutes = ["/join-workspace", "/reset-password"];
 
       const accountChanged = watchAccount();
 
       try {
-        // Wait for session initialization to complete (max 5 seconds)
+        // The main process creates the local profile at startup; wait for it
+        // (max 5 seconds).
         let isInitialized = false;
-        let attempts = 0;
-        const maxAttempts = 50; // 50 * 100ms = 5 seconds
-
-        while (!isInitialized && attempts < maxAttempts) {
+        for (let attempts = 0; attempts < 50; attempts++) {
           const initResult = await window.api.isSessionInitialized();
           if (initResult.success && initResult.data) {
             isInitialized = true;
             break;
           }
-          attempts++;
-          if (attempts < maxAttempts) {
-            await new Promise((resolve) => setTimeout(resolve, 100));
-          }
+          await new Promise((resolve) => setTimeout(resolve, 100));
         }
-
         if (!isInitialized) {
           console.warn(
-            "[App] Session initialization timeout after 5 seconds, proceeding anyway"
+            "[App] Profile not ready after 5 seconds, proceeding anyway"
           );
         }
 
-        // Check if user is authenticated
-        const userResult = await window.api.getUser();
-        const isAuthenticated = userResult.success && userResult.data;
-
-        // If user IS authenticated but on auth page, redirect to home/onboarding
-        if (isAuthenticated && router.pathname === "/auth") {
-          const onboardingResult = await window.api.getOnboardingStatus();
-          if (onboardingResult.success && !onboardingResult.data?.isComplete) {
-            await router.push("/onboarding");
-          } else {
-            await router.push("/home");
-          }
-          return;
-        }
-
-        // Skip further auth checks for public routes
         if (publicRoutes.includes(router.pathname)) {
-          setAuthChecked(true);
-          setHasInitialized(true);
-          return;
-        }
-
-        // User is NOT authenticated on protected route, redirect to auth
-        if (!isAuthenticated) {
-          await router.push("/auth");
-          setAuthChecked(true);
-          setHasInitialized(true);
-          return;
-        }
-
-        // User is authenticated on semi-protected route, skip onboarding check
-        if (semiProtectedRoutes.includes(router.pathname)) {
           setAuthChecked(true);
           setHasInitialized(true);
           return;
@@ -146,10 +95,7 @@ function MyApp({ Component, pageProps }: AppProps) {
         // Requested now so that it and the onboarding check wait side by side
         const workspacesRequest = window.api.getUserWorkspaces();
 
-        // User is authenticated, check onboarding status for non-auth, non-semi-protected routes
-        if (
-          !["/onboarding", ...semiProtectedRoutes].includes(router.pathname)
-        ) {
+        if (router.pathname !== "/onboarding") {
           const onboardingResult = await window.api.getOnboardingStatus();
 
           if (
@@ -157,7 +103,6 @@ function MyApp({ Component, pageProps }: AppProps) {
             onboardingResult.success &&
             !onboardingResult.data?.isComplete
           ) {
-            // Onboarding incomplete, redirect to onboarding
             await router.push("/onboarding");
             setAuthChecked(true);
             setHasInitialized(true);
@@ -166,8 +111,7 @@ function MyApp({ Component, pageProps }: AppProps) {
         }
 
         // ── Load user context into store atomically ────────────────────────
-        // This ensures the Zustand store is populated as soon as auth is
-        // confirmed — pages no longer need to re-fetch the user themselves.
+        // Pages no longer need to re-fetch the user themselves.
         try {
           const [freshUser, workspacesResult] = await Promise.all([
             window.api.getUser(),
@@ -191,7 +135,7 @@ function MyApp({ Component, pageProps }: AppProps) {
         setAuthChecked(true);
         setHasInitialized(true);
       } catch (err) {
-        console.error("Auth check error:", err);
+        console.error("Startup check error:", err);
         setAuthChecked(true);
         setHasInitialized(true);
       }

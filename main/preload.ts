@@ -30,37 +30,17 @@ const handler = {
 
 // Expose API methods
 const api = {
-  // User methods
-  createUser: (name: string, email: string, password: string) =>
-    ipcRenderer.invoke("user:create", { name, email, password }),
-  loginUser: (email: string, password: string) =>
-    ipcRenderer.invoke("user:login", { email, password }),
-  requestPasswordReset: (email: string) =>
-    ipcRenderer.invoke("user:request-password-reset", { email }),
-  setNewPassword: (password: string) =>
-    ipcRenderer.invoke("user:set-new-password", { password }),
+  // Profile methods — the local person using SnapFlow; there is no sign-in
   getUser: () => ipcRenderer.invoke("user:get"),
-  updateUser: (userId: string, updates: { name?: string; email?: string }) =>
-    ipcRenderer.invoke("user:update", { userId, updates }),
+  updateUser: (_userId: string, updates: { name?: string; email?: string }) =>
+    ipcRenderer.invoke("user:update", { updates }),
   uploadAvatar: (
-    userId: string,
+    _userId: string,
     fileData: number[],
     mimeType: string,
-    extension: string
-  ) =>
-    ipcRenderer.invoke("user:upload-avatar", {
-      userId,
-      fileData,
-      mimeType,
-      extension,
-    }),
-  removeAvatar: (userId: string) =>
-    ipcRenderer.invoke("user:remove-avatar", { userId }),
-  logout: () => ipcRenderer.invoke("user:logout"),
-  githubUserSignIn: () => ipcRenderer.invoke("user:github-signin"),
-  getSessionExpiry: () => ipcRenderer.invoke("user:get-session-expiry"),
-  isSessionExpiringSoon: (minutesBuffer?: number) =>
-    ipcRenderer.invoke("user:is-session-expiring-soon", { minutesBuffer }),
+    _extension: string
+  ) => ipcRenderer.invoke("user:upload-avatar", { fileData, mimeType }),
+  removeAvatar: (_userId: string) => ipcRenderer.invoke("user:remove-avatar"),
   isSessionInitialized: () => ipcRenderer.invoke("session:is-initialized"),
 
   // Tenant methods
@@ -83,32 +63,6 @@ const api = {
   deleteWorkspace: (workspaceId: string) =>
     ipcRenderer.invoke("workspace:delete", { workspaceId }),
   getUserWorkspaces: () => ipcRenderer.invoke("workspace:get-user-workspaces"),
-  getWorkspaceInfo: (workspaceId: string) =>
-    ipcRenderer.invoke("workspace:get-info", { workspaceId }),
-  joinWorkspace: (workspaceId: string, role: string) =>
-    ipcRenderer.invoke("workspace:join", { workspaceId, role }),
-  inviteTeamMember: (
-    workspaceId: string,
-    email: string,
-    role: "admin" | "member"
-  ) =>
-    ipcRenderer.invoke("workspace-member:invite", { workspaceId, email, role }),
-  listWorkspaceMembers: (workspaceId: string) =>
-    ipcRenderer.invoke("workspace-member:list", { workspaceId }),
-  listWorkspaceMembersWithUsers: (workspaceId: string) =>
-    ipcRenderer.invoke("workspace-member:list-with-users", { workspaceId }),
-  removeWorkspaceMember: (workspaceId: string, userId: string) =>
-    ipcRenderer.invoke("workspace-member:remove", { workspaceId, userId }),
-  updateMemberRole: (
-    workspaceId: string,
-    userId: string,
-    role: "admin" | "member"
-  ) =>
-    ipcRenderer.invoke("workspace-member:update-role", {
-      workspaceId,
-      userId,
-      role,
-    }),
 
   // Onboarding
   getOnboardingStatus: () => ipcRenderer.invoke("onboarding:get-status"),
@@ -232,13 +186,17 @@ const api = {
   getZohoPortals: () => ipcRenderer.invoke("connector:get-zoho-portals"),
   getZohoProjects: (portalId: string) =>
     ipcRenderer.invoke("connector:get-zoho-projects", { portalId }),
-  getZohoAccessToken: () => ipcRenderer.invoke("connector:get-zoho-token"),
+  getZohoApp: () => ipcRenderer.invoke("connector:get-zoho-app"),
+  setZohoApp: (clientId: string, clientSecret: string) =>
+    ipcRenderer.invoke("connector:set-zoho-app", { clientId, clientSecret }),
+  clearZohoApp: () => ipcRenderer.invoke("connector:clear-zoho-app"),
 
-  // GitHub OAuth methods
+  // GitHub connector sign-in: device flow, or a token the user pastes
   githubSignIn: () => ipcRenderer.invoke("connector:github-signin"),
+  githubUseToken: (token: string) =>
+    ipcRenderer.invoke("connector:github-use-token", { token }),
   getGitHubRepositories: () => ipcRenderer.invoke("connector:get-github-repos"),
   getGitHubUser: () => ipcRenderer.invoke("connector:get-github-user"),
-  getGitHubAccessToken: () => ipcRenderer.invoke("connector:get-github-token"),
 
   // Sync methods - GitHub
   syncIssue: (issueId: string, connectorId: string) =>
@@ -253,21 +211,6 @@ const api = {
   // Sync methods - Zoho
   syncIssueToZoho: (issueId: string, connectorId: string) =>
     ipcRenderer.invoke("sync:issue-zoho", { issueId, connectorId }),
-
-  // Sync methods - Cloud (Supabase)
-  syncToCloud: (userId: string, workspaceId?: string) =>
-    ipcRenderer.invoke("sync:to-cloud", { userId, workspaceId }),
-  syncFromCloud: (userId: string, workspaceId?: string) =>
-    ipcRenderer.invoke("sync:from-cloud", { userId, workspaceId }),
-  fullSync: (userId: string, workspaceId?: string) =>
-    ipcRenderer.invoke("sync:full", { userId, workspaceId }),
-  getSyncHistory: (userId: string) =>
-    ipcRenderer.invoke("sync:get-history", { userId }),
-
-  // Settings methods
-  getAutoSync: () => ipcRenderer.invoke("settings:get-auto-sync"),
-  setAutoSync: (enabled: boolean) =>
-    ipcRenderer.invoke("settings:set-auto-sync", { enabled }),
 
   // File access
   readImageFile: (filePath: string) =>
@@ -400,12 +343,6 @@ const api = {
     ipcRenderer.on("zoho-oauth-success", subscription);
     return () => ipcRenderer.removeListener("zoho-oauth-success", subscription);
   },
-  onUserOAuthError: (callback: (error: string) => void): (() => void) => {
-    const subscription = (_event: IpcRendererEvent, error: string) =>
-      callback(error);
-    ipcRenderer.on("user-oauth-error", subscription);
-    return () => ipcRenderer.removeListener("user-oauth-error", subscription);
-  },
   onZohoOAuthError: (callback: (error: string) => void): (() => void) => {
     const subscription = (_event: IpcRendererEvent, error: string) =>
       callback(error);
@@ -423,50 +360,6 @@ const api = {
       callback(error);
     ipcRenderer.on("github-oauth-error", subscription);
     return () => ipcRenderer.removeListener("github-oauth-error", subscription);
-  },
-
-  onSessionExpiringSoon: (
-    callback: (expiresAt: number) => void
-  ): (() => void) => {
-    const subscription = (_event: IpcRendererEvent, expiresAt: number) =>
-      callback(expiresAt);
-    ipcRenderer.on("session-expiring-soon", subscription);
-    return () =>
-      ipcRenderer.removeListener("session-expiring-soon", subscription);
-  },
-
-  onSessionExpired: (callback: () => void): (() => void) => {
-    const subscription = () => callback();
-    ipcRenderer.on("session-expired", subscription);
-    return () => ipcRenderer.removeListener("session-expired", subscription);
-  },
-
-  onAutoSyncCompleted: (
-    callback: (data: { userId: string; syncedCount: number }) => void
-  ): (() => void) => {
-    const subscription = (
-      _event: IpcRendererEvent,
-      data: { userId: string; syncedCount: number }
-    ) => callback(data);
-    ipcRenderer.on("auto-sync-completed", subscription);
-    return () =>
-      ipcRenderer.removeListener("auto-sync-completed", subscription);
-  },
-
-  onCloudSyncProgress: (
-    callback: (data: {
-      phase: "start" | "progress" | "complete";
-      current?: number;
-      total?: number;
-      syncedCount?: number;
-      failedCount?: number;
-    }) => void
-  ): (() => void) => {
-    const subscription = (_event: IpcRendererEvent, data: any) =>
-      callback(data);
-    ipcRenderer.on("sync:from-cloud:progress", subscription);
-    return () =>
-      ipcRenderer.removeListener("sync:from-cloud:progress", subscription);
   },
 
   // Display change events — fired automatically when monitors connect/disconnect

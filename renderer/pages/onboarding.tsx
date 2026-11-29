@@ -7,7 +7,7 @@ import { Button } from "../components/ui/Button";
 import { Input } from "../components/ui/Input";
 import { Badge } from "../components/ui/Badge";
 import { useFeatureFlags } from "../hooks/useFeatureFlags";
-import { ZohoUnavailable } from "../components/ui/ZohoUnavailable";
+import { GitHubTokenInput, ZohoAppForm } from "../components/settings";
 import { Skeleton } from "../components/ui/Skeleton";
 
 function slugify(text: string): string {
@@ -20,7 +20,8 @@ function slugify(text: string): string {
 }
 
 export default function OnboardingPage() {
-  const { zoho: zohoAvailable } = useFeatureFlags();
+  const { zoho: zohoAvailable, githubSignIn: canSignInToGitHub } =
+    useFeatureFlags();
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -44,7 +45,7 @@ export default function OnboardingPage() {
 
   // Step 4: Connectors
   // GitHub OAuth state
-  type GitHubOAuthStage = "idle" | "waiting" | "selecting" | "saving";
+  type GitHubOAuthStage = "idle" | "waiting" | "token" | "selecting" | "saving";
   interface GitHubRepo {
     id: number;
     name: string;
@@ -58,6 +59,7 @@ export default function OnboardingPage() {
   }
   const [githubOAuthStage, setGitHubOAuthStage] =
     useState<GitHubOAuthStage>("idle");
+  const [githubUserCode, setGitHubUserCode] = useState("");
   const [_githubUser, setGitHubUser] = useState<GitHubUser | null>(null);
   const [githubRepos, setGitHubRepos] = useState<GitHubRepo[]>([]);
   const [githubSelectedRepoId, setGitHubSelectedRepoId] = useState(0);
@@ -176,31 +178,32 @@ export default function OnboardingPage() {
     return unsubscribe;
   }, []);
 
-  // Listen for GitHub OAuth success
-  useEffect(() => {
-    const unsubscribe = window.api.onGitHubOAuthSuccess(async () => {
-      try {
-        const userResult = await window.api.getGitHubUser();
-        const reposResult = await window.api.getGitHubRepositories();
+  // Once GitHub accepts a sign-in or token, list the account's repositories
+  async function loadGitHubAccount() {
+    try {
+      const userResult = await window.api.getGitHubUser();
+      const reposResult = await window.api.getGitHubRepositories();
 
-        if (userResult.success && reposResult.success) {
-          setGitHubUser(userResult.data || null);
-          setGitHubRepos(reposResult.data || []);
-          setGitHubOAuthStage("selecting");
-          setGitHubOAuthError("");
-        } else {
-          setGitHubOAuthError(
-            userResult.error || reposResult.error || "Failed to fetch data"
-          );
-          setGitHubOAuthStage("idle");
-        }
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : "Unknown error";
-        setGitHubOAuthError(msg);
+      if (userResult.success && reposResult.success) {
+        setGitHubUser(userResult.data || null);
+        setGitHubRepos(reposResult.data || []);
+        setGitHubOAuthStage("selecting");
+        setGitHubOAuthError("");
+      } else {
+        setGitHubOAuthError(
+          userResult.error || reposResult.error || "Failed to fetch data"
+        );
         setGitHubOAuthStage("idle");
       }
-    });
-    return unsubscribe;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "Unknown error";
+      setGitHubOAuthError(msg);
+      setGitHubOAuthStage("idle");
+    }
+  }
+
+  useEffect(() => {
+    return window.api.onGitHubOAuthSuccess(loadGitHubAccount);
   }, []);
 
   // Listen for GitHub OAuth error
@@ -299,10 +302,13 @@ export default function OnboardingPage() {
   async function handleGitHubSignIn() {
     setGitHubOAuthStage("waiting");
     setGitHubOAuthError("");
+    setGitHubUserCode("");
 
     try {
       const result = await window.api.githubSignIn();
-      if (!result.success) {
+      if (result.success) {
+        setGitHubUserCode(result.data?.userCode ?? "");
+      } else {
         setGitHubOAuthError(result.error || "Failed to start OAuth");
         setGitHubOAuthStage("idle");
       }
@@ -407,17 +413,6 @@ export default function OnboardingPage() {
     setGitHubOAuthError("");
 
     try {
-      // Get the access token from the main process (fallback to empty if not available)
-      let accessToken = "";
-      try {
-        const tokenResult = await window.api.getGitHubAccessToken?.();
-        if (tokenResult?.success && tokenResult?.accessToken) {
-          accessToken = tokenResult.accessToken;
-        }
-      } catch (_tokenError) {
-        // Continue anyway - the token will be applied from pendingGitHubTokens in the IPC handler
-      }
-
       const [owner, repo] = githubSelectedRepoFullName.split("/");
       const connectorName =
         githubConnectorName || `GitHub (${githubSelectedRepoFullName})`;
@@ -426,11 +421,7 @@ export default function OnboardingPage() {
         name: connectorName,
         type: "github",
         enabled: true,
-        config: {
-          accessToken,
-          owner,
-          repo,
-        },
+        config: { owner, repo },
       });
 
       if (!result.success) {
@@ -466,21 +457,6 @@ export default function OnboardingPage() {
     setZohoOAuthError("");
 
     try {
-      // Get the Zoho tokens from the main process (fallback to empty if not available)
-      let accessToken = "";
-      let refreshToken = "";
-      let apiDomain = "";
-      try {
-        const tokenResult = await window.api.getZohoAccessToken?.();
-        if (tokenResult?.success) {
-          accessToken = tokenResult.accessToken || "";
-          refreshToken = tokenResult.refreshToken || "";
-          apiDomain = tokenResult.apiDomain || "";
-        }
-      } catch (_tokenError) {
-        // Continue anyway - the tokens will be applied from pendingZohoTokens in the IPC handler
-      }
-
       const connectorName =
         zohoConnectorName ||
         `Zoho (${zohoSelectedPortalName} / ${zohoSelectedProjectName})`;
@@ -490,13 +466,8 @@ export default function OnboardingPage() {
         type: "zoho",
         enabled: true,
         config: {
-          accessToken,
-          refreshToken,
-          clientId: "",
-          clientSecret: "",
           portalId: zohoSelectedPortalId,
           projectId: zohoSelectedProjectId,
-          apiDomain,
         },
       });
 
@@ -807,22 +778,38 @@ export default function OnboardingPage() {
                 ) : githubOAuthStage === "idle" ? (
                   <div className="space-y-3">
                     <p className="text-caption">
-                      Sign in with GitHub to connect a repository.
+                      Sign in with GitHub, or paste a token, to connect a
+                      repository.
                     </p>
                     {githubOAuthError && (
                       <p className="text-xs text-red-300 bg-red-500/10 border border-red-500/25 rounded-md px-2 py-1.5">
                         {githubOAuthError}
                       </p>
                     )}
+                    {canSignInToGitHub && (
+                      <Button
+                        onClick={handleGitHubSignIn}
+                        variant="primary"
+                        size="sm"
+                        fullWidth
+                      >
+                        Sign in with GitHub
+                      </Button>
+                    )}
                     <Button
-                      onClick={handleGitHubSignIn}
-                      variant="primary"
+                      onClick={() => setGitHubOAuthStage("token")}
+                      variant={canSignInToGitHub ? "ghost" : "primary"}
                       size="sm"
                       fullWidth
                     >
-                      Sign in with GitHub
+                      Use a token
                     </Button>
                   </div>
+                ) : githubOAuthStage === "token" ? (
+                  <GitHubTokenInput
+                    onConnected={loadGitHubAccount}
+                    onCancel={handleGitHubCancelOAuth}
+                  />
                 ) : githubOAuthStage === "waiting" ? (
                   <div className="flex flex-col items-center gap-3 py-2">
                     <div className="w-5 h-5 border-2 border-blue-500/20 border-t-blue-500 rounded-full animate-spin" />
@@ -831,7 +818,17 @@ export default function OnboardingPage() {
                         Authorizing…
                       </p>
                       <p className="text-caption mt-0.5">
-                        Complete authorization in your browser
+                        {githubUserCode ? (
+                          <>
+                            Enter{" "}
+                            <span className="font-mono text-gray-200">
+                              {githubUserCode}
+                            </span>{" "}
+                            on the GitHub page in your browser
+                          </>
+                        ) : (
+                          "Opening GitHub in your browser…"
+                        )}
                       </p>
                     </div>
                     <Button
@@ -918,16 +915,7 @@ export default function OnboardingPage() {
                     {zohoSelectedPortalName} / {zohoSelectedProjectName}
                   </p>
                 ) : !zohoAvailable ? (
-                  <div className="space-y-3">
-                    <p className="text-caption">
-                      Sign in with Zoho to connect a project.
-                    </p>
-                    <ZohoUnavailable className="flex w-full">
-                      <Button variant="primary" size="sm" fullWidth disabled>
-                        Sign in with Zoho
-                      </Button>
-                    </ZohoUnavailable>
-                  </div>
+                  <ZohoAppForm />
                 ) : zohoOAuthStage === "idle" ? (
                   <div className="space-y-3">
                     <p className="text-caption">

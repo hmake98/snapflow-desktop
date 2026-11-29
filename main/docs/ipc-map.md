@@ -1,6 +1,6 @@
 # IPC map — `main/main.ts`
 
-118 IPC channels across 21 namespaces (renamed from `background.ts`; verify this count against `grep -c 'ipcMain\.handle(' main/main.ts` if it's been a while — it drifts as features land). **Use this instead of reading `main.ts`.** Once you find the channel by name, `grep -n "namespace:action" main/main.ts` lands you on the exact handler.
+99 IPC channels across 19 namespaces (renamed from `background.ts`; verify this count against `grep -c 'ipcMain\.handle(' main/main.ts` if it's been a while — it drifts as features land). **Use this instead of reading `main.ts`.** Once you find the channel by name, `grep -n "namespace:action" main/main.ts` lands you on the exact handler.
 
 ## Conventions
 
@@ -66,16 +66,20 @@
 
 ### `connector:*` — GitHub + Zoho connector config (`main/services/connectors.ts`, `github.ts`, `zoho.ts`)
 
+Tokens never cross to the renderer: `connector:list`, `connector:add` and `connector:update` return configs without them.
+
 - `connector:add`
+- `connector:clear-zoho-app` — removes the saved Zoho app details
 - `connector:delete`
 - `connector:get-github-repos`
-- `connector:get-github-token`
 - `connector:get-github-user`
+- `connector:get-zoho-app` — the user's own Zoho app: whether it is set, and its client ID
 - `connector:get-zoho-portals`
 - `connector:get-zoho-projects`
-- `connector:get-zoho-token`
-- `connector:github-signin`
+- `connector:github-signin` — starts the device flow; returns the code the user enters
+- `connector:github-use-token` — a pasted personal access token
 - `connector:list`
+- `connector:set-zoho-app`
 - `connector:update`
 - `connector:validate-github`
 - `connector:validate-zoho`
@@ -102,7 +106,7 @@
 - `issue:list`
 - `issue:update`
 
-### `onboarding:*` — Onboarding progress (`main/services/onboarding.ts`)
+### `onboarding:*` — Onboarding progress, kept on the computer (`main/services/onboarding.ts`)
 
 - `onboarding:complete`
 - `onboarding:get-status`
@@ -112,26 +116,19 @@
 
 - `session:discard`
 - `session:get-pending`
-- `session:is-initialized`
+- `session:is-initialized` — the local profile is ready (`main/services/profile.ts`)
 - `session:save-snap`
 - `session:stop`
 - `session:take-screenshot`
 
-### `settings:*` — Auto-sync toggle (`main/services/settings.ts`)
+### `sync:*` — Send a snap to a tracker (`main/services/tracker-sync.ts`)
 
-- `settings:get-auto-sync`
-- `settings:set-auto-sync`
+There is no cloud sync (ADR-0007).
 
-### `sync:*` — Cloud sync (`main/services/sync.ts`)
-
-- `sync:from-cloud`
-- `sync:full`
-- `sync:get-history`
 - `sync:issue`
 - `sync:issue-zoho`
-- `sync:to-cloud`
 
-### `tenant:*` — Tenants (`main/services/tenant.ts`)
+### `tenant:*` — Tenants, kept on the computer (`main/services/tenant.ts`)
 
 - `tenant:create`
 - `tenant:get`
@@ -145,22 +142,12 @@
 - `update:get-info`
 - `update:install`
 
-### `user:*` — Auth (`main/services/auth.ts`)
+### `user:*` — The local profile (`main/services/profile.ts`); there is no sign-in
 
-- `user:create`
 - `user:get`
-- `user:get-session-expiry`
-- `user:github-signin`
-- `user:is-session-expiring-soon`
-- `user:login`
-- `user:logout`
 - `user:remove-avatar`
-- `user:request-password-reset`
-- `user:set-new-password`
 - `user:update`
 - `user:upload-avatar`
-
-No `user:google-signin` channel exists — Google login isn't wired into the app despite CSP/deep-link leftovers; see `main/CLAUDE.md` § Auth + session.
 
 ### `util:*` — Misc (`main/utils/external-links.ts`)
 
@@ -175,25 +162,17 @@ No `user:google-signin` channel exists — Google login isn't wired into the app
 - `window:maximize`
 - `window:minimize`
 
-### `workspace:*` — Workspaces (`main/services/workspace.ts`)
+### `workspace:*` — Workspaces, kept on the computer (`main/services/workspace.ts`)
 
 - `workspace:create`
 - `workspace:delete`
 - `workspace:get-active`
-- `workspace:get-info`
 - `workspace:get-user-workspaces`
-- `workspace:join`
 - `workspace:list`
 - `workspace:set-active`
 - `workspace:update`
 
-### `workspace-member:*` — Workspace members + invites (`main/services/workspace.ts`)
-
-- `workspace-member:invite`
-- `workspace-member:list`
-- `workspace-member:list-with-users`
-- `workspace-member:remove`
-- `workspace-member:update-role`
+Members and invites (`workspace-member:*`, `workspace:join`, `workspace:get-info`) were removed with the server; a team backend brings them back.
 
 ## Finding a handler quickly
 

@@ -2,10 +2,16 @@ import axios from "axios";
 import { createHash } from "crypto";
 import fs from "fs/promises";
 import path from "path";
-import { getSupabase } from "../utils/supabase";
 import { storageManager } from "../utils/storage";
 import log from "electron-log";
 import { customAlphabet } from "nanoid";
+import { localStores } from "../data/local-stores";
+import { connectorSecrets } from "../data/tracker-apps";
+import type {
+  ConnectorSecrets,
+  ConnectorSecretStore,
+  DataStores,
+} from "../data/stores";
 import { isZohoAccountsServer, zohoService } from "./zoho";
 import type {
   Connector,
@@ -33,16 +39,21 @@ export interface TrackerSnap {
   title: string;
   description?: string;
   filePath: string;
-  cloudFileUrl?: string;
   syncedTo?: TrackerLink[];
   tags?: string[];
   sessionData?: {
     duration: number;
     screenshotCount: number;
     eventCount: number;
-    cloudScreenshotUrls?: string[];
     screenshotPaths?: string[];
   };
+}
+
+/** The local image files a tracker record should carry. */
+function screenshotFiles(issue: TrackerSnap): string[] {
+  const session = (issue.sessionData?.screenshotPaths ?? []).filter(Boolean);
+  if (session.length > 0) return session;
+  return issue.filePath ? [issue.filePath] : [];
 }
 
 /** The snap's text and tags as they were before a local edit */
@@ -58,6 +69,8 @@ export interface TrackerUpdate {
   /** Fields left as they are on the tracker */
   kept: Array<"title" | "description">;
   unconfirmed: Array<"title" | "description">;
+  /** Screenshots that could not be added to the tracker */
+  notUploaded?: string[];
 }
 
 function fingerprintOf(text: string | null | undefined): string {
@@ -67,6 +80,12 @@ function fingerprintOf(text: string | null | undefined): string {
 
 export function keptNotice(name: string, kept: TrackerUpdate["kept"]) {
   return `${name} ${kept.join(" and ")} left unchanged, as it may have been edited there`;
+}
+
+export function notUploadedNotice(name: string, files: string[]) {
+  return files
+    .map((file) => `Screenshot not uploaded to ${name}: ${file}`)
+    .join(". ");
 }
 
 export function unconfirmedNotice(
@@ -84,128 +103,89 @@ function changedFields(issue: TrackerSnap, previous: PreviousSnapText) {
   };
 }
 
+const TOKEN_FIELDS = ["accessToken", "refreshToken"] as const;
+
+function splitSecrets(config: Connector["config"]): {
+  config: Connector["config"];
+  secrets: ConnectorSecrets;
+} {
+  const rest = { ...(config as unknown as Record<string, unknown>) };
+  const secrets: ConnectorSecrets = {};
+  for (const field of TOKEN_FIELDS) {
+    const value = rest[field];
+    if (typeof value === "string" && value) secrets[field] = value;
+    delete rest[field];
+  }
+  // The Zoho app secret lives in the user's tracker app details, not here.
+  delete rest.clientSecret;
+  return { config: rest as unknown as Connector["config"], secrets };
+}
+
+/** What the screens see: the connector without its tokens. */
+export function withoutSecrets(connector: Connector): Connector {
+  return { ...connector, config: splitSecrets(connector.config).config };
+}
+
 export class ConnectorService {
+  constructor(
+    private readonly stores: () => Pick<DataStores, "connectors"> = localStores,
+    private readonly secrets: () => ConnectorSecretStore = connectorSecrets
+  ) {}
+
+  private get records() {
+    return this.stores().connectors;
+  }
+
+  /** The stored record with its tokens, for calls to the tracker. */
+  private withSecrets(connector: Connector): Connector {
+    return {
+      ...connector,
+      config: {
+        ...connector.config,
+        ...this.secrets().get(connector.id),
+      } as Connector["config"],
+    };
+  }
+
   /**
-   * Get all connectors for a workspace (excludes soft-deleted)
+   * Get all connectors for a workspace, newest first, with their tokens.
+   * Screens are given `withoutSecrets` copies.
    */
   async getConnectors(workspaceId: string): Promise<Connector[]> {
-    const supabase = getSupabase();
-    if (!supabase) {
-      log.error("[Connector Service] ✗ Supabase not configured");
-      throw new Error("Supabase not configured");
-    }
-
-    const { data, error } = await supabase
-      .from("connectors")
-      .select("*")
-      .eq("workspace_id", workspaceId)
-      .is("deleted_at", null)
-      .order("created_at", { ascending: false });
-
-    if (error) {
-      log.error("[Connector Service] ✗ Failed to fetch connectors:", error);
-      throw new Error("Failed to fetch connectors");
-    }
-
-    const connectors = (data || []).map((c) => this.mapSupabaseConnector(c));
-    return connectors;
+    return this.records
+      .list()
+      .filter((c) => c.workspaceId === workspaceId)
+      .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))
+      .map((c) => this.withSecrets(c));
   }
 
-  /**
-   * Get connector by ID (excludes soft-deleted)
-   */
   async getConnectorById(id: string): Promise<Connector | null> {
-    const supabase = getSupabase();
-    if (!supabase) {
-      log.warn("[Connector Service] Supabase not configured");
-      return null;
-    }
-
-    const { data, error } = await supabase
-      .from("connectors")
-      .select("*")
-      .eq("id", id)
-      .is("deleted_at", null)
-      .single();
-
-    if (error) {
-      if (error.code === "PGRST116") {
-        return null;
-      }
-      log.error("[Connector Service] ✗ Failed to fetch connector:", error);
-      throw new Error("Failed to fetch connector");
-    }
-
-    return this.mapSupabaseConnector(data);
+    const connector = this.records.get(id);
+    return connector ? this.withSecrets(connector) : null;
   }
 
-  /**
-   * Get enabled connectors of a specific type for a workspace (excludes soft-deleted)
-   */
   async getConnectorsByType(
     workspaceId: string,
     type: "github" | "zoho"
   ): Promise<Connector[]> {
-    const supabase = getSupabase();
-    if (!supabase) {
-      log.error("[Connector Service] ✗ Supabase not configured");
-      throw new Error("Supabase not configured");
-    }
-
-    const { data, error } = await supabase
-      .from("connectors")
-      .select("*")
-      .eq("workspace_id", workspaceId)
-      .eq("type", type)
-      .eq("enabled", true)
-      .is("deleted_at", null)
-      .order("created_at", { ascending: false });
-
-    if (error) {
-      log.error("[Connector Service] ✗ Failed to fetch connectors:", error);
-      throw new Error("Failed to fetch connectors");
-    }
-
-    const connectors = (data || []).map((c) => this.mapSupabaseConnector(c));
-    return connectors;
+    return (await this.getConnectors(workspaceId)).filter(
+      (c) => c.type === type && c.enabled
+    );
   }
 
-  /**
-   * Get GitHub connector by repo (excludes soft-deleted)
-   */
   async getConnectorByRepo(
     workspaceId: string,
     owner: string,
     repo: string
   ): Promise<Connector | null> {
-    const supabase = getSupabase();
-    if (!supabase) {
-      log.error("[Connector Service] ✗ Supabase not configured");
-      throw new Error("Supabase not configured");
-    }
-
-    const { data, error } = await supabase
-      .from("connectors")
-      .select("*")
-      .eq("workspace_id", workspaceId)
-      .eq("type", "github")
-      .filter("config->>owner", "eq", owner)
-      .filter("config->>repo", "eq", repo)
-      .is("deleted_at", null)
-      .single();
-
-    if (error) {
-      if (error.code === "PGRST116") {
-        return null;
-      }
-      log.error(
-        "[Connector Service] ✗ Failed to fetch connector by repo:",
-        error
-      );
-      throw new Error("Failed to fetch connector by repo");
-    }
-
-    return this.mapSupabaseConnector(data);
+    return (
+      (await this.getConnectors(workspaceId)).find((c) => {
+        const config = c.config as GitHubConnectorConfig;
+        return (
+          c.type === "github" && config.owner === owner && config.repo === repo
+        );
+      }) ?? null
+    );
   }
 
   /**
@@ -217,12 +197,9 @@ export class ConnectorService {
     type: "github" | "zoho"
   ): Promise<boolean> {
     const existing = await this.getConnectorsByType(workspaceId, type);
-    return existing.length === 0; // Can add if none exist
+    return existing.length === 0;
   }
 
-  /**
-   * Add a new connector to a workspace
-   */
   async addConnector(
     userId: string,
     workspaceId: string,
@@ -231,139 +208,84 @@ export class ConnectorService {
       "id" | "workspaceId" | "createdBy" | "createdAt" | "updatedAt"
     >
   ): Promise<Connector> {
-    const supabase = getSupabase();
-    if (!supabase) {
-      log.error("[Connector Service] ✗ Supabase not configured");
-      throw new Error("Supabase not configured");
-    }
-
-    // Check if we can add this type of connector
     if (!(await this.canAddConnector(workspaceId, connector.type))) {
-      const msg = `Only 1 ${connector.type} connector allowed per workspace`;
-      log.error("[Connector Service] ✗", msg);
-      throw new Error(msg);
+      throw new Error(
+        `Only 1 ${connector.type} connector allowed per workspace`
+      );
     }
 
-    // For GitHub, check if this repo already exists
-    if (
-      connector.type === "github" &&
-      "config" in connector &&
-      "owner" in connector.config &&
-      "repo" in connector.config
-    ) {
-      const config = connector.config as unknown as {
-        owner: string;
-        repo: string;
-        [key: string]: unknown;
-      };
-      const existing = await this.getConnectorByRepo(
-        workspaceId,
-        config.owner,
-        config.repo
-      );
-      if (existing) {
-        const msg = `Repository ${config.owner}/${config.repo} is already connected`;
-        log.error("[Connector Service] ✗", msg);
-        throw new Error(msg);
+    if (connector.type === "github") {
+      const { owner, repo } = connector.config as GitHubConnectorConfig;
+      if (await this.getConnectorByRepo(workspaceId, owner, repo)) {
+        throw new Error(`Repository ${owner}/${repo} is already connected`);
       }
     }
 
+    const name = connector.name?.trim();
+    if (!name) throw new Error("Connector name is required");
+    if (
+      (await this.getConnectors(workspaceId)).some(
+        (c) => c.name.toLowerCase() === name.toLowerCase()
+      )
+    ) {
+      throw new Error(
+        `A connector named "${name}" already exists in this workspace. Please choose a different name.`
+      );
+    }
+
+    const now = new Date().toISOString();
     const id = `${connector.type}-${Date.now()}-${nanoid()}`;
-    const newConnector = {
+    const { config, secrets } = splitSecrets(connector.config);
+    this.secrets().set(id, secrets);
+    this.records.put({
       id,
-      workspace_id: workspaceId,
-      created_by: userId,
-      name: connector.name,
+      workspaceId,
+      createdBy: userId,
+      name,
       type: connector.type,
       enabled: connector.enabled !== false,
-      config: connector.config,
-    };
-
-    const { data, error } = await supabase
-      .from("connectors")
-      .insert([newConnector])
-      .select()
-      .single();
-
-    if (error) {
-      log.error("[Connector Service] ✗ Failed to add connector:", error);
-
-      // Provide user-friendly error messages for common constraint violations
-      const errorMsg = error.message || "";
-      if (errorMsg.includes("connectors_workspace_id_name_key")) {
-        throw new Error(
-          `A connector named "${connector.name}" already exists in this workspace. Please choose a different name.`
-        );
-      }
-      if (errorMsg.includes("unique constraint")) {
-        throw new Error(
-          "A connector with this name already exists. Please choose a different name."
-        );
-      }
-
-      throw new Error("Failed to add connector");
-    }
-
-    if (!data) {
-      log.error("[Connector Service] ✗ No connector data returned");
-      throw new Error("Failed to add connector");
-    }
-
-    const result = this.mapSupabaseConnector(data);
-    return result;
+      config,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return (await this.getConnectorById(id))!;
   }
 
-  /**
-   * Update a connector
-   */
   async updateConnector(
     id: string,
     updates: Partial<Pick<Connector, "enabled" | "name" | "config">>
   ): Promise<Connector> {
-    const supabase = getSupabase();
-    if (!supabase) {
-      log.error("[Connector Service] ✗ Supabase not configured");
-      throw new Error("Supabase not configured");
+    const existing = this.records.get(id);
+    if (!existing) throw new Error("Connector not found");
+
+    const next: Connector = {
+      ...existing,
+      ...(updates.enabled !== undefined && { enabled: updates.enabled }),
+      ...(updates.name !== undefined && { name: updates.name }),
+      updatedAt: new Date().toISOString(),
+    };
+    if (updates.config) {
+      const { config, secrets } = splitSecrets(updates.config);
+      next.config = { ...existing.config, ...config } as Connector["config"];
+      if (Object.keys(secrets).length > 0) {
+        this.secrets().set(id, { ...this.secrets().get(id), ...secrets });
+      }
     }
-
-    const { data, error } = await supabase
-      .from("connectors")
-      .update(updates)
-      .eq("id", id)
-      .select()
-      .single();
-
-    if (error) {
-      log.error("[Connector Service] ✗ Failed to update connector:", error);
-      throw new Error("Failed to update connector");
-    }
-
-    if (!data) {
-      log.error("[Connector Service] ✗ Connector not found");
-      throw new Error("Connector not found");
-    }
-
-    return this.mapSupabaseConnector(data);
+    this.records.put(next);
+    return this.withSecrets(next);
   }
 
-  /**
-   * Delete a connector (soft delete - sets deleted_at timestamp)
-   */
   async deleteConnector(id: string): Promise<void> {
-    const supabase = getSupabase();
-    if (!supabase) {
-      log.error("[Connector Service] ✗ Supabase not configured");
-      throw new Error("Supabase not configured");
-    }
+    this.records.remove(id);
+    this.secrets().remove(id);
+  }
 
-    const { error } = await supabase
-      .from("connectors")
-      .update({ deleted_at: new Date().toISOString() })
-      .eq("id", id);
-
-    if (error) {
-      log.error("[Connector Service] ✗ Failed to delete connector:", error);
-      throw new Error("Failed to delete connector");
+  /** Remove every connector of a workspace that is being deleted. */
+  async deleteWorkspaceConnectors(workspaceId: string): Promise<void> {
+    for (const connector of this.records.list()) {
+      if (connector.workspaceId === workspaceId) {
+        await this.deleteConnector(connector.id);
+      }
     }
   }
 
@@ -493,24 +415,6 @@ export class ConnectorService {
         "[GitHub] Failed to upload screenshot to repository:",
         error.response?.data || error.message
       );
-
-      // Fallback: Use data URI for small files
-      try {
-        const fileBuffer = await fs.readFile(filePath);
-        const fileName = path.basename(filePath);
-
-        if (fileBuffer.length < 500000) {
-          const mimeType = fileName.endsWith(".png")
-            ? "image/png"
-            : "image/jpeg";
-          const base64Content = fileBuffer.toString("base64");
-          const dataUri = `data:${mimeType};base64,${base64Content}`;
-          return dataUri;
-        }
-      } catch (fallbackError) {
-        log.error("[GitHub] Fallback data URI also failed:", fallbackError);
-      }
-
       return null;
     }
   }
@@ -534,31 +438,50 @@ export class ConnectorService {
   private async githubBody(
     connector: Connector,
     issue: TrackerSnap,
-    issueNumber: number
-  ): Promise<string> {
+    issueNumber: number,
+    currentBody = ""
+  ): Promise<{ body: string; notUploaded: string[] }> {
     let body = this.githubText(issue);
+    const linked = Array.from(
+      currentBody.matchAll(/\]\((\S+)\)/g),
+      (m) => m[1]
+    );
 
-    // For session snaps: embed all cloud screenshot URLs
-    if (issue.sessionData?.cloudScreenshotUrls?.length) {
+    // Images are committed to the repository and linked, so they need no
+    // server of SnapFlow's own.
+    const urls: string[] = [];
+    const notUploaded: string[] = [];
+    for (const file of screenshotFiles(issue)) {
+      const url = await this.uploadScreenshotToGitHub(
+        connector,
+        file,
+        issueNumber
+      );
+      const name = path.basename(file);
+      const shown =
+        url ??
+        linked.find((link) => {
+          try {
+            return decodeURIComponent(new URL(link).pathname).endsWith(
+              `/.snapflow-screenshots/issue-${issueNumber}-${name}`
+            );
+          } catch {
+            return false;
+          }
+        });
+      if (shown) urls.push(shown);
+      if (!url) notUploaded.push(name);
+    }
+    if (issue.sessionData && urls.length > 0) {
       body += `\n\n## Screenshots\n\n`;
-      issue.sessionData.cloudScreenshotUrls.forEach((url, i) => {
+      urls.forEach((url, i) => {
         body += `**${i + 1}.** ![Screenshot ${i + 1}](${url})\n\n`;
       });
-    } else {
-      let mediaUrl = issue.cloudFileUrl;
-      if (!mediaUrl && issue.filePath) {
-        mediaUrl = await this.uploadScreenshotToGitHub(
-          connector,
-          issue.filePath,
-          issueNumber
-        );
-      }
-      if (mediaUrl) {
-        body += `\n\n## Screenshot\n\n![Screenshot](${mediaUrl})`;
-      }
+    } else if (urls.length > 0) {
+      body += `\n\n## Screenshot\n\n![Screenshot](${urls[0]})`;
     }
 
-    return body;
+    return { body, notUploaded };
   }
 
   private findGitHubLink(
@@ -597,6 +520,7 @@ export class ConnectorService {
     const fingerprint: TrackerFingerprint = {};
     const updated: TrackerUpdate["updated"] = [];
     const kept: TrackerUpdate["kept"] = [];
+    let notUploaded: string[] = [];
 
     const current =
       changed.title || changed.body
@@ -628,8 +552,16 @@ export class ConnectorService {
 
     if (changed.body) {
       if (fingerprintOf(current.body) === link.fingerprint?.body) {
-        const body = await this.githubBody(connector, issue, issueNumber);
-        if (fingerprintOf(body) !== link.fingerprint.body) patch.body = body;
+        const next = await this.githubBody(
+          connector,
+          issue,
+          issueNumber,
+          current.body ?? ""
+        );
+        notUploaded = next.notUploaded;
+        if (fingerprintOf(next.body) !== link.fingerprint.body) {
+          patch.body = next.body;
+        }
       } else {
         kept.push("description");
       }
@@ -647,7 +579,7 @@ export class ConnectorService {
       }
     }
 
-    return { fingerprint, updated, kept, unconfirmed: [] };
+    return { fingerprint, updated, kept, unconfirmed: [], notUploaded };
   }
 
   /**
@@ -720,7 +652,7 @@ export class ConnectorService {
         const newIssueNumber = response.data.number;
         const issueUrl = response.data.html_url;
 
-        const updatedBody = await this.githubBody(
+        const { body: updatedBody, notUploaded } = await this.githubBody(
           connector,
           issue,
           newIssueNumber
@@ -753,6 +685,7 @@ export class ConnectorService {
           updated: [],
           kept: [],
           unconfirmed: [],
+          notUploaded,
         };
       }
     } catch (error) {
@@ -860,8 +793,8 @@ export class ConnectorService {
     }
   }
 
+  /** The bug's HTML text; its screenshots are attached as files. */
   private zohoDescription(issue: TrackerSnap): string {
-    // Build description with session metadata and screenshots (Zoho uses HTML)
     let description = issue.description || "Screenshot captured from SnapFlow";
     if (issue.sessionData) {
       const sd = issue.sessionData;
@@ -871,19 +804,45 @@ export class ConnectorService {
         `Duration: ${durationSec}s<br/>` +
         `Screenshots: ${sd.screenshotCount}<br/>` +
         `Events captured: ${sd.eventCount}`;
-
-      if (sd.cloudScreenshotUrls?.length) {
-        description += `<br/><br/><strong>Screenshots:</strong><br/>`;
-        sd.cloudScreenshotUrls.forEach((url, i) => {
-          description += `<strong>${i + 1}.</strong> <img src="${url}" style="max-width:600px;max-height:400px;" /><br/>`;
-        });
-      } else if (issue.cloudFileUrl) {
-        description += `<br/><br/><strong>Screenshot:</strong><br/><img src="${issue.cloudFileUrl}" style="max-width:600px;max-height:400px;" />`;
-      }
-    } else if (issue.cloudFileUrl) {
-      description += `<br/><br/><strong>Screenshot:</strong><br/><img src="${issue.cloudFileUrl}" style="max-width:600px;max-height:400px;" />`;
     }
     return description;
+  }
+
+  /**
+   * Attach the snap's images to a new bug. The upload is untested against a
+   * live portal, so a failure is reported and the bug is kept.
+   */
+  private async attachZohoScreenshots(
+    connector: Connector,
+    issue: TrackerSnap,
+    bugId: string
+  ): Promise<string[]> {
+    const config = connector.config as ZohoConnectorConfig;
+    const notAttached: string[] = [];
+    for (const file of screenshotFiles(issue)) {
+      if (!storageManager.isLibraryFile(file)) {
+        notAttached.push(
+          `${path.basename(file)} is not in the SnapFlow library`
+        );
+        continue;
+      }
+      try {
+        await this.withZohoToken(connector, (accessToken) =>
+          zohoService.attachFile(
+            accessToken,
+            config.portalId,
+            config.projectId,
+            bugId,
+            file
+          )
+        );
+      } catch (error) {
+        notAttached.push(
+          error instanceof Error ? error.message : String(error)
+        );
+      }
+    }
+    return notAttached;
   }
 
   /**
@@ -1015,7 +974,12 @@ export class ConnectorService {
     connector: Connector,
     issue: TrackerSnap
   ): Promise<
-    TrackerUpdate & { bugId: string; url: string; isUpdate: boolean }
+    TrackerUpdate & {
+      bugId: string;
+      url: string;
+      isUpdate: boolean;
+      notAttached: string[];
+    }
   > {
     const config = connector.config as ZohoConnectorConfig;
 
@@ -1042,6 +1006,7 @@ export class ConnectorService {
           bugId: existingSync.externalId,
           url: existingSync.url || "",
           isUpdate: true,
+          notAttached: [],
         };
       }
 
@@ -1052,6 +1017,11 @@ export class ConnectorService {
         })
       );
 
+      const notAttached = await this.attachZohoScreenshots(
+        connector,
+        issue,
+        result.bugId
+      );
       const fingerprint = await this.readZohoFingerprint(
         connector,
         result.bugId
@@ -1068,6 +1038,7 @@ export class ConnectorService {
         updated: [],
         kept: [],
         unconfirmed,
+        notAttached,
       };
     } catch (error) {
       log.error("[Zoho] Sync error:", error);
@@ -1141,6 +1112,9 @@ export class ConnectorService {
         }
         if (update.unconfirmed.length > 0) {
           warnings.push(unconfirmedNotice(name, update.unconfirmed));
+        }
+        if (update.notUploaded?.length) {
+          warnings.push(notUploadedNotice(name, update.notUploaded));
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -1255,25 +1229,6 @@ export class ConnectorService {
       }
       throw error;
     }
-  }
-
-  /**
-   * Helper: Map Supabase connector row to Connector interface
-   */
-  private mapSupabaseConnector(data: Record<string, unknown>): Connector {
-    return {
-      id: data.id as string,
-      workspaceId: data.workspace_id as string,
-      createdBy: data.created_by as string,
-      name: data.name as string,
-      type: data.type as "github" | "zoho",
-      enabled: data.enabled as boolean,
-      config: data.config as unknown as
-        GitHubConnectorConfig | ZohoConnectorConfig,
-      lastSyncAt: (data.last_sync_at as string) || undefined,
-      createdAt: (data.created_at as string) || undefined,
-      updatedAt: (data.updated_at as string) || undefined,
-    };
   }
 }
 

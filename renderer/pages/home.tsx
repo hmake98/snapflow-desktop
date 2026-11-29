@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { showToast } from "../components/ui/Toast";
 import Head from "next/head";
 import { useRouter } from "next/router";
 import { format } from "date-fns";
@@ -80,7 +79,7 @@ function formatBugReportMarkdown(report: BugReport): string {
 }
 
 const DELETED_FILES_WARNING =
-  "Deleting a snap removes its files from SnapFlow cloud storage, so screenshots embedded in GitHub or Zoho items from those files will stop loading and cannot be restored, even if the tracker item is kept.";
+  "Screenshots already sent to GitHub or Zoho are kept there with the tracker item.";
 
 // ─── Home Page ─────────────────────────────────────────────────────────────────
 
@@ -195,39 +194,6 @@ export default function HomePage() {
       .catch((err) => console.warn("[Home] Failed to save home prefs:", err));
   }, [prefsLoaded, viewMode, sortBy, sortOrder, filter, statusFilter]);
 
-  // Listen for cloud sync progress events emitted by syncService.fetchFromCloud.
-  useEffect(() => {
-    const unsubscribe = window.api.onCloudSyncProgress?.((data) => {
-      if (data.phase === "start") {
-        const total = data.total ?? 0;
-        showToast(
-          "Syncing from cloud…",
-          total > 0 ? `${total} snaps` : undefined,
-          "info"
-        );
-      } else if (data.phase === "complete") {
-        const synced = data.syncedCount ?? 0;
-        const failed = data.failedCount ?? 0;
-        if (synced > 0) {
-          showToast(
-            `Synced ${synced} ${synced === 1 ? "snap" : "snaps"} from cloud`,
-            failed > 0 ? `${failed} failed` : undefined,
-            failed > 0 ? "warning" : "success"
-          );
-        } else if (failed > 0) {
-          showToast(
-            `Cloud sync finished with ${failed} ${failed === 1 ? "error" : "errors"}`,
-            undefined,
-            "error"
-          );
-        }
-      }
-    });
-    return () => {
-      if (unsubscribe) unsubscribe();
-    };
-  }, []);
-
   // Single source of truth for snaps: whenever the active workspace changes,
   // immediately wipe stale data and fetch fresh snaps for the new workspace.
   useEffect(() => {
@@ -271,7 +237,7 @@ export default function HomePage() {
         return;
       }
 
-      // Connectors come from the server; local snaps must not wait for them.
+      // Local snaps must not wait for connectors.
       const connectorsRequest = window.api.listConnectors(wsId);
       const issuesResult = await window.api.listIssues(effectiveUserId, wsId);
 
@@ -289,37 +255,6 @@ export default function HomePage() {
         setConnectors(connectorsResult.data || []);
       }
 
-      // Pull from cloud only on first visit per workspace per signed-in account.
-      // Subsequent navigations back to home skip this — local data is already
-      // up to date. onAutoSyncCompleted handles refreshes when something changes.
-      const { syncedWorkspaces } = useStore.getState();
-      if (!syncedWorkspaces.has(wsId)) {
-        syncedWorkspaces.add(wsId);
-        try {
-          const cloudResult = await window.api.syncFromCloud(
-            effectiveUserId,
-            wsId
-          );
-          if (!cloudResult?.success) {
-            syncedWorkspaces.delete(wsId); // allow retry next visit on failure
-          }
-          // Discard if workspace switched while we were pulling
-          if (isStale()) return;
-          if (cloudResult?.success && cloudResult.data?.syncedCount) {
-            const refreshed = await window.api.listIssues(
-              effectiveUserId,
-              wsId
-            );
-            if (isStale()) return;
-            if (refreshed.success) {
-              setIssues(refreshed.data || []);
-            }
-          }
-        } catch (err) {
-          console.warn("[Home] Cloud pull failed (non-fatal):", err);
-          syncedWorkspaces.delete(wsId); // allow retry next visit on failure
-        }
-      }
       return;
     } catch (error) {
       console.error("[Home] Failed to load snaps for workspace:", error);
@@ -329,20 +264,6 @@ export default function HomePage() {
       }
     }
   };
-
-  // Listen for auto-sync completion and refresh issues for the current workspace
-  useEffect(() => {
-    const unsubscribe = window.api.onAutoSyncCompleted(async () => {
-      // activeWorkspace?.id is captured in closure — always the current value
-      if (activeWorkspace?.id) {
-        await loadSnapsForWorkspace(activeWorkspace.id);
-      }
-    });
-
-    return () => {
-      if (unsubscribe) unsubscribe();
-    };
-  }, [activeWorkspace?.id]);
 
   const loadData = async () => {
     // loadData's job is auth/onboarding checks + workspace bootstrap.
@@ -359,12 +280,7 @@ export default function HomePage() {
       ]);
       if (accountChanged()) return;
 
-      if (!userResult.success || !userResult.data) {
-        router.push("/auth");
-        return;
-      }
-
-      setUser(userResult.data);
+      if (userResult.success && userResult.data) setUser(userResult.data);
 
       if (onboardingResult.success && !onboardingResult.data?.isComplete) {
         router.push("/onboarding");
@@ -379,7 +295,6 @@ export default function HomePage() {
       if (accountChanged()) return;
       console.error("[Home] Failed to load data:", error);
       window.api.showNotification("SnapFlow", "Failed to load data");
-      router.push("/auth");
     }
   };
 
@@ -1603,16 +1518,8 @@ export default function HomePage() {
                           </svg>
                         ),
                       };
-                  const hasThumb = !!(
-                    issue.thumbnailPath ||
-                    issue.filePath ||
-                    issue.cloudThumbnailUrl ||
-                    issue.cloudFileUrl
-                  );
-                  const isSynced =
-                    !!issue.cloudFileUrl ||
-                    !!issue.cloudThumbnailUrl ||
-                    (issue.syncedTo?.length ?? 0) > 0;
+                  const hasThumb = !!(issue.thumbnailPath || issue.filePath);
+                  const isSynced = (issue.syncedTo?.length ?? 0) > 0;
 
                   // ───────── List row ─────────
                   if (viewMode === "list") {
@@ -1633,9 +1540,6 @@ export default function HomePage() {
                           {hasThumb ? (
                             <LocalImage
                               src={issue.thumbnailPath || issue.filePath}
-                              cloudFallback={
-                                issue.cloudThumbnailUrl || issue.cloudFileUrl
-                              }
                               alt={issue.title}
                               className="w-full h-full object-cover"
                             />
@@ -1676,7 +1580,7 @@ export default function HomePage() {
                             </span>
                             {isSynced && (
                               <span
-                                title="Synced to cloud"
+                                title="Sent to a tracker"
                                 className="flex-shrink-0 inline-flex items-center gap-1 h-5 px-1.5 text-2xs font-medium rounded-full border bg-blue-500/10 text-blue-300 border-blue-500/25"
                               >
                                 <svg
@@ -1780,9 +1684,6 @@ export default function HomePage() {
                             <>
                               <LocalImage
                                 src={issue.thumbnailPath || issue.filePath}
-                                cloudFallback={
-                                  issue.cloudThumbnailUrl || issue.cloudFileUrl
-                                }
                                 alt={issue.title}
                                 className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                               />
@@ -1836,7 +1737,7 @@ export default function HomePage() {
                           {/* Sync dot — top-right */}
                           {isSynced && (
                             <span
-                              title="Synced to cloud"
+                              title="Sent to a tracker"
                               className="absolute top-2 right-2 inline-flex items-center gap-1 h-5 px-1.5 text-2xs font-medium rounded-full bg-blue-500/20 text-blue-200 border border-blue-400/30 backdrop-blur-sm"
                             >
                               <svg
@@ -2063,17 +1964,13 @@ export default function HomePage() {
                   0 ? (
                     <SessionScreenshotCarousel
                       paths={(previewIssue as any).sessionData.screenshotPaths}
-                      cloudUrls={
-                        (previewIssue as any).sessionData?.cloudScreenshotUrls
-                      }
                       title={previewIssue.title}
                       onIndexChange={setActiveCarouselIdx}
                     />
-                  ) : previewIssue.filePath || previewIssue.cloudFileUrl ? (
+                  ) : previewIssue.filePath ? (
                     <div className="flex-1 overflow-auto p-4">
                       <LocalImage
                         src={previewIssue.filePath}
-                        cloudFallback={previewIssue.cloudFileUrl}
                         alt={previewIssue.title}
                         className="w-full h-full"
                         style={{
@@ -2707,14 +2604,10 @@ export default function HomePage() {
 
 function SessionScreenshotCarousel({
   paths,
-  cloudUrls,
   title,
   onIndexChange,
 }: {
   paths: string[];
-  /** Parallel array of cloud URLs (one per path). Used as fallback when the
-   *  local file is missing — e.g. snap synced from a different device. */
-  cloudUrls?: string[];
   title: string;
   onIndexChange?: (idx: number) => void;
 }) {
@@ -2735,7 +2628,6 @@ function SessionScreenshotCarousel({
         <LocalImage
           key={paths[activeIdx]}
           src={paths[activeIdx]}
-          cloudFallback={cloudUrls?.[activeIdx]}
           alt={`${title} – screenshot ${activeIdx + 1}`}
           className="max-w-full max-h-full object-contain rounded-lg"
           style={{ imageRendering: "crisp-edges" as any }}
@@ -2808,7 +2700,6 @@ function SessionScreenshotCarousel({
               >
                 <LocalImage
                   src={p}
-                  cloudFallback={cloudUrls?.[i]}
                   alt={`Thumbnail ${i + 1}`}
                   className="w-full h-full object-cover"
                 />

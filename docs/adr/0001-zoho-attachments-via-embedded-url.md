@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (interim)
+Superseded by ADR-0007 (2026-11-29): screenshots are now attached to the Zoho bug as files.
 
 ## Context
 

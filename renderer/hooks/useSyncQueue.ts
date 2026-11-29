@@ -1,6 +1,5 @@
 import { useEffect, useRef, useCallback } from "react";
 import { useStore, type QueuedSync } from "../store/useStore";
-import { isTrackerSync } from "../utils/tracker-queue";
 
 /**
  * Provides offline-aware sync wrappers and auto-processes the queue when
@@ -59,15 +58,6 @@ export function useSyncQueue(
             } else {
               trackerFailed(item, r.error || "Sync failed");
             }
-          } else if (item.type === "syncToCloud") {
-            const r = await window.api.syncToCloud(
-              item.params.userId,
-              item.params.workspaceId
-            );
-            if (r.success) {
-              removeFromSyncQueue(item.id);
-              onQueueItemProcessed();
-            }
           } else if (item.type === "syncIssueToZoho") {
             const r = await window.api.syncIssueToZoho(
               item.params.issueId,
@@ -85,13 +75,10 @@ export function useSyncQueue(
             }
           }
         } catch (error) {
-          if (isTrackerSync(item)) {
-            trackerFailed(
-              item,
-              error instanceof Error ? error.message : "Sync failed"
-            );
-          }
-          // A cloud sync stays queued and is retried next time online.
+          trackerFailed(
+            item,
+            error instanceof Error ? error.message : "Sync failed"
+          );
         }
       }
     } finally {
@@ -189,28 +176,6 @@ export function useSyncQueue(
   );
 
   /**
-   * Offline-aware sync to cloud.
-   * Returns true if should proceed online, false if queued.
-   */
-  const syncToCloud = useCallback(
-    async (userId: string, workspaceId: string): Promise<boolean> => {
-      if (!isOnline) {
-        addToSyncQueue({
-          type: "syncToCloud",
-          params: { userId, workspaceId },
-        });
-        window.api.showNotification(
-          "Queued",
-          "You are offline. Cloud sync will run when you reconnect."
-        );
-        return false;
-      }
-      return true;
-    },
-    [isOnline, addToSyncQueue]
-  );
-
-  /**
    * Offline-aware Zoho sync.
    * Returns true if should proceed online, false if queued.
    */
@@ -261,7 +226,6 @@ export function useSyncQueue(
 
   return {
     syncIssue,
-    syncToCloud,
     syncIssueToZoho,
     failedSyncs,
     retry,

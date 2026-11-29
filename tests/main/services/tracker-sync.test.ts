@@ -19,6 +19,7 @@ const zoho = vi.hoisted(() => ({
   createBug: vi.fn(),
   getBug: vi.fn(),
   updateBug: vi.fn(),
+  attachFile: vi.fn(),
 }));
 
 vi.mock("axios", () => ({ default: http }));
@@ -34,10 +35,13 @@ vi.mock("electron-store", () => ({
   },
 }));
 vi.mock("../../../main/utils/storage", () => ({
-  storageManager: { saveMetadata: vi.fn(), deleteIssue: vi.fn() },
+  storageManager: {
+    saveMetadata: vi.fn(),
+    deleteIssue: vi.fn(),
+    isLibraryFile: (file: string) => file.startsWith("/library/"),
+  },
 }));
 vi.mock("../../../main/services/zoho", () => ({ zohoService: zoho }));
-vi.mock("../../../main/utils/supabase", () => ({ getSupabase: vi.fn() }));
 
 const github = {
   id: "gh",
@@ -89,7 +93,7 @@ describe("saving a snap linked to GitHub", () => {
       "It crashes"
     );
     id = snap.id;
-    await trackerSyncService.syncToGitHub(id, github, vi.fn());
+    await trackerSyncService.syncToGitHub(id, github);
   });
 
   it("keeps sending edits after saves overlap", async () => {
@@ -125,14 +129,10 @@ describe("saving a snap linked to GitHub", () => {
     expect(labelRequests).toEqual([["ui"]]);
   });
 
-  it("keeps sending edits after a manual sync and a cloud pull", async () => {
-    let cloud = issueService.getIssueById(id).syncedTo;
+  it("keeps sending edits after a manual sync", async () => {
     await issueService.updateIssue(id, { description: "On save" });
 
-    await trackerSyncService.syncToGitHub(id, github, () => {
-      cloud = issueService.getIssueById(id).syncedTo;
-    });
-    await issueService.updateIssue(id, { syncedTo: cloud });
+    await trackerSyncService.syncToGitHub(id, github);
     const warnings = await save({ description: "On every save" });
 
     expect(warnings).toEqual([]);
@@ -145,7 +145,7 @@ describe("saving a snap linked to GitHub", () => {
       tags: ["ui"],
     });
 
-    const sync = () => trackerSyncService.syncToGitHub(id, github, vi.fn());
+    const sync = () => trackerSyncService.syncToGitHub(id, github);
     const changed = await sync();
     const unchanged = await sync();
     remote.body = "Rewritten by a developer";
@@ -197,10 +197,10 @@ describe("a snap synced to Zoho", () => {
     zoho.updateBug.mockImplementation(async (_t, _p, _j, _b, updates) => {
       Object.assign(bug, updates);
     });
-    await trackerSyncService.syncToZoho(id, connector, vi.fn());
+    await trackerSyncService.syncToZoho(id, connector);
     await issueService.updateIssue(id, { title: "Crash on save" });
 
-    const result = await trackerSyncService.syncToZoho(id, connector, vi.fn());
+    const result = await trackerSyncService.syncToZoho(id, connector);
 
     expect(zoho.createBug).toHaveBeenCalledTimes(1);
     expect(bug.title).toBe("Crash on save");
@@ -210,7 +210,7 @@ describe("a snap synced to Zoho", () => {
   it("reports a new bug that cannot be read back", async () => {
     zoho.getBug.mockRejectedValue(new Error("offline"));
 
-    const result = await trackerSyncService.syncToZoho(id, connector, vi.fn());
+    const result = await trackerSyncService.syncToZoho(id, connector);
 
     expect(result.message).toBe(
       "Zoho bug created successfully. Zoho title and description sent but could not be confirmed, so later updates to those fields may be left unchanged"
@@ -223,7 +223,7 @@ describe("a snap synced to Zoho", () => {
   ])("reports a %s that cannot be read back", async (path, fields) => {
     const bug = { title: "Crash", description: "It crashes" };
     zoho.getBug.mockResolvedValue(bug);
-    await trackerSyncService.syncToZoho(id, connector, vi.fn());
+    await trackerSyncService.syncToZoho(id, connector);
     zoho.getBug
       .mockResolvedValueOnce(bug)
       .mockRejectedValue(new Error("offline"));
@@ -235,13 +235,75 @@ describe("a snap synced to Zoho", () => {
     const message =
       path === "edit"
         ? (await trackerSyncService.pushEdit(previous, edited)).join(". ")
-        : (await trackerSyncService.syncToZoho(id, connector, vi.fn())).message;
+        : (await trackerSyncService.syncToZoho(id, connector)).message;
 
     expect(zoho.updateBug).toHaveBeenCalled();
     expect(message).toContain(
       `Zoho ${fields} sent but could not be confirmed, so later updates`
     );
     expect(message).not.toContain("updated");
+  });
+});
+
+describe("a Zoho bug's screenshot", () => {
+  const connector = {
+    id: "zo",
+    type: "zoho",
+    enabled: true,
+    config: { portalId: "p", projectId: "j", accessToken: "token" },
+  } as unknown as Connector;
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    zoho.createBug.mockResolvedValue({ bugId: "9", url: "bug/9" });
+    zoho.getBug.mockResolvedValue({ title: "Crash", description: "x" });
+  });
+
+  async function screenshotSnap(filePath: string) {
+    return (
+      await issueService.createSnap("user", "Crash", "screenshot", filePath)
+    ).id;
+  }
+
+  it("is attached to the new bug as a file", async () => {
+    const id = await screenshotSnap("/library/shot.png");
+
+    const result = await trackerSyncService.syncToZoho(id, connector);
+
+    expect(zoho.attachFile).toHaveBeenCalledWith(
+      "token",
+      "p",
+      "j",
+      "9",
+      "/library/shot.png"
+    );
+    expect(zoho.createBug.mock.calls[0][3].description).not.toContain("<img");
+    expect(result.message).toBe("Zoho bug created successfully");
+  });
+
+  it("keeps the bug and says so when Zoho will not take it", async () => {
+    zoho.attachFile.mockRejectedValue(
+      new Error("Failed to attach shot.png: Request failed")
+    );
+    const id = await screenshotSnap("/library/shot.png");
+
+    const result = await trackerSyncService.syncToZoho(id, connector);
+
+    expect(issueService.getIssueById(id).syncedTo).toEqual([
+      expect.objectContaining({ platform: "zoho", externalId: "9" }),
+    ]);
+    expect(result.message).toBe(
+      "Zoho bug created successfully. Screenshot not attached to the Zoho bug: Failed to attach shot.png: Request failed"
+    );
+  });
+
+  it("sends no file from outside the SnapFlow library", async () => {
+    const id = await screenshotSnap("/etc/passwd");
+
+    const result = await trackerSyncService.syncToZoho(id, connector);
+
+    expect(zoho.attachFile).not.toHaveBeenCalled();
+    expect(result.message).toContain("passwd is not in the SnapFlow library");
   });
 });
 
