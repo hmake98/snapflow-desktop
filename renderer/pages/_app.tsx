@@ -159,6 +159,8 @@ function MyApp({ Component, pageProps }: AppProps) {
           ) {
             // Onboarding incomplete, redirect to onboarding
             await router.push("/onboarding");
+            setAuthChecked(true);
+            setHasInitialized(true);
             return;
           }
         }
