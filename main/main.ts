@@ -1875,7 +1875,7 @@ function setupIPCHandlers() {
         return { success: false, error: "Snap not found" };
       }
 
-      clipboardService.copyBugReport(snap);
+      await clipboardService.copyBugReport(snap);
       return { success: true, synced: !!snap.cloudFileUrl };
     } catch (error) {
       const errorMessage =
@@ -1893,7 +1893,7 @@ function setupIPCHandlers() {
       { title, description, cloudFileUrl, type, filePath, syncedTo }
     ) => {
       try {
-        clipboardService.copyBugReport({
+        await clipboardService.copyBugReport({
           id: "temp",
           title,
           description,

@@ -11,4 +11,9 @@ module.exports = {
   typescript: {
     ignoreBuildErrors: false,
   },
+  experimental: {
+    // The shared runtime inlines a bootstrap <script> into each page, which the
+    // app's CSP (script-src 'self', set in main/main.ts) blocks in production.
+    turbopackSharedRuntime: false,
+  },
 };
