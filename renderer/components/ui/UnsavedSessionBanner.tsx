@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/router";
+import { format } from "date-fns";
 import { Button } from "./Button";
 
 /** Offers to review or discard a recorded session that was never saved. */
@@ -35,7 +36,8 @@ export function UnsavedSessionBanner() {
       className="mb-4 flex items-center justify-between gap-4 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3"
     >
       <p className="text-sm text-amber-200">
-        A session recorded {new Date(startTime).toLocaleString()} was not saved.
+        A session recorded {format(new Date(startTime), "MMM d, yyyy · h:mm a")}{" "}
+        was not saved.
       </p>
       <div className="flex flex-shrink-0 gap-2">
         <Button variant="ghost" size="sm" onClick={discard}>

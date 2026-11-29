@@ -576,7 +576,7 @@ export default function OnboardingPage() {
         </div>
 
         {/* Stepper */}
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex items-start justify-between mb-6">
           {stepList.map((s, idx) => {
             const displayNum = idx + 1;
             const isDone = step > s;
@@ -616,7 +616,7 @@ export default function OnboardingPage() {
                 </div>
                 {idx < stepList.length - 1 && (
                   <div
-                    className={`flex-1 h-px mx-2 ${
+                    className={`flex-1 h-px mx-2 mt-3.5 ${
                       step > stepList[idx] ? "bg-blue-600" : "bg-gray-800"
                     }`}
                   />
