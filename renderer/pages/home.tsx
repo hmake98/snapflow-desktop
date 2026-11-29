@@ -36,7 +36,11 @@ import { AppShell } from "../components/layout";
 import { useSyncQueue } from "../hooks/useSyncQueue";
 import { activateWorkspace } from "../utils/active-workspace";
 import type { Issue } from "../types";
-import { filterAndSortSnaps, isSessionSnap } from "../utils/snap-library";
+import {
+  filterAndSortSnaps,
+  isSessionSnap,
+  visiblePage,
+} from "../utils/snap-library";
 
 // ─── BugReport (mirrors main/services/ai.ts) ──────────────────────────────────
 
@@ -603,7 +607,8 @@ export default function HomePage() {
 
   // Pagination calculations
   const totalPages = Math.ceil(filteredIssues.length / itemsPerPage);
-  const startIndex = (currentPage - 1) * itemsPerPage;
+  const page = visiblePage(currentPage, filteredIssues.length, itemsPerPage);
+  const startIndex = (page - 1) * itemsPerPage;
   const endIndex = startIndex + itemsPerPage;
   const paginatedIssues = filteredIssues.slice(startIndex, endIndex);
 
@@ -1949,7 +1954,7 @@ export default function HomePage() {
 
               {/* Enhanced Pagination */}
               <Pagination
-                currentPage={currentPage}
+                currentPage={page}
                 totalPages={totalPages}
                 onPageChange={setCurrentPage}
                 itemsPerPage={itemsPerPage}
