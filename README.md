@@ -1,211 +1,344 @@
+<div align="center">
+
+<img src="resources/icon.png" alt="SnapFlow logo" width="96" height="96">
+
 # SnapFlow Desktop
 
-A cross-platform desktop app for screenshot capture, session capture, annotation, and team collaboration — with sync to GitHub Issues, Zoho Projects, and the cloud.
+**Capture a problem, annotate it, and send it to your tracker.**
 
-Built with **Electron + Next.js** (Nextron), **Supabase**, and **TypeScript**.
+A desktop app for screenshots and capture sessions, with team workspaces and sync to GitHub Issues and Zoho Projects.
 
----
+[![CI](https://github.com/hmake98/snapflow-desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/hmake98/snapflow-desktop/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+[Features](#features) · [Quick start](#quick-start) · [Usage](#capture-and-edit) · [Privacy](#privacy-and-data) · [Development](#development)
+
+</div>
+
+> [!NOTE]
+> SnapFlow is under active development. Older builds listed on the Releases page are out of date and not recommended, so [run the app from source](#quick-start) against your own Supabase project.
+
+## Contents
+
+- [Features](#features)
+- [Requirements](#requirements)
+- [Quick start](#quick-start)
+- [Configuration](#configuration)
+- [Capture and edit](#capture-and-edit)
+- [Sharing and trackers](#sharing-and-trackers)
+- [Privacy and data](#privacy-and-data)
+- [Development](#development)
+- [Architecture](#architecture)
+- [Troubleshooting](#troubleshooting)
+- [Documentation](#documentation)
+- [Contributing](#contributing)
+- [License](#license)
 
 ## Features
 
-- **Screenshot capture** — full screen, area selection, or individual window; auto-copied to clipboard
-- **Session capture** — `F9` starts/stops a capture session that tracks clicks, scrolls, action keys such as `Enter` and `F1`–`F12` (never typed characters) and screenshots (`Ctrl+Shift+S` for a manual in-session snap) into a timeline, with a live HUD (elapsed time, screenshot/event counts)
-- **Annotation editor** — freehand drawing, shapes, arrows, color picker, undo/redo (Konva.js)
-- **AI session review** — generates bug descriptions from a session's timeline when you ask for one; choice of Groq, OpenAI, Google Gemini, or Anthropic Claude (API key entered per-provider in Settings, not via `.env`)
-- **Snap management** — create, tag, filter, search, and preview captures locally
-- **Cloud sync** — sync snaps to Supabase Storage with per-snap status (local / syncing / synced / failed)
-- **GitHub integration** — create issues with embedded screenshots via OAuth
-- **Zoho Projects integration** — create bugs (with embedded screenshot) via OAuth
-- **Multi-tenant workspaces** — organizations → workspaces → snaps; roles: owner, admin, member
-- **Team invites** — email invites with multi-invite chaining (multiple pending invites processed in order)
-- **Offline support** — sync queue drains automatically on reconnect
-- **Auto-updates** — background update check and install via electron-updater
+| Area      | What it does                                                                                                |
+| --------- | ----------------------------------------------------------------------------------------------------------- |
+| Capture   | Full screen, current screen, selected area, or a window. Captures are copied to the clipboard.              |
+| Sessions  | A series of screenshots with a timeline of clicks, scrolls and action keys, controlled from a floating HUD. |
+| Annotate  | Pen, arrows, boxes, circles and text, with colour, stroke width, fill and undo.                             |
+| AI drafts | Optional bug report drafts from Groq, OpenAI, Google Gemini or Anthropic Claude, using your own API key.    |
+| Organise  | Tags, search, type and tracker filters, sorting, and grid or list views.                                    |
+| Trackers  | Create and update GitHub issues and Zoho Projects bugs from a snap.                                         |
+| Teams     | Organisations (tenants), workspaces, owner, admin and member roles, and email invites.                      |
+| Sync      | Snaps are saved locally and synced with your Supabase project.                                              |
 
----
+A **snap** is one saved capture, either a screenshot or a session. See [CONTEXT.md](CONTEXT.md) for the project vocabulary.
 
-## Tech Stack
+## Requirements
 
-| Layer        | Technologies                                                                                   |
-| ------------ | ---------------------------------------------------------------------------------------------- |
-| Renderer     | Next.js 16, React 19, TypeScript 6, Tailwind CSS 4, Zustand, Konva.js, Framer Motion, Radix UI |
-| Main process | Electron 43, Nextron, electron-store, electron-log, electron-updater, sharp                    |
-| Database     | Supabase (PostgreSQL + Auth + Storage), Row Level Security                                     |
-| AI           | Groq, OpenAI, Google Gemini, or Anthropic Claude (user-selected, user-supplied API key)        |
-| Integrations | GitHub OAuth + REST API, Zoho OAuth + Projects API                                             |
-| Build        | electron-builder 26, GitHub Actions                                                            |
-| Code quality | ESLint, Prettier, Husky + lint-staged, TypeScript                                              |
+| Requirement                                              | Notes                                                                                        |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Node.js                                                  | `^22.22.1`, `^24.0.0`, or `>=26.0.0`. [`.nvmrc`](.nvmrc) selects 24, as in CI.               |
+| npm                                                      | Dependencies are locked in `package-lock.json`.                                              |
+| [Supabase](https://supabase.com) project                 | Provides sign-in, database and file storage.                                                 |
+| [Supabase CLI](https://supabase.com/docs/guides/cli)     | Applies migrations and creates the storage bucket.                                           |
+| GitHub OAuth app                                         | For GitHub issue sync. Required for packaged builds.                                         |
+| [gitleaks](https://github.com/gitleaks/gitleaks)         | For contributing: commits and pushes are refused without it. See [secrets](docs/secrets.md). |
+| [Zoho API console](https://api-console.zoho.com/) client | Optional, for Zoho Projects.                                                                 |
 
-Electron is pinned to `^43.x` (not latest 44) — Electron 44 removed the synchronous clipboard API this app's screenshot-copy feature depends on.
-
----
-
-## Prerequisites
-
-- Node.js 24 (matches CI, see `.nvmrc`); 22.22.1+ on the 22 line and 26+ also work
-- The [Supabase CLI](https://supabase.com/docs/guides/cli) and a [Supabase](https://supabase.com) project (free tier works)
-- [gitleaks](https://github.com/gitleaks/gitleaks) — commits and pushes are refused without it (see [docs/secrets.md](docs/secrets.md))
-- (Optional) GitHub OAuth app and/or Zoho API credentials for integrations
-
----
-
-## Quick Start
+On Linux, install the X11 development headers before `npm install`. On Debian or Ubuntu:
 
 ```bash
-git clone <repository-url>
+sudo apt-get update
+sudo apt-get install -y libx11-dev libxtst-dev libxt-dev libxinerama-dev \
+  libx11-xcb-dev libxrandr-dev libxrender-dev libxkbcommon-dev libxkbcommon-x11-dev
+```
+
+CI builds the app on macOS, Windows and Linux.
+
+## Quick start
+
+### 1. Install
+
+```bash
+git clone https://github.com/hmake98/snapflow-desktop.git
 cd snapflow-desktop
-npm install
-cp .env.example .env   # fill in your credentials
+npm ci
+```
+
+### 2. Set up Supabase
+
+Create a project in the [Supabase dashboard](https://supabase.com/dashboard), then from the repository root:
+
+```bash
+supabase login
+supabase link --project-ref <project-ref>
+supabase db push --linked
+supabase seed buckets --linked
+```
+
+`db push` applies the files in [`supabase/migrations`](supabase/migrations). `seed buckets` creates the storage bucket declared in [`supabase/config.toml`](supabase/config.toml). Newer Supabase CLI releases prefer `--remote` in place of `--linked`; check `supabase db push --help` for your version.
+
+In the dashboard, add `snapflow://auth/callback` to the allowed redirect URLs under **Authentication → URL Configuration**. Email templates for the project are in [`supabase/templates`](supabase/templates/README.md).
+
+### 3. Configure and run
+
+```bash
+cp .env.example .env
+```
+
+Put your values in `.env`, and delete or blank every line you are not using so that no placeholder remains. Then start the app:
+
+```bash
 npm run dev
 ```
 
-On first launch, complete the onboarding: create an organization → workspace → (optionally) connect GitHub/Zoho. On macOS, grant Screen Recording permission when prompted and restart the app.
+### 4. First launch
 
-### Supabase Setup
+1. On macOS, allow [the permissions](#permissions) when asked.
+2. Create an account with email and password (confirming your email if the project requires it), or sign in with GitHub.
+3. Create an organisation and a workspace, or accept an invite.
+4. Optionally connect GitHub or Zoho Projects.
 
-1. Create a project at [app.supabase.com](https://app.supabase.com) and run `supabase link` in the repo root
-2. Apply migrations: `supabase db push --linked`
-3. Create the storage bucket declared in `supabase/config.toml`: `supabase seed buckets --linked`
-4. Copy credentials from **Project Settings → API** into your `.env`
+## Configuration
 
----
+In development, the app reads `.env` from the project root at startup. Restart the app after editing the file. `.env` is ignored by Git; never commit it. Keep real values only there. [docs/secrets.md](docs/secrets.md) explains how, and how the secret check works.
 
-## Environment Variables
+| Variable                    | Needed for                    | Where to find it                           |
+| --------------------------- | ----------------------------- | ------------------------------------------ |
+| `SUPABASE_URL`              | Running the app               | Supabase project API settings              |
+| `SUPABASE_ANON_KEY`         | Running the app               | Supabase project API settings              |
+| `SUPABASE_SERVICE_ROLE_KEY` | Team invites; packaged builds | Supabase project API settings. Keep secret |
+| `GITHUB_CLIENT_ID`          | GitHub sync; packaged builds  | GitHub OAuth app                           |
+| `GITHUB_CLIENT_SECRET`      | GitHub sync; packaged builds  | GitHub OAuth app                           |
+| `ZOHO_CLIENT_ID`            | Zoho Projects (optional)      | Zoho API console                           |
+| `ZOHO_CLIENT_SECRET`        | Zoho Projects (optional)      | Zoho API console                           |
 
-Keep real values only in your local `.env`. [docs/secrets.md](docs/secrets.md) explains how, and how the secret check works.
+Without both Zoho values, Zoho features are shown as unavailable. Team invites require the service role key.
 
-```env
-# Required
-SUPABASE_URL=https://your-project.supabase.co
-SUPABASE_ANON_KEY=your-anon-key
-SUPABASE_SERVICE_ROLE_KEY=your-service-role-key   # required for team invites
+### OAuth apps
 
-# Optional — GitHub sync connector (NOT the "Sign in with GitHub" login button,
-# which uses Supabase Auth's GitHub provider — configure that in the Supabase
-# Dashboard under Authentication → Providers, not here)
-GITHUB_CLIENT_ID=
-GITHUB_CLIENT_SECRET=
+There are two separate GitHub setups:
 
-# Optional — Zoho integration
-ZOHO_CLIENT_ID=
-ZOHO_CLIENT_SECRET=
+| Purpose             | Where to configure                                 | Callback URL                                         |
+| ------------------- | -------------------------------------------------- | ---------------------------------------------------- |
+| Sign in with GitHub | Supabase dashboard, **Authentication → Providers** | `https://<project-ref>.supabase.co/auth/v1/callback` |
+| GitHub issue sync   | GitHub OAuth app, values in `.env`                 | `http://localhost:3000/auth/github/callback`         |
+| Zoho Projects sync  | Zoho API console client, values in `.env`          | `http://localhost:3000/auth/zoho/callback`           |
 
-NODE_ENV=development
-```
+Tracker connections receive their callback on port **3000**, so it must be free while you connect.
 
-AI provider keys (Groq/OpenAI/Gemini/Anthropic) are **not** env vars — they're entered per-provider in Settings → AI and stored locally via `electron-store`.
+### AI providers
 
----
+Add an API key under **Settings → AI** and choose the active provider. These keys are entered in the app, not in `.env`.
 
-## Available Scripts
+## Capture and edit
+
+### Shortcuts
+
+Capture from the tray icon menu or with these keys. They are the same on every platform; on macOS, `Ctrl` is the **Control** key.
+
+| Action                         | Shortcut       | Active               |
+| ------------------------------ | -------------- | -------------------- |
+| Capture full screen            | `Ctrl+Shift+1` | When signed in       |
+| Capture current screen         | `Ctrl+Shift+2` | When signed in       |
+| Capture area                   | `Ctrl+Shift+3` | When signed in       |
+| Capture window                 | Tray menu      | When signed in       |
+| Start or stop a session        | `F9`           | When signed in       |
+| Take a screenshot in a session | `Ctrl+Shift+S` | While a session runs |
+
+Closing the main window leaves SnapFlow running in the tray. Use **Quit** in the tray menu to exit. A default screen for _Capture current screen_ can be chosen in **Settings → General**; otherwise the screen under the pointer is used.
+
+### Annotate a screenshot
+
+A capture opens in the editor. Choose a tool, mark up the image, enter a title and an optional description, then **Save**.
+
+| Editor action    | Key                     |
+| ---------------- | ----------------------- |
+| Undo             | `Cmd+Z` / `Ctrl+Z`      |
+| Delete selection | `Delete` or `Backspace` |
+| Return to Select | `Esc`                   |
+
+With an AI key configured, write at least 20 characters of notes and choose **Improve with AI** to turn them into a structured report.
+
+### Record a session
+
+1. Press `F9`.
+2. Reproduce the problem. Take screenshots with `Ctrl+Shift+S` or the HUD's **Snap** button.
+3. Press `F9` again or choose **Stop**.
+4. Review the screenshots and timeline, edit the title and description, and save. **Generate with AI** drafts the report for you.
+
+A session that ends with no screenshots skips the review step.
+
+### Permissions
+
+| Platform | Permission                      | Why                                                                               |
+| -------- | ------------------------------- | --------------------------------------------------------------------------------- |
+| macOS    | Screen & System Audio Recording | Required for captures. Quit and reopen SnapFlow after granting it.                |
+| macOS    | Accessibility                   | Records clicks, scrolls and action keys in sessions. Screenshots work without it. |
+
+In development, macOS may list the permission under Electron or your terminal instead of SnapFlow.
+
+## Sharing and trackers
+
+Connect a tracker under **Settings → Connectors**, then add a repository or project to the workspace. Open a snap to send it.
+
+| Behaviour               | GitHub Issues                        | Zoho Projects                              |
+| ----------------------- | ------------------------------------ | ------------------------------------------ |
+| Send a snap             | Creates an issue; tags become labels | Creates a bug                              |
+| Send it again           | Updates the existing issue           | Updates the existing bug                   |
+| Screenshots             | Linked or added to the repository    | Shown in the description from cloud copies |
+| Remove from the tracker | Closes the issue                     | Permanently deletes the bug                |
+
+- Deleting a snap removes it from SnapFlow. Removing its tracker record is a separate confirmation.
+- Screenshots that a tracker record loads from SnapFlow cloud storage stop displaying once the snap is deleted.
+- Title and description edits are sent to connected trackers; a field that may have been edited on the tracker is left unchanged.
+- You can copy a snap's report to the clipboard and paste it elsewhere.
+
+With `SUPABASE_SERVICE_ROLE_KEY` set, invite teammates under **Settings → Account**. They accept after signing in with the invited email address.
+
+## Privacy and data
+
+| Data                     | Where it goes                                                                                                  |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| Screenshots and metadata | The `SnapFlow` folder in your home directory                                                                   |
+| Cloud copies             | Snaps are copied to the database and storage of the configured Supabase project                                |
+| Session activity         | Click positions and buttons, scrolls, `Enter`, `Escape`, `Tab`, arrow and `F1`–`F12` keys                      |
+| Window details           | Application name and window title noted with session screenshots                                               |
+| Typed text               | Not recorded                                                                                                   |
+| AI requests              | Sent to your chosen provider only when you choose an AI action, with screenshots and related notes or activity |
+| AI keys                  | Stored in the app's settings on your computer                                                                  |
+| Tracker content          | GitHub or Zoho, when you send or update a snap                                                                 |
+
+Screenshots capture whatever is visible, so check what is on screen before capturing and sharing. Cloud screenshot links open without signing in, so avoid syncing anything sensitive.
+
+## Development
+
+### Scripts
+
+| Command                                         | Description                                  |
+| ----------------------------------------------- | -------------------------------------------- |
+| `npm run dev`                                   | Run the app with reload                      |
+| `npm test`                                      | Unit tests (Vitest)                          |
+| `npm run type-check`                            | TypeScript check                             |
+| `npm run lint` / `npm run lint:fix`             | ESLint                                       |
+| `npm run format` / `npm run format:check`       | Prettier                                     |
+| `npm run build`                                 | Production build without installers          |
+| `npm run build:pack`                            | Production build with installers, in `dist/` |
+| `npm run version:patch` (also `minor`, `major`) | Change the version in the package files      |
+
+Before opening a pull request:
 
 ```bash
-npm run dev            # development server + Electron with hot reload
-npm run build          # Next.js build only (used in CI)
-npm run build:pack     # full production build with installers
-
-npm run lint            # ESLint
-npm run lint:fix        # ESLint with auto-fix
-npm run format           # Prettier (write)
-npm run format:check     # Prettier (check only)
-npm run type-check       # TypeScript (no emit)
-npm test                 # unit tests (Vitest)
-
-npm run version:patch   # bump patch version in package.json (local only, doesn't trigger CI)
-npm run version:minor   # bump minor version
-npm run version:major   # bump major version
+npm run format
+npm run lint
+npm run type-check
+npm test
+npm run build
 ```
 
----
+[CI](.github/workflows/ci.yml) runs lint, format, type and test checks, then builds on all three platforms, for pushes and pull requests to `main` and `develop`. The [Secret Scan](.github/workflows/secret-scan.yml) workflow runs on every push and pull request. These automated checks do not exercise screen capture, tracker connections or cloud sync end to end against live services.
 
-## Project Structure
+### Packaging
 
-```
-snapflow-desktop/
-├── main/
-│   ├── main.ts                  # Electron entry, IPC handlers, OAuth callbacks
-│   ├── preload.ts               # Context bridge (window.api)
-│   ├── services/            # Business logic, one per domain — see main/docs/services.md
-│   ├── utils/
-│   │   ├── secure-config.ts     # Bootstrap secrets → encrypt → electron-store
-│   │   ├── supabase.ts          # getSupabase() / getSupabaseAdmin()
-│   │   ├── session.ts           # Session restore and signed-in user
-│   │   └── storage.ts           # File system helpers
-│   └── helpers/
-│       └── create-window.ts     # BrowserWindow factory
-│
-├── renderer/
-│   ├── pages/               # One file per route — see renderer/docs/pages.md
-│   ├── components/
-│   │   ├── layout/              # AppShell, PageContent, PageHeader, Section, CenteredLayout
-│   │   ├── ui/                  # Button, Card, Dialog, Select, Avatar, ProfileDropdown, WorkspaceSwitcher, …
-│   │   └── settings/            # AccountSection, GitHubConnectorManager, WorkspacesSection, …
-│   ├── hooks/
-│   │   ├── useNetworkStatus.ts  # navigator.onLine → Zustand
-│   │   └── useSyncQueue.ts      # Offline-aware sync queue
-│   ├── store/useStore.ts        # Zustand (user, workspace, snaps, isOnline, syncQueue)
-│   └── types/index.ts
-│
-├── supabase/
-│   ├── migrations/              # SQL migrations (apply in order via `supabase db push`)
-│   ├── templates/               # Branded email templates
-│   └── config.toml              # Local dev stack + declared storage buckets
-│
-├── resources/                   # Icons, tray images, entitlements.mac.plist, app-bootstrap.json
-├── .github/workflows/
-│   ├── ci.yml                   # Lint, format + type checks, tests, build on push/PR to main/develop
-│   ├── secret-scan.yml          # gitleaks and local-only file check on every push and PR
-│   └── release.yml              # Manual: validate → bump minor → build all platforms → publish release
-├── electron-builder.yml
-└── package.json
+```bash
+npm run build:pack
 ```
 
----
+Packaging needs `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. The script writes them from `.env` to `resources/app-bootstrap.json`, which is bundled with the app. An existing `app-bootstrap.json` is used as it is, so delete it after changing `.env`. Do not share packaged builds with others.
 
-## Release Process
+[`electron-builder.yml`](electron-builder.yml) defines these targets:
 
-Releases are **manual only** — go to **Actions → Build and Release → Run workflow**. There is no tag-push or patch/major trigger: the workflow always bumps the **minor** version, builds all three platforms, and publishes a GitHub release. `npm run version:patch`/`version:major` are for local/manual version bumps outside this workflow.
+| Platform      | Targets                  |
+| ------------- | ------------------------ |
+| macOS (arm64) | `dmg`, `zip`             |
+| Windows (x64) | NSIS installer, portable |
+| Linux (x64)   | AppImage, `deb`, `rpm`   |
 
-### Required GitHub Secrets
+## Architecture
 
-| Secret                                  | Purpose                                                        |
-| --------------------------------------- | -------------------------------------------------------------- |
-| `SUPABASE_URL`                          | Bundled into the app at build time                             |
-| `SUPABASE_ANON_KEY`                     | Bundled into the app at build time                             |
-| `SUPABASE_SERVICE_ROLE_KEY`             | Bundled into the app at build time                             |
-| `CLIENT_ID` / `CLIENT_SECRET`           | GitHub OAuth connector (mapped to `GITHUB_CLIENT_ID`/`SECRET`) |
-| `ZOHO_CLIENT_ID` / `ZOHO_CLIENT_SECRET` | Zoho OAuth connector                                           |
-| `GITHUB_TOKEN`                          | Auto-provided — GitHub release creation                        |
+```mermaid
+flowchart LR
+  subgraph App[Electron app]
+    UI[Renderer: Next.js and React] <-->|IPC via preload| Main[Main process: capture, tray, sync]
+  end
+  Main --> Disk[(Local files)]
+  Main --> SB[(Supabase: auth, database, storage)]
+  Main --> GH[GitHub Issues]
+  Main --> ZO[Zoho Projects]
+  Main -.optional.-> AI[AI provider]
+```
 
-Secrets are written to `resources/app-bootstrap.json` by CI, read by `secure-config.ts` at first launch, encrypted into `electron-store`, then the bootstrap file is deleted. Builds are not code-signed (no `CSC_LINK`/notarization secrets configured).
+Built with Electron, Nextron, Next.js, React, TypeScript, Tailwind CSS, Zustand, Konva, Radix UI and Supabase. Versions are listed in [`package.json`](package.json).
 
-### Release Artifacts
-
-| Platform                           | Files                        |
-| ---------------------------------- | ---------------------------- |
-| macOS (arm64 only — Apple Silicon) | `.dmg`, `.zip`               |
-| Windows (x64)                      | NSIS `.exe`, portable `.exe` |
-| Linux (x64)                        | `.AppImage`, `.deb`, `.rpm`  |
-
----
+```text
+main/        Main process: entry, IPC handlers, services, utilities
+renderer/    Next.js pages, components, hooks, store
+supabase/    Migrations, email templates, local config
+resources/   Icons and entitlements
+tests/       Unit tests
+docs/        Decision records and contributor notes
+```
 
 ## Troubleshooting
 
-**Screen Recording permission denied (macOS)** — Go to System Settings → Privacy & Security → Screen Recording, enable SnapFlow, then **restart the app** (Electron requires a full restart after this permission is granted).
+| Problem                                   | Try                                                                                            |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Supabase is reported as not configured    | Check that `.env` is in the project root with both required values, then restart               |
+| Blank or failing captures on macOS        | Allow screen recording, then quit and reopen the app                                           |
+| No clicks or keys in a session            | Allow Accessibility on macOS                                                                   |
+| A shortcut does nothing                   | Sign in, close any app using the same keys, or use the tray menu                               |
+| GitHub sign-in does not return to the app | Check the provider setup and the `snapflow://auth/callback` redirect URL                       |
+| Tracker connection does not complete      | Check the callback URL and free port 3000                                                      |
+| Cloud sync fails                          | Run `supabase db push --linked` and `supabase seed buckets --linked`                           |
+| Native module errors after installing     | On Linux, install the headers listed in [Requirements](#requirements), then run `npm ci` again |
 
-**Invite email not received** — Verify `SUPABASE_SERVICE_ROLE_KEY` is set. Without it, invites fall back to OTP/magic-link. Check Supabase Dashboard → Authentication → Logs.
+Log files when running from source:
 
-**Storage upload fails with "row-level security policy"** — The storage bucket needs RLS policies in addition to being created; `supabase seed buckets` only creates the bucket, it doesn't attach policies. Check `supabase/migrations/` for a `storage.objects` policy migration and run `supabase db push --linked`.
+| Platform | Path                                                     |
+| -------- | -------------------------------------------------------- |
+| macOS    | `~/Library/Logs/snapflow-desktop/main.log`               |
+| Windows  | `%APPDATA%\snapflow-desktop (development)\logs\main.log` |
+| Linux    | `~/.config/snapflow-desktop (development)/logs/main.log` |
 
-**App logs**
+Remove personal data before sharing a log.
 
-```
-macOS:   ~/Library/Logs/SnapFlow/main.log
-Windows: %APPDATA%\SnapFlow\logs\main.log
-Linux:   ~/.config/SnapFlow/logs/main.log
-```
+## Documentation
 
----
+| Document                                        | Contents                           |
+| ----------------------------------------------- | ---------------------------------- |
+| [CONTEXT.md](CONTEXT.md)                        | Domain vocabulary                  |
+| [Secrets](docs/secrets.md)                      | Local secrets and the secret check |
+| [Decision records](docs/adr)                    | Why things are built as they are   |
+| [Services](main/docs/services.md)               | Main process services              |
+| [IPC map](main/docs/ipc-map.md)                 | Channels between the processes     |
+| [Pages](renderer/docs/pages.md)                 | Renderer pages                     |
+| [Database notes](supabase/CLAUDE.md)            | Tables and migrations              |
+| [Email templates](supabase/templates/README.md) | Supabase email setup               |
+| [Changelog](CHANGELOG.md)                       | Early version history              |
+
+## Contributing
+
+1. Open an [issue](https://github.com/hmake98/snapflow-desktop/issues) describing the change.
+2. Branch from `main`.
+3. Run the [checks](#scripts).
+4. Open a pull request with a [Conventional Commits](https://www.conventionalcommits.org) title.
 
 ## License
 
-MIT — see [LICENSE](LICENSE) for details.
+[MIT](LICENSE)
