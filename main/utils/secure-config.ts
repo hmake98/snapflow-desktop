@@ -9,10 +9,12 @@
  *     every launch → encrypt into electron-store → use those values.
  *   Dev without a `.env`: run `npm run seed-secrets` once — it prompts on the
  *     terminal and encrypts straight into electron-store.
- *   Prod, first launch: read plaintext bootstrap JSON (CI or
- *     `npm run build:pack` generated, gitignored, never committed) → encrypt
- *     via safeStorage → store in electron-store → delete bootstrap file.
+ *   Prod, first launch or an update that ships one: read plaintext bootstrap
+ *     JSON (CI or `npm run build:pack` generated, gitignored, never
+ *     committed) → encrypt via safeStorage → store in electron-store, its
+ *     values replacing stored ones → delete bootstrap file.
  *   Otherwise: decrypt from electron-store.
+ *   The service-role key is development-only; packaged apps never load it.
  *   Linux without a keyring: fall back to AES-256-GCM with a machine-derived
  *     key.
  *
@@ -22,11 +24,11 @@
 
 import path from "path";
 import fs from "fs";
-import crypto from "crypto";
 import readline from "readline";
-import { safeStorage, app } from "electron";
+import { app } from "electron";
 import Store from "electron-store";
 import log from "electron-log";
+import { decryptSecret, encryptSecret } from "./secret-box";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -40,10 +42,13 @@ interface SecureConfigStore {
 export const SECRET_KEYS = [
   "SUPABASE_URL",
   "SUPABASE_ANON_KEY",
-  "SUPABASE_SERVICE_ROLE_KEY",
   "GITHUB_CLIENT_ID",
   "GITHUB_CLIENT_SECRET",
 ] as const;
+
+// Server-only credentials: read from a local `.env` or seed in development,
+// never from a packaged app's bootstrap file or store.
+export const DEV_ONLY_SECRET_KEYS = ["SUPABASE_SERVICE_ROLE_KEY"] as const;
 
 // Features that degrade gracefully when absent (Zoho sync is disabled in the UI).
 export const OPTIONAL_SECRET_KEYS = [
@@ -51,11 +56,17 @@ export const OPTIONAL_SECRET_KEYS = [
   "ZOHO_CLIENT_SECRET",
 ] as const;
 
-const ALL_KEYS = [...SECRET_KEYS, ...OPTIONAL_SECRET_KEYS];
+const isOptional = (key: string) =>
+  (OPTIONAL_SECRET_KEYS as readonly string[]).includes(key) ||
+  (DEV_ONLY_SECRET_KEYS as readonly string[]).includes(key);
 
-// Static salt — not secret, just entropy for Linux key derivation.
-// Change this value to invalidate all previously derived keys on Linux.
-const LINUX_FALLBACK_SALT = "snapflow-secure-config-v1";
+function allowedKeys(): string[] {
+  return [
+    ...SECRET_KEYS,
+    ...OPTIONAL_SECRET_KEYS,
+    ...(app.isPackaged ? [] : DEV_ONLY_SECRET_KEYS),
+  ];
+}
 
 // ─── electron-store ───────────────────────────────────────────────────────────
 
@@ -63,67 +74,6 @@ const secureStore = new Store<SecureConfigStore>({
   name: "snapflow-secure-config",
   defaults: {},
 });
-
-// ─── Linux AES-256-GCM fallback ───────────────────────────────────────────────
-
-/**
- * Derives a 32-byte AES key from machine-specific data.
- * This is NOT as strong as OS Keychain but prevents trivial plaintext exposure.
- */
-function deriveMachineKey(): Buffer {
-  const userDataPath = app.getPath("userData");
-  return crypto
-    .createHash("sha256")
-    .update(userDataPath)
-    .update(LINUX_FALLBACK_SALT)
-    .digest();
-}
-
-function aesEncrypt(plaintext: string, key: Buffer): string {
-  const iv = crypto.randomBytes(12); // 96-bit IV for GCM
-  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
-  const encrypted = Buffer.concat([
-    cipher.update(plaintext, "utf8"),
-    cipher.final(),
-  ]);
-  const authTag = cipher.getAuthTag();
-  // Pack: iv (12) + authTag (16) + ciphertext
-  const combined = Buffer.concat([iv, authTag, encrypted]);
-  return combined.toString("base64");
-}
-
-function aesDecrypt(b64: string, key: Buffer): string {
-  const combined = Buffer.from(b64, "base64");
-  const iv = combined.subarray(0, 12);
-  const authTag = combined.subarray(12, 28);
-  const ciphertext = combined.subarray(28);
-  const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
-  decipher.setAuthTag(authTag);
-  return Buffer.concat([
-    decipher.update(ciphertext),
-    decipher.final(),
-  ]).toString("utf8");
-}
-
-// ─── Encryption facade ────────────────────────────────────────────────────────
-
-function encryptValue(plaintext: string): string {
-  if (safeStorage.isEncryptionAvailable()) {
-    return safeStorage.encryptString(plaintext).toString("base64");
-  }
-  // Linux fallback
-  log.warn(
-    "[SecureConfig] safeStorage unavailable — using AES-256-GCM fallback (Linux headless)"
-  );
-  return "aes:" + aesEncrypt(plaintext, deriveMachineKey());
-}
-
-function decryptValue(stored: string): string {
-  if (stored.startsWith("aes:")) {
-    return aesDecrypt(stored.slice(4), deriveMachineKey());
-  }
-  return safeStorage.decryptString(Buffer.from(stored, "base64"));
-}
 
 // ─── Core logic ───────────────────────────────────────────────────────────────
 
@@ -142,11 +92,11 @@ function tryLoadFromStore(): Record<string, string> | null {
     for (const key of SECRET_KEYS) {
       const stored = (secureStore as any).get(key);
       if (!stored) return null;
-      result[key] = decryptValue(stored as string);
+      result[key] = decryptSecret(stored as string);
     }
-    for (const key of OPTIONAL_SECRET_KEYS) {
+    for (const key of allowedKeys().filter(isOptional)) {
       const stored = (secureStore as any).get(key);
-      if (stored) result[key] = decryptValue(stored as string);
+      if (stored) result[key] = decryptSecret(stored as string);
     }
     return result;
   } catch (err) {
@@ -207,17 +157,17 @@ function readBootstrapFile(): Record<string, string> {
  * Encrypt all bootstrap secrets and persist to electron-store.
  */
 function encryptAndStore(secrets: Record<string, string>): void {
-  for (const key of ALL_KEYS) {
+  for (const key of allowedKeys()) {
     const value = secrets[key];
     if (!value) {
-      if ((OPTIONAL_SECRET_KEYS as readonly string[]).includes(key)) {
+      if (isOptional(key)) {
         (secureStore as any).delete(key);
       } else {
         log.warn(`[SecureConfig] Bootstrap missing key: ${key}`);
       }
       continue;
     }
-    (secureStore as any).set(key, encryptValue(value));
+    (secureStore as any).set(key, encryptSecret(value));
   }
 }
 
@@ -232,8 +182,7 @@ function deleteBootstrapFile(): void {
     }
   } catch (err) {
     log.warn("[SecureConfig] Could not delete bootstrap file:", err);
-    // Non-fatal — the bootstrap file will just be ignored on next launch
-    // because the store already has encrypted values.
+    // Non-fatal — the next launch reads the same values from it again.
   }
 }
 
@@ -241,7 +190,7 @@ function deleteBootstrapFile(): void {
  * Apply a secrets record to process.env.
  */
 function applyToEnv(secrets: Record<string, string>): void {
-  for (const key of ALL_KEYS) {
+  for (const key of allowedKeys()) {
     const value = secrets[key];
     if (value) process.env[key] = value;
   }
@@ -259,7 +208,7 @@ let envSource: EnvStatus["source"] = "none";
 
 export function getEnvStatus(): EnvStatus {
   const loaded: Record<string, boolean> = {};
-  for (const key of ALL_KEYS) loaded[key] = !!process.env[key];
+  for (const key of allowedKeys()) loaded[key] = !!process.env[key];
   return {
     source: envSource,
     nodeEnv: process.env.NODE_ENV ?? "(unset)",
@@ -276,64 +225,61 @@ class SecureConfig {
    * Must be called after app.whenReady().
    *
    * Flow:
-   *   1. Try to load all secrets from encrypted store (fast path on subsequent launches).
-   *   2. If store load succeeds → delete bootstrap file if present → apply to process.env.
-   *   3. If store load fails → read bootstrap file → encrypt → store → delete bootstrap → apply to process.env.
+   *   1. Dev with a `.env` that sets any key → use it (refreshing the store).
+   *   2. A bootstrap file, as shipped with an install or update → encrypt into
+   *      the store (its values replace stored ones) → delete the file.
+   *   3. Load from the encrypted store.
    */
   async initialize(): Promise<void> {
     // Dev: a project .env is the source of truth and overrides (and refreshes)
     // whatever an earlier seed left in the keychain, so edits take effect.
     const devEnv = app.isPackaged ? null : readDevEnvFile();
-    if (devEnv && ALL_KEYS.some((k) => devEnv[k])) {
+    if (devEnv && allowedKeys().some((k) => devEnv[k])) {
       encryptAndStore(devEnv);
       applyToEnv(devEnv);
       envSource = "dev-env-file";
       return;
     }
 
-    // Fast path: all secrets are already encrypted in store.
+    if (app.isPackaged) {
+      for (const key of DEV_ONLY_SECRET_KEYS) (secureStore as any).delete(key);
+    }
+
+    let bootstrapSecrets: Record<string, string> | null = null;
+    if (fs.existsSync(getBootstrapPath())) {
+      try {
+        bootstrapSecrets = readBootstrapFile();
+        encryptAndStore(bootstrapSecrets);
+        deleteBootstrapFile();
+      } catch (err) {
+        log.warn("[SecureConfig] Could not use bootstrap file:", err);
+      }
+    }
+
     const fromStore = tryLoadFromStore();
     if (fromStore) {
-      // Delete bootstrap if it somehow still exists (e.g., update shipped a new one).
-      deleteBootstrapFile();
       applyToEnv(fromStore);
-      envSource = "keychain";
+      envSource = bootstrapSecrets ? "bootstrap" : "keychain";
       return;
     }
 
-    // Slow path: no valid store data — must bootstrap.
-
-    let bootstrapSecrets: Record<string, string>;
-    try {
-      bootstrapSecrets = readBootstrapFile();
-    } catch (err) {
-      const devEnv = app.isPackaged ? null : readDevEnvFile();
-      if (devEnv) {
-        encryptAndStore(devEnv);
-        applyToEnv(devEnv);
-        envSource = "dev-env-file";
-        log.info("[SecureConfig] Imported dev .env into the OS keychain");
-        return;
-      }
-      // No bootstrap file (normal in local dev), no dev `.env`, and nothing
-      // usable in the encrypted store yet.
-      log.warn(
-        "[SecureConfig] No bootstrap file and no secrets in encrypted store:",
-        err
-      );
-      log.warn(
-        '[SecureConfig] Run "npm run seed-secrets" once to store credentials in the OS keychain.'
-      );
-      log.warn(
-        "[SecureConfig] Supabase and OAuth features will be unavailable until then."
-      );
+    if (bootstrapSecrets) {
+      applyToEnv(bootstrapSecrets);
+      envSource = "bootstrap";
       return;
     }
 
-    encryptAndStore(bootstrapSecrets);
-    deleteBootstrapFile();
-    applyToEnv(bootstrapSecrets);
-    envSource = "bootstrap";
+    // No bootstrap file (normal in local dev), no dev `.env`, and nothing
+    // usable in the encrypted store yet.
+    log.warn(
+      "[SecureConfig] No bootstrap file and no secrets in encrypted store."
+    );
+    log.warn(
+      '[SecureConfig] Run "npm run seed-secrets" once to store credentials in the OS keychain.'
+    );
+    log.warn(
+      "[SecureConfig] Supabase and OAuth features will be unavailable until then."
+    );
   }
 
   /**
@@ -350,10 +296,8 @@ class SecureConfig {
 
     const secrets: Record<string, string> = {};
 
-    for (const key of ALL_KEYS) {
-      const optional = (OPTIONAL_SECRET_KEYS as readonly string[]).includes(
-        key
-      );
+    for (const key of allowedKeys()) {
+      const optional = isOptional(key);
       secrets[key] = await promptMasked(
         `${key}${optional ? " (optional, Enter to skip)" : ""}: `
       );

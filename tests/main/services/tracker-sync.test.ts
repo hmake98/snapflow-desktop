@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { connectorService } from "../../../main/services/connectors";
 import { issueService } from "../../../main/services/issues";
-import { trackerSyncService } from "../../../main/services/tracker-sync";
+import {
+  editsSharedText,
+  trackerSyncService,
+} from "../../../main/services/tracker-sync";
 import type { Connector } from "../../../renderer/types";
 
 const http = vi.hoisted(() => ({
@@ -239,5 +242,17 @@ describe("a snap synced to Zoho", () => {
       `Zoho ${fields} sent but could not be confirmed, so later updates`
     );
     expect(message).not.toContain("updated");
+  });
+});
+
+describe("editsSharedText", () => {
+  it("counts a cleared description or emptied tags as an edit", () => {
+    expect(editsSharedText({ description: "" })).toBe(true);
+    expect(editsSharedText({ title: "" })).toBe(true);
+    expect(editsSharedText({ tags: [] })).toBe(true);
+  });
+
+  it("ignores edits to other fields", () => {
+    expect(editsSharedText({ syncStatus: "synced" })).toBe(false);
   });
 });

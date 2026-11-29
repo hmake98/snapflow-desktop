@@ -113,7 +113,10 @@ vi.mock("../../main/helpers", () => ({
     };
   },
 }));
-vi.mock("../../main/utils/callback-server", () => ({
+vi.mock("../../main/utils/callback-server", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../main/utils/callback-server")
+  >()),
   CallbackServer: class {
     ensureListening = mocks.ensureListening;
   },
@@ -367,6 +370,30 @@ describe("main process startup and sign-in", () => {
     );
     expect(mocks.setSession).not.toHaveBeenCalled();
   });
+
+  it.each(["sync:issue", "sync:issue-zoho"])(
+    "%s reports a missing snap as a failed result",
+    async (channel) => {
+      const { zohoService } = await import("../../main/services/zoho");
+      Object.assign(zohoService, { isConfigured: true });
+      const { issueService } = await import("../../main/services/issues");
+      Object.assign(issueService, {
+        getIssueById: () => undefined,
+        updateSyncStatus: async () => {
+          throw new Error("Snap not found");
+        },
+      });
+      await start();
+      app.user = person;
+
+      const result = await invoke(channel, {
+        issueId: "SF-gone",
+        connectorId: "c",
+      });
+
+      expect(result).toEqual({ success: false, error: "Issue not found" });
+    }
+  );
 
   it("reports a callback port clash instead of opening the browser", async () => {
     mocks.ensureListening.mockRejectedValue(new Error("Port 3000 is in use"));

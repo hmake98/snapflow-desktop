@@ -17,8 +17,8 @@ export interface HomeScreenPrefs {
 
 const DEFAULT_HOME_PREFS: HomeScreenPrefs = {
   viewMode: "grid",
-  sortBy: "name",
-  sortOrder: "asc",
+  sortBy: "date",
+  sortOrder: "desc",
   typeFilter: "all",
   statusFilter: "all",
   activeWorkspaceId: null,

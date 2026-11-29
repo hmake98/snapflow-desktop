@@ -38,6 +38,15 @@ function syncMessage(
   return sentences.join(". ");
 }
 
+/** True when an edit touches text that trackers and the cloud copy mirror; an emptied field counts. */
+export function editsSharedText(updates: Partial<Snap>): boolean {
+  return (
+    updates.title !== undefined ||
+    updates.description !== undefined ||
+    updates.tags !== undefined
+  );
+}
+
 export class TrackerSyncService {
   private queues = new Map<string, Promise<unknown>>();
 

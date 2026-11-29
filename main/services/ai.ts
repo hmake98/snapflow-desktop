@@ -7,7 +7,8 @@
  *   gemini    — Google Gemini 3.8 Flash (OpenAI-compat endpoint)
  *   anthropic — Anthropic Claude (claude-sonnet-4-6)
  *
- * Keys are stored locally in electron-store and never sent to SnapFlow servers.
+ * Keys are stored locally in electron-store, encrypted with the OS keychain
+ * (see utils/secret-box.ts), and never sent to SnapFlow servers.
  */
 
 import OpenAI from "openai";
@@ -16,6 +17,7 @@ import Store from "electron-store";
 import fs from "fs";
 import log from "electron-log";
 import { storageManager } from "../utils/storage";
+import { decryptSecret, encryptSecret } from "../utils/secret-box";
 
 // ── Provider definitions ─────────────────────────────────────────────────────
 
@@ -33,6 +35,9 @@ interface ProviderConfig {
 }
 
 const MAX_SESSION_IMAGES = 6;
+
+// Marks a stored key as encrypted; earlier versions stored keys as plain text.
+const ENCRYPTED_PREFIX = "sbx:";
 
 const PROVIDERS: Record<Provider, ProviderConfig> = {
   groq: {
@@ -111,13 +116,24 @@ export interface BugReport {
 
 export class AiService {
   private storeKey(provider: Provider): keyof AiStoreSchema {
+    if (!Object.hasOwn(PROVIDERS, provider)) {
+      throw new Error(`Unknown AI provider: ${provider}`);
+    }
     return `${provider}ApiKey` as keyof AiStoreSchema;
   }
 
   // ── Key management ──────────────────────────────────────────────────────
 
   setApiKey(provider: Provider, key: string): void {
-    aiStore.set(this.storeKey(provider), key.trim());
+    const trimmed = key.trim();
+    if (!trimmed) {
+      this.clearApiKey(provider);
+      return;
+    }
+    aiStore.set(
+      this.storeKey(provider),
+      ENCRYPTED_PREFIX + encryptSecret(trimmed)
+    );
     // Auto-set as active provider if none is set yet
     if (!aiStore.get("activeProvider")) {
       aiStore.set("activeProvider", provider);
@@ -134,12 +150,25 @@ export class AiService {
   }
 
   getStoredApiKey(provider: Provider): string | null {
-    return aiStore.get(this.storeKey(provider)) as string | null;
+    const stored = aiStore.get(this.storeKey(provider)) as string | null;
+    if (!stored) return null;
+    if (!stored.startsWith(ENCRYPTED_PREFIX)) {
+      // Encrypt a key saved in plain text by an earlier version.
+      this.setApiKey(provider, stored);
+      return stored;
+    }
+    try {
+      return decryptSecret(stored.slice(ENCRYPTED_PREFIX.length));
+    } catch (error) {
+      log.warn(`[AI] Could not decrypt the saved ${provider} key:`, error);
+      return null;
+    }
   }
 
   getMaskedKey(provider: Provider): string | null {
     const key = this.getStoredApiKey(provider);
     if (!key) return null;
+    if (key.length < 20) return "…" + key.slice(-2);
     return key.slice(0, 7) + "…" + key.slice(-4);
   }
 
@@ -161,6 +190,7 @@ export class AiService {
   }
 
   setActiveProvider(provider: Provider): void {
+    this.storeKey(provider);
     aiStore.set("activeProvider", provider);
   }
 
