@@ -4,6 +4,7 @@ import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   PendingSessionStore,
+  sessionForReview,
   type PendingSession,
 } from "../../../main/services/pending-session";
 import { storageManager } from "../../../main/utils/storage";
@@ -95,5 +96,15 @@ describe("a session awaiting review", () => {
     saved.set("session", { id: "broken" });
 
     expect(new PendingSessionStore().load()).toBeNull();
+  });
+
+  it("keeps everything a stopped session recorded", async () => {
+    const { timeline: _unused, ...stopped } = await sessionWithShot();
+    const timeline = [{ timestamp: 1500 }];
+
+    expect(sessionForReview(stopped, timeline)).toEqual({
+      ...stopped,
+      timeline,
+    });
   });
 });

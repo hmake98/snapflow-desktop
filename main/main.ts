@@ -9,6 +9,7 @@ import { authService } from "./services/auth";
 import { issueService, snapEditsFromWindow } from "./services/issues";
 import {
   pendingSessionStore,
+  sessionForReview,
   type PendingSession,
 } from "./services/pending-session";
 import { captureService } from "./services/capture";
@@ -974,15 +975,7 @@ function handleCaptureSessionToggle() {
         return;
       }
 
-      pendingSession = {
-        id: session.id,
-        start_time: session.start_time,
-        end_time: session.end_time,
-        events: session.events,
-        screenshots: session.screenshots,
-        timeline,
-        environment: session.environment,
-      };
+      pendingSession = sessionForReview(session, timeline);
       pendingSessionStore.save(pendingSession);
 
       // Navigate to the session review page.
@@ -3999,6 +3992,23 @@ if (app && app.on) {
   // Set isQuitting flag before quit begins (handles CMD+Q, dock quit, etc.)
   app.on("before-quit", () => {
     isQuitting = true;
+    // A session still recording is kept for review at the next launch.
+    if (debugCollector.getActiveSession()) {
+      try {
+        let timeline: unknown[] = [];
+        try {
+          timeline = debugCollector.getSessionTimeline();
+        } catch {
+          // timeline is best-effort
+        }
+        const session = debugCollector.stopSession();
+        if (session.screenshots.length > 0) {
+          pendingSessionStore.save(sessionForReview(session, timeline));
+        }
+      } catch (err) {
+        log.error("[Session] Could not keep the active session:", err);
+      }
+    }
     // Also notify the main window that we're quitting
     if (mainWindow && mainWindow.setQuitting) {
       mainWindow.setQuitting(true);

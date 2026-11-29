@@ -19,6 +19,22 @@ export interface PendingSession {
   environment?: { os: string; screen: string; appVersion: string };
 }
 
+/** The review record for a stopped session. */
+export function sessionForReview(
+  session: Omit<PendingSession, "timeline">,
+  timeline: unknown[]
+): PendingSession {
+  return {
+    id: session.id,
+    start_time: session.start_time,
+    end_time: session.end_time,
+    events: session.events,
+    screenshots: session.screenshots,
+    timeline,
+    environment: session.environment,
+  };
+}
+
 const store = new Store<{ session: PendingSession | null }>({
   name: "snapflow-pending-session",
   defaults: { session: null },
