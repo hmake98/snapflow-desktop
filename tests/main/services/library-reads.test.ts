@@ -126,6 +126,21 @@ describe("AI descriptions", () => {
     ).rejects.toThrow("SnapFlow library");
     expect(calls.ai).not.toHaveBeenCalled();
   });
+
+  it("reports a deleted screenshot as unavailable, not as a key problem", async () => {
+    await fs.rm(saved);
+
+    const error = await service
+      .generateScreenshotDescription({
+        filePath: saved,
+        userNotes: "The save button does nothing at all",
+      })
+      .catch((err: unknown) => err);
+
+    expect(AiService.friendlyError(error)).toBe(
+      "Screenshot file unavailable — it may have been moved or deleted"
+    );
+  });
 });
 
 describe("cloud sync", () => {

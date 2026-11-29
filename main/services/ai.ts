@@ -584,6 +584,10 @@ Write in past tense. Be specific and factual.`;
 
   static friendlyError(err: unknown): string {
     const msg = err instanceof Error ? err.message : String(err);
+    // Checked first: the cause can contain text the provider checks match.
+    if (msg.startsWith("Could not read screenshot")) {
+      return "Screenshot file unavailable — it may have been moved or deleted";
+    }
     if (
       msg.includes("429") ||
       msg.includes("quota") ||
