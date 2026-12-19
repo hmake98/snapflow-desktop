@@ -5,6 +5,8 @@
 
 ## Status
 
+Replaced by the draft specs in [`docs/specs/`](../specs/README.md) and the proposed [ADR-0008](../adr/0008-local-claude-code-agents.md). Kept for reference.
+
 Draft. Nothing built. Pipeline design and implementation tickets (BA-1 to BA-11) added. Assumptions about existing code are **unverified** — check each against source before implementing (see "Assumptions to verify").
 
 ## Summary
