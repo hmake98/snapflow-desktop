@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 
 /** Settings a development run may take from the project's `.env`. */
-export const DEV_ENV_KEYS = ["GITHUB_CLIENT_ID"] as const;
+export const DEV_ENV_KEYS = ["GITHUB_CLIENT_ID", "SNAPFLOW_AGENTS"] as const;
 
 /**
  * Development only: copy `DEV_ENV_KEYS` from the project-root `.env` into

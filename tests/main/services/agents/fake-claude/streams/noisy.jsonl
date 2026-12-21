@@ -1,0 +1,5 @@
+Warning: no stdin data received in 3s, proceeding without it.
+{"type":"system","subtype":"init","cwd":"/tmp/run","session_id":"5383a8ab-a95b-47ad-9b3b-2f76938d3cb9","tools":[],"mcp_servers":[],"model":"claude-haiku-5-5","permissionMode":"dontAsk","apiKeySource":"none","claude_code_version":"2.1.353"}
+not json at all
+[1,2,3]
+{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"done","session_id":"5383a8ab-a95b-47ad-9b3b-2f76938d3cb9","total_cost_usd":0.0001,"usage":{"input_tokens":1,"output_tokens":1}}

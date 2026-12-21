@@ -1,6 +1,6 @@
 # IPC map — `main/main.ts`
 
-89 IPC channels across 18 namespaces (renamed from `background.ts`; verify this count against `grep -c 'ipcMain\.handle(' main/main.ts` if it's been a while — it drifts as features land). **Use this instead of reading `main.ts`.** Once you find the channel by name, `grep -n "namespace:action" main/main.ts` lands you on the exact handler.
+92 IPC channels across 19 namespaces (renamed from `background.ts`; verify this count against `grep -c 'ipcMain\.handle(' main/main.ts` if it's been a while — it drifts as features land). **Use this instead of reading `main.ts`.** Once you find the channel by name, `grep -n "namespace:action" main/main.ts` lands you on the exact handler.
 
 ## Conventions
 
@@ -9,6 +9,14 @@
 - Renderer calls via `window.api.<method>` (defined in `main/preload.ts`).
 
 ## Channels by namespace
+
+### `agent:*` — Agents on the user's own Claude Code (`main/services/agents/`)
+
+Off unless `SNAPFLOW_AGENTS=1` (`agentsFeatureEnabled`); while off, every `agent:*` channel answers with an error. `app:feature-flags` reports `agents`. The renderer never sends a path or command to run.
+
+- `agent:status` — the installed Claude Code: found or not, version against the tested minimum, signed in or not, with a plain message and the step that fixes it. `{ refresh: true }` checks again.
+- `agent:choose-claude-path` — opens a file dialog in the main process; the chosen program is remembered (Settings, Advanced)
+- `agent:find-claude-automatically` — forgets the chosen program
 
 ### `app:*` — Window lifecycle (`main/main.ts`)
 

@@ -43,3 +43,15 @@ describe("the IPC bridge the app window gets", () => {
     expect(ipc.send).not.toHaveBeenCalledWith("issue:delete", {});
   });
 });
+
+describe("the Claude Code methods the app window gets", () => {
+  it("only names an agent channel, never a program to run", () => {
+    exposed.api.getClaudeStatus(true);
+    exposed.api.chooseClaudePath();
+    exposed.api.findClaudeAutomatically();
+
+    expect(ipc.invoke).toHaveBeenCalledWith("agent:status", { refresh: true });
+    expect(ipc.invoke).toHaveBeenCalledWith("agent:choose-claude-path");
+    expect(ipc.invoke).toHaveBeenCalledWith("agent:find-claude-automatically");
+  });
+});

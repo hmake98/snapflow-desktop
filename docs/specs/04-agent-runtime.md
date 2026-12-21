@@ -17,10 +17,29 @@ main/services/agents/
 `ClaudeRuntime` is an interface, so another sign-in method or an SDK can replace the CLI.
 
 - **Finding the binary:** a packaged app may not inherit the shell `PATH`. Check the configured path, then known install locations, then ask a login shell. Record the version and require a tested minimum.
+- **Windows:** only the native install (`claude.exe`) is supported. An npm install exposes `claude.cmd`, which SnapFlow does not launch; Settings and the not-found message say so.
 - **Do not use `--bare`:** it ignores the subscription sign-in.
 - **Flags per stage:** `-p --output-format stream-json --verbose --json-schema --model --effort --tools --allowedTools --disallowedTools --permission-mode dontAsk --mcp-config --strict-mcp-config --setting-sources --session-id` / `--resume`, `--max-turns`.
 - `--strict-mcp-config` is required: without it, a run could reach the user's other MCP servers, such as mail or calendar.
-- **To verify in AG-1:** which `--setting-sources` value loads the repository's `CLAUDE.md` without loading its hooks or settings.
+- **Verified in AG-1** (Claude Code 2.1.353, 2026-12-20, `haiku`, a temporary repository whose `CLAUDE.md` held a codeword and whose `.claude/settings.json` and `.claude/settings.local.json` each held a hook that wrote a marker file):
+
+  | Run with                                                                                            | `CLAUDE.md` read | Hooks run               |
+  | --------------------------------------------------------------------------------------------------- | ---------------- | ----------------------- |
+  | `--setting-sources ""`                                                                              | no               | none                    |
+  | `--setting-sources project`                                                                         | yes              | the repository's        |
+  | `--setting-sources local`                                                                           | no               | `settings.local.json`'s |
+  | `--setting-sources project,local`                                                                   | yes              | both                    |
+  | `--setting-sources user`                                                                            | no               | the user's own          |
+  | `--setting-sources ""` `--add-dir <worktree>`, env `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` | yes              | none                    |
+  | `--setting-sources project` `--settings '{"disableAllHooks":true}'`                                 | yes              | none, but settings load |
+
+  No `--setting-sources` value reads `CLAUDE.md` without also loading that repository's settings and hooks. SnapFlow always passes `--setting-sources ""` and, when a stage should follow the repository's `CLAUDE.md`, adds `--add-dir <worktree>` with `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` (`instructionsDir` in `claude-runtime.ts`). `disableAllHooks` is not used: the repository's permissions and environment would still load.
+
+- **Tested minimum:** 2.1.353 (`MINIMUM_CLAUDE_VERSION`). Older versions show "too old" with `claude update`.
+- **Sign-in check:** `claude auth status --json`; SnapFlow reads only `loggedIn` and `authMethod`. It exits 1 when signed out. The check passes `--setting-sources ""` before `auth`, the same scope as a run. A sign-in that exists only in `settings.json` (an API key helper, Bedrock or Vertex) is not supported and shows as signed out.
+- **Environment:** a stage sees only an allowlist of variables (`claudeEnv`), so GitHub, Zoho, cloud and SSH credentials and `ANTHROPIC_API_KEY` stay out. The prompt goes on stdin, never in the arguments.
+- **Failures:** a signed-out run ends with an assistant message `error: "authentication_failed"` and a `result` with `is_error: true`; a usage limit sends `rate_limit_event` with `status: "rejected"` and `resetsAt`. Each becomes a plain message and one next step (`claude-stream.ts`). Cancel stops the process group, then force-stops it after 5 seconds.
+- **Feature flag:** agents are off unless SnapFlow starts with `SNAPFLOW_AGENTS=1` (development runs also read it from the project `.env`). Nothing in the app turns it on.
 
 ## Who decides what
 

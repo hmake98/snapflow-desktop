@@ -9,6 +9,7 @@ One line per service. Line counts as of last index update. **Use this to pick a 
 | `clipboard.ts` | 160 | `ClipboardService` / `clipboardService` | Paste-as-bug snap creation from clipboard images. |
 | `connectors.ts` | 1213 | `ConnectorService` / `connectorService` | CRUD for GitHub + Zoho connector configs per workspace, kept on the computer; tokens kept apart, encrypted (`withoutSecrets` strips them for the renderer). Tracker record create, update, and removal; images go into the tracker itself. |
 | `capture-context/` (dir) | — | `CaptureContextService` / `captureContextService` | Each new Snap's `context.json` (tier 1, `docs/specs/02-capture-context.md`): environment and displays with scale, the front window, or for a window capture the chosen one, and its bounds (macOS window list; window titles only elsewhere), annotations as data, session steps without typed text, the "What should happen instead?" note. `collectors.ts` gives each collector 500 ms and skips it on failure; `redaction.ts` replaces tokens, keys, authorization values, emails and card-like numbers before anything is written, and counts them. |
+| `agents/` (dir) | — | `CliClaudeRuntime` / `claudeRuntime`, `AgentService` / `agentService` | Agents on the user's installed Claude Code, behind `SNAPFLOW_AGENTS=1` (`agent-settings.ts`). `claude-runtime.ts`: find `claude` (chosen program, install folders, then the login shell), check version and sign-in (`claude auth status`, reading only `loggedIn` and `authMethod`), spawn a stage in print mode with a filtered environment, cancel it with its process group. `claude-stream.ts`: read stream-json and turn how a run ended (signed out, usage limit, cancelled, crashed, …) into a plain message. `agent-service.ts`: what `agent:*` calls. |
 | `debug-collector/` (dir) | — | — | Session capture for bug reports: timeline, snapshots, screenshots. See `collector:*` IPC channels. |
 | `github.ts` | 242 | `GitHubService` / `githubService` | GitHub device-flow sign-in (public client ID only), repo/user fetch. |
 | `issues.ts` | 360 | `SnapService` / `snapService` + legacy `IssueService` / `issueService` | Snap (formerly Issue) CRUD via `electron-store` (store name `snapflow-snaps`, file `snapflow-snaps.json`). Writes a new Snap's `context.json` and records it as `contextPath`; a failed write still saves the Snap. |
@@ -40,6 +41,7 @@ One line per service. Line counts as of last index update. **Use this to pick a 
 | Onboarding step state                  | `onboarding.ts`                                                                                   |
 | Bug-report session capture (collector) | `debug-collector/`                                                                                |
 | Auto-update behavior                   | `updater.ts`                                                                                      |
+| Running the user's Claude Code         | `agents/claude-runtime.ts`, `agents/claude-stream.ts`                                             |
 
 ## Files exceeding 1000 lines
 
@@ -57,7 +59,7 @@ Not services (no IPC-facing business logic), but load-bearing infrastructure oth
 | `utils/external-links.ts`   | `openWebLink` (https only) and `restrictWindowLinks`, applied to every window's contents.                                                                         |
 | `utils/capture-geometry.ts` | Matches a display to its `desktopCapturer` source; maps an overlay selection to a crop rectangle.                                                                 |
 | `utils/pending-capture.ts`  | `PendingCapture` — hands each new screenshot to the editor and returns its ID (`deliverCapture` in `main.ts` notes the capture's context under it).               |
-| `utils/dev-env.ts`          | Development runs read `GITHUB_CLIENT_ID` from the project `.env`; `githubClientId()` falls back to the ID embedded at build time.                                 |
+| `utils/dev-env.ts`          | Development runs read `GITHUB_CLIENT_ID` and `SNAPFLOW_AGENTS` from the project `.env`; `githubClientId()` falls back to the ID embedded at build time.           |
 | `utils/secret-box.ts`       | `encryptSecret` / `decryptSecret` — `safeStorage` encryption (AES-256-GCM fallback on Linux without a keyring), used by the connector token store.                |
 | `utils/id-generator.ts`     | Generates snap/issue IDs (date-based, not UUID).                                                                                                                  |
 | `helpers/create-window.ts`  | `BrowserWindow` factory for the main window (persists window state) — re-exported via `helpers/index.ts`.                                                         |

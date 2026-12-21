@@ -197,6 +197,13 @@ const api = {
   validateZohoConnector: (accessToken: string, portalId: string) =>
     ipcRenderer.invoke("connector:validate-zoho", { accessToken, portalId }),
   getFeatureFlags: () => ipcRenderer.invoke("app:feature-flags"),
+
+  // Agents, off unless SNAPFLOW_AGENTS=1: the user's installed Claude Code
+  getClaudeStatus: (refresh = false) =>
+    ipcRenderer.invoke("agent:status", { refresh }),
+  chooseClaudePath: () => ipcRenderer.invoke("agent:choose-claude-path"),
+  findClaudeAutomatically: () =>
+    ipcRenderer.invoke("agent:find-claude-automatically"),
   zohoSignIn: () => ipcRenderer.invoke("connector:zoho-signin"),
   getZohoPortals: () => ipcRenderer.invoke("connector:get-zoho-portals"),
   getZohoProjects: (portalId: string) =>

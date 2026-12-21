@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","cwd":"/tmp/run","session_id":"5383a8ab-a95b-47ad-9b3b-2f76938d3cb9","tools":[],"mcp_servers":[],"model":"claude-haiku-5-5","permissionMode":"dontAsk","apiKeySource":"none","claude_code_version":"2.1.353"}
+{"type":"result","subtype":"error_max_turns","is_error":true,"duration_ms":9000,"num_turns":3,"stop_reason":"tool_use","session_id":"5383a8ab-a95b-47ad-9b3b-2f76938d3cb9","total_cost_usd":0.01,"usage":{"input_tokens":10,"output_tokens":10}}

@@ -234,3 +234,20 @@ export type IPCChannel =
   | "app:quit"
   | "app:show-window"
   | "app:hide-window";
+
+/** The user's installed Claude Code, as `agent:status` reports it. */
+export interface ClaudeStatus {
+  state: "ready" | "missing" | "too-old" | "signed-out" | "unavailable";
+  message: string;
+  action:
+    "install" | "choose-path" | "update" | "sign-in" | "check-again" | null;
+  path: string | null;
+  foundBy: "setting" | "known-location" | "login-shell" | null;
+  version: string | null;
+  minimumVersion: string;
+  authMethod: string | null;
+  chosenPath: string | null;
+  helpUrl: string | null;
+  checkedAt: number;
+  detail?: string;
+}

@@ -70,9 +70,37 @@ _Avoid_: Integration
 The act of pushing a Snap to an external tracker via a Connector, recorded on the Snap (`syncedTo`). Offline-aware via the Zustand `syncQueue`. There is no cloud sync.
 _Avoid_: Push, Export
 
+### Agents
+
+Specified in `docs/specs/`, decided in ADR-0008. Off unless `SNAPFLOW_AGENTS=1`; a public release must not turn them on until Anthropic confirms the use of a subscription in writing.
+
+**Claude Code**:
+The user's own installed, unmodified `claude` CLI, run by the main process (`main/services/agents/claude-runtime.ts`). SnapFlow never reads or stores its sign-in; it only asks whether it is signed in (`claude auth status`).
+_Avoid_: the agent, the model (Claude Code runs a model; it is not one)
+
+**Claude Code status**:
+Whether Claude Code can be used now: `ready`, `missing`, `too-old`, `signed-out` or `unavailable`, each with a plain message and the one step that fixes it. Shown in Settings → General.
+
+**Agent Run**:
+The work on one Snap or one request, from triage to result.
+
+**Stage**:
+One step of an Agent Run, run as one Claude Code process in print mode. Its outcome is either done or a failure with a reason (`signed-out`, `usage-limit`, `cancelled`, …).
+
+**Task**:
+A part of a large Agent Run, limited to one Code Source.
+
+**Code Source**:
+A GitHub repository or local folder attached to a Workspace. Not a Connector (a Connector is where Snaps sync to).
+_Avoid_: project, linked repo
+
+**Assistant**:
+The chat the user talks to. It starts and reports Agent Runs; it does not edit code.
+
 ## Common confusions
 
 - **Snap vs Issue.** Same thing. Schema and most renderer code use `Snap`; IPC channel names still use `issue:`.
 - **Session (auth) vs Session (capture/collector).** There is no auth session today; `session:*` channels belong to the capture/collector subsystem, except `session:is-initialized` (local profile ready).
 - **Source vs Screen.** A "screen" is a physical display from `screen.getAllDisplays()`. A "source" is what `desktopCapturer.getSources()` returns — can be a screen **or** a window.
+- **Code Source vs Connector.** A Code Source is code agents read; a Connector is a tracker Snaps sync to.
 - **Tenant vs Workspace.** A tenant is an org; a workspace is a project inside the org. A user with multiple workspaces under one tenant is normal. A user with workspaces under multiple tenants is the multi-org case.

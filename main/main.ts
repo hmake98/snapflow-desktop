@@ -1,5 +1,6 @@
 import path from "path";
 import electron from "electron";
+import type { OpenDialogOptions } from "electron";
 import serve from "electron-serve";
 import log from "electron-log";
 import { URL } from "url";
@@ -43,6 +44,7 @@ import {
   OAuthStates,
 } from "./utils/callback-server";
 import { loadDevEnv } from "./utils/dev-env";
+import { agentService } from "./services/agents/agent-service";
 
 const {
   app,
@@ -1083,7 +1085,7 @@ if (app && app.requestSingleInstanceLock) {
     (async () => {
       await app.whenReady();
 
-      // Development builds may take GITHUB_CLIENT_ID from the project .env.
+      // Development builds may take GITHUB_CLIENT_ID and SNAPFLOW_AGENTS from the project .env.
       loadDevEnv(app.isPackaged);
 
       // Serves library files to the renderer as snapflow:// URLs.
@@ -2140,7 +2142,49 @@ function setupIPCHandlers() {
   ipcMain.handle("app:feature-flags", () => ({
     zoho: zohoService.isConfigured,
     githubSignIn: githubService.canSignIn,
+    agents: agentService.isEnabled,
   }));
+
+  // Agents (behind the SNAPFLOW_AGENTS flag): the user's installed Claude Code.
+  ipcMain.handle("agent:status", async (_, args?: { refresh?: unknown }) => {
+    try {
+      const data = await agentService.status(args?.refresh === true);
+      return { success: true, data };
+    } catch (error) {
+      return fail("Claude Code status", error);
+    }
+  });
+
+  // The file is picked here, in the main process; the renderer never sends a path to run.
+  ipcMain.handle("agent:choose-claude-path", async (event) => {
+    try {
+      agentService.ensureEnabled();
+      const owner = BrowserWindow.fromWebContents(event.sender);
+      const options: OpenDialogOptions = {
+        title: "Choose the Claude Code program",
+        properties: ["openFile", "noResolveAliases", "showHiddenFiles"],
+      };
+      const picked = owner
+        ? await dialog.showOpenDialog(owner, options)
+        : await dialog.showOpenDialog(options);
+      if (picked.canceled || picked.filePaths.length === 0) {
+        return { success: true, data: await agentService.status() };
+      }
+      const data = await agentService.useClaudePath(picked.filePaths[0]);
+      return { success: true, data };
+    } catch (error) {
+      return fail("Choose Claude Code", error);
+    }
+  });
+
+  ipcMain.handle("agent:find-claude-automatically", async () => {
+    try {
+      const data = await agentService.useClaudePath(null);
+      return { success: true, data };
+    } catch (error) {
+      return fail("Find Claude Code", error);
+    }
+  });
 
   // The user's own Zoho app details, kept encrypted on this computer.
   ipcMain.handle("connector:get-zoho-app", () => {
@@ -2719,6 +2763,7 @@ if (app && app.on) {
   // Set isQuitting flag before quit begins (handles CMD+Q, dock quit, etc.)
   app.on("before-quit", () => {
     isQuitting = true;
+    agentService.stopAll();
     // A session still recording is kept for review at the next launch.
     if (debugCollector.getActiveSession()) {
       try {

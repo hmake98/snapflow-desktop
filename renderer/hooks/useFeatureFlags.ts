@@ -5,6 +5,8 @@ export interface FeatureFlags {
   zoho: boolean;
   /** This build can sign in to GitHub with the device flow. */
   githubSignIn: boolean;
+  /** Agents on the user's Claude Code; off unless SNAPFLOW_AGENTS=1. */
+  agents: boolean;
 }
 
 let cached: FeatureFlags | null = null;
@@ -26,9 +28,10 @@ export function refreshFeatureFlags(): Promise<void> {
 }
 
 // Optimistic until the main process answers, so enabled installs don't flash a disabled state.
+// Agents stay hidden until the main process says they are on.
 export function useFeatureFlags(): FeatureFlags {
   const [flags, setFlags] = useState<FeatureFlags>(
-    cached ?? { zoho: true, githubSignIn: true }
+    cached ?? { zoho: true, githubSignIn: true, agents: false }
   );
 
   useEffect(() => {

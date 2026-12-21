@@ -4,6 +4,7 @@ import { useRouter } from "next/router";
 import { useStore } from "../store/useStore";
 import {
   AccountSection,
+  ClaudeSection,
   DisplaysSection,
   GitHubConnectorManager,
   ZohoAppForm,
@@ -19,7 +20,7 @@ type Tab = "account" | "connectors" | "general";
 export default function SettingsPage() {
   const router = useRouter();
   const { user: storeUser } = useStore();
-  const { zoho: zohoAvailable } = useFeatureFlags();
+  const { zoho: zohoAvailable, agents: agentsAvailable } = useFeatureFlags();
   const [activeTab, setActiveTab] = useState<Tab>("account");
 
   useEffect(() => {
@@ -226,6 +227,14 @@ export default function SettingsPage() {
                   <>
                     <UpdatesSection />
                     <DisplaysSection />
+                    {agentsAvailable && (
+                      <Section
+                        title="Claude Code"
+                        description="SnapFlow uses the Claude Code installed on this computer. It never sees your Claude sign-in."
+                      >
+                        <ClaudeSection />
+                      </Section>
+                    )}
                   </>
                 )}
               </div>
