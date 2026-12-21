@@ -4,6 +4,7 @@ import { storageManager } from "../utils/storage";
 import { withoutTypedText } from "./debug-collector/recorded-activity";
 import log from "electron-log";
 import type { TrackerFingerprint, TrackerLink } from "./connectors";
+import { captureContextService, type CaptureContext } from "./capture-context";
 
 interface SessionSnapData {
   sessionId: string;
@@ -19,6 +20,7 @@ interface SessionSnapData {
     appName: string;
     windowTitle: string;
     url?: string;
+    bounds?: { x: number; y: number; width: number; height: number };
   }>;
 }
 
@@ -38,6 +40,8 @@ export interface Snap {
   workspaceId?: string;
   tags?: string[];
   sessionData?: SessionSnapData;
+  /** The snap's `context.json`; snaps saved before it existed have none. */
+  contextPath?: string;
   [key: string]: unknown;
 }
 
@@ -56,6 +60,24 @@ const store = new Store<{ snaps: Snap[]; typedTextRemoved: boolean }>({
 function cleanSnap<T extends { sessionData?: unknown }>(snap: T): T {
   const sessionData = withoutTypedText(snap.sessionData);
   return sessionData === snap.sessionData ? snap : { ...snap, sessionData };
+}
+
+/**
+ * Saves the snap's context beside its metadata. A failure is logged and the
+ * snap is saved without one: capture never fails because of its context.
+ */
+async function withContext(
+  snap: Snap,
+  context: CaptureContext | undefined
+): Promise<Snap> {
+  if (!context) return snap;
+  try {
+    const contextPath = await captureContextService.write(snap.id, context);
+    return { ...snap, contextPath };
+  } catch (error) {
+    log.warn("[Snap Service] Saving the capture context failed:", error);
+    return snap;
+  }
 }
 
 /** Every local file a snap refers to. */
@@ -103,23 +125,27 @@ export class SnapService {
     title: string,
     sessionData: SessionSnapData,
     description?: string,
-    workspaceId?: string
+    workspaceId?: string,
+    context?: CaptureContext
   ): Promise<Snap> {
     const firstScreenshot = sessionData.screenshotPaths[0] ?? "";
-    const snap: Snap = {
-      id: generateIssueId(),
-      title,
-      description,
-      type: "session",
-      timestamp: new Date().toISOString(),
-      filePath: firstScreenshot,
-      thumbnailPath: firstScreenshot,
-      syncStatus: "local",
-      syncedTo: [],
-      userId,
-      workspaceId,
-      sessionData: withoutTypedText(sessionData),
-    };
+    const snap = await withContext(
+      {
+        id: generateIssueId(),
+        title,
+        description,
+        type: "session",
+        timestamp: new Date().toISOString(),
+        filePath: firstScreenshot,
+        thumbnailPath: firstScreenshot,
+        syncStatus: "local",
+        syncedTo: [],
+        userId,
+        workspaceId,
+        sessionData: withoutTypedText(sessionData),
+      },
+      context
+    );
 
     const snaps = (store as any).get("snaps");
     snaps.push(snap);
@@ -136,21 +162,25 @@ export class SnapService {
     filePath: string,
     description?: string,
     thumbnailPath?: string,
-    workspaceId?: string
+    workspaceId?: string,
+    context?: CaptureContext
   ): Promise<Snap> {
-    const snap: Snap = {
-      id: generateIssueId(),
-      title,
-      description,
-      type,
-      timestamp: new Date().toISOString(),
-      filePath,
-      thumbnailPath,
-      syncStatus: "local",
-      syncedTo: [],
-      userId,
-      workspaceId,
-    };
+    const snap = await withContext(
+      {
+        id: generateIssueId(),
+        title,
+        description,
+        type,
+        timestamp: new Date().toISOString(),
+        filePath,
+        thumbnailPath,
+        syncStatus: "local",
+        syncedTo: [],
+        userId,
+        workspaceId,
+      },
+      context
+    );
 
     const snaps = (store as any).get("snaps");
     snaps.push(snap);
@@ -344,7 +374,8 @@ export class IssueService extends SnapService {
     filePath: string,
     description?: string,
     thumbnailPath?: string,
-    workspaceId?: string
+    workspaceId?: string,
+    context?: CaptureContext
   ): Promise<Issue> {
     if (
       !storageManager.isLibraryFile(filePath) ||
@@ -359,7 +390,8 @@ export class IssueService extends SnapService {
       filePath,
       description,
       thumbnailPath,
-      workspaceId
+      workspaceId,
+      context
     );
   }
 

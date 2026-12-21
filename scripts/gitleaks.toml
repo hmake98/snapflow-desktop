@@ -13,3 +13,8 @@ id = "groq-api-key"
 description = "Groq API key"
 regex = '''\bgsk_[A-Za-z0-9]{40,}'''
 keywords = ["gsk_"]
+
+# These tests feed made-up credentials to the redaction code to check it removes them.
+[[allowlists]]
+description = "Fake credentials in the redaction tests"
+paths = ['''^tests/main/services/capture-context/redaction\.test\.ts$''']

@@ -52,6 +52,10 @@ None today: there is no sign-in (ADR-0007). `session:is-initialized` only report
 **Capture**:
 Verb: taking a screenshot. Noun: the resulting image.
 
+**Capture Context**:
+What a Snap recorded about the moment it was taken, saved as `context.json` beside the Snap's `meta.json` and linked from the Snap as `contextPath` (`main/services/capture-context/`, `docs/specs/02-capture-context.md`). Versioned by `schemaVersion`; Snaps saved before it existed have none and stay valid. Text in it is redacted before it is written, and typed text is never recorded. An empty list means "not captured", not "nothing happened".
+_Avoid_: metadata (that is `meta.json`, the Snap record itself)
+
 **Collector**:
 The debug-collector subsystem (`main/services/debug-collector/`). Captures session timelines — events, snapshots, screenshots — for bug reports. See `collector:*` IPC channels.
 

@@ -6,8 +6,8 @@ describe("PendingCapture", () => {
     const pending = new PendingCapture();
     const send = vi.fn();
 
-    pending.deliver("data:first", "fullscreen", { send });
-    pending.deliver("data:second", "fullscreen", { send });
+    expect(pending.deliver("data:first", "fullscreen", { send })).toBe(1);
+    expect(pending.deliver("data:second", "fullscreen", { send })).toBe(2);
 
     expect(send.mock.calls.slice(2)).toEqual([
       ["navigate", "/annotate"],

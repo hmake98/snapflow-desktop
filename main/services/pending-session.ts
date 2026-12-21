@@ -1,6 +1,7 @@
 import Store from "electron-store";
 import log from "electron-log";
 import { storageManager } from "../utils/storage";
+import type { ContextEnvironment } from "./capture-context/types";
 
 /** A finished capture session the user has not yet saved or discarded. */
 export interface PendingSession {
@@ -13,10 +14,16 @@ export interface PendingSession {
     timestamp: number;
     file_path: string;
     trigger: string;
-    windowMeta?: { appName: string; windowTitle: string; url?: string };
+    windowMeta?: {
+      appName: string;
+      windowTitle: string;
+      url?: string;
+      bounds?: { x: number; y: number; width: number; height: number };
+    };
   }[];
   timeline: unknown[];
   environment?: { os: string; screen: string; appVersion: string };
+  contextEnvironment?: ContextEnvironment;
 }
 
 /** The review record for a stopped session. */
@@ -32,6 +39,7 @@ export function sessionForReview(
     screenshots: session.screenshots,
     timeline,
     environment: session.environment,
+    contextEnvironment: session.contextEnvironment,
   };
 }
 

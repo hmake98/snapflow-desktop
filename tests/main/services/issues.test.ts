@@ -9,6 +9,7 @@ import {
   type Snap,
 } from "../../../main/services/issues";
 import { storageManager } from "../../../main/utils/storage";
+import type { CaptureContext } from "../../../main/services/capture-context";
 
 const saved = vi.hoisted(() => new Map<string, unknown>());
 // The real store hands out a fresh copy on every read.
@@ -351,5 +352,111 @@ describe("snap changes from the app window", () => {
       image
     );
     expect(snap.filePath).toBe(image);
+  });
+});
+
+function captureContext(note?: string): CaptureContext {
+  return {
+    schemaVersion: 1,
+    capturedAt: "2026-01-05T12:00:00.000Z",
+    environment: {
+      os: "macOS 25.0.0",
+      displays: [{ width: 1512, height: 982, scale: 2 }],
+      locale: "en-US",
+      appVersion: "1.3.0",
+    },
+    annotations: [],
+    steps: [],
+    console: [],
+    network: [],
+    logs: [],
+    code: [],
+    redactions: 0,
+    ...(note ? { note } : {}),
+  };
+}
+
+describe("a snap's capture context", () => {
+  it("is saved beside the snap's metadata, redacted", async () => {
+    const image = await capture("SF-temp");
+    const snap = await service.createSnap(
+      "user-a",
+      "Total wrong",
+      "screenshot",
+      image,
+      undefined,
+      undefined,
+      "ws-1",
+      captureContext("Mail jane@example.com the receipt")
+    );
+
+    expect(snap.contextPath).toBe(
+      path.join(storageManager.getCapturePath(snap.id), "context.json")
+    );
+    const written = JSON.parse(await fs.readFile(snap.contextPath, "utf-8"));
+    expect(written).toMatchObject({ schemaVersion: 1, redactions: 1 });
+    expect(written.note).toBe("Mail [redacted] the receipt");
+    expect(service.getSnapById(snap.id)?.contextPath).toBe(snap.contextPath);
+  });
+
+  it("is saved for a session, and removed with it", async () => {
+    const shots = [await capture("debug_one")];
+    const snap = await service.createSessionSnap(
+      "user-a",
+      "Login flow",
+      sessionData(shots),
+      undefined,
+      "ws-1",
+      captureContext()
+    );
+    expect(snap.contextPath).toBeTruthy();
+
+    await service.deleteSnap(snap.id);
+    expect(await listFiles(baseDir)).toEqual([]);
+  });
+
+  it("never stops the snap from being saved", async () => {
+    const image = await capture("SF-temp");
+    vi.spyOn(storageManager, "saveCapture").mockRejectedValueOnce(
+      new Error("disk full")
+    );
+
+    const snap = await service.createSnap(
+      "user-a",
+      "Still saved",
+      "screenshot",
+      image,
+      undefined,
+      undefined,
+      "ws-1",
+      captureContext()
+    );
+
+    expect(snap.contextPath).toBeUndefined();
+    expect(service.getSnaps("user-a", "ws-1").map((s) => s.id)).toEqual([
+      snap.id,
+    ]);
+  });
+
+  it("is absent from snaps saved before it existed, which still open", async () => {
+    const image = await capture("SF-old");
+    service.replaceAllSnaps([
+      {
+        id: "SF-old",
+        title: "Old",
+        type: "screenshot",
+        timestamp: "2025-01-01T00:00:00.000Z",
+        filePath: image,
+        syncStatus: "local",
+        userId: "user-a",
+        workspaceId: "ws-1",
+      },
+    ]);
+
+    const [old] = service.getSnaps("user-a", "ws-1");
+    expect(old.id).toBe("SF-old");
+    expect(old.contextPath).toBeUndefined();
+    const updated = await service.updateSnap("SF-old", { title: "Renamed" });
+    expect(updated.contextPath).toBeUndefined();
   });
 });

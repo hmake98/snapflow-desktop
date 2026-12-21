@@ -78,7 +78,19 @@ const api = {
     filePath: string,
     description?: string,
     thumbnailPath?: string,
-    workspaceId?: string
+    workspaceId?: string,
+    capture?: {
+      /** The ID the capture arrived with, linking it to what was on screen. */
+      captureId?: number;
+      /** Annotations as data, in pixels of the saved image. */
+      annotations?: {
+        kind: "arrow" | "box" | "text" | "other";
+        bounds: { x: number; y: number; width: number; height: number };
+        text?: string;
+      }[];
+      /** What should happen instead. */
+      note?: string;
+    }
   ) =>
     ipcRenderer.invoke("issue:create", {
       userId,
@@ -88,6 +100,9 @@ const api = {
       description,
       thumbnailPath,
       workspaceId,
+      captureId: capture?.captureId,
+      annotations: capture?.annotations,
+      note: capture?.note,
     }),
   listIssues: (userId: string, workspaceId?: string) =>
     ipcRenderer.invoke("issue:list", { userId, workspaceId }),
@@ -265,12 +280,14 @@ const api = {
   saveSessionSnap: (
     title: string,
     description?: string,
-    workspaceId?: string
+    workspaceId?: string,
+    note?: string
   ) =>
     ipcRenderer.invoke("session:save-snap", {
       title,
       description,
       workspaceId,
+      note,
     }),
 
   // Event listeners

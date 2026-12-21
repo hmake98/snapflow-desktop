@@ -233,6 +233,7 @@ export default function AnnotateSessionPage() {
   const [groupedEntries, setGroupedEntries] = useState<GroupedEntry[]>([]);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [note, setNote] = useState("");
   const [severity, setSeverity] = useState<Severity | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -335,7 +336,8 @@ export default function AnnotateSessionPage() {
       const result = await window.api.saveSessionSnap(
         title.trim(),
         finalDescription,
-        activeWorkspace?.id ?? undefined
+        activeWorkspace?.id ?? undefined,
+        note.trim() || undefined
       );
       if (!result?.success) {
         setError(result?.error ?? "Failed to save session.");
@@ -630,6 +632,24 @@ export default function AnnotateSessionPage() {
                     </button>
                   ))}
                 </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="session-note"
+                  className="text-2xs font-semibold text-gray-500 uppercase tracking-wider block mb-1.5"
+                >
+                  What should happen instead?
+                </label>
+                <input
+                  id="session-note"
+                  type="text"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="One line, or skip"
+                  maxLength={200}
+                  className="input text-sm w-full"
+                />
               </div>
 
               {/* Description */}

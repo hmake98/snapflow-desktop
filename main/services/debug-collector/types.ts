@@ -5,6 +5,8 @@
  * Events and screenshots are the raw inputs; the Timeline is the product.
  */
 
+import type { ContextEnvironment } from "../capture-context/types";
+
 // ---------------------------------------------------------------------------
 // Event
 // ---------------------------------------------------------------------------
@@ -52,6 +54,8 @@ export interface WindowMeta {
   windowTitle: string;
   /** Browser URL inferred from the window title, if the app is a browser */
   url?: string;
+  /** Where the window was, in screen points (macOS only) */
+  bounds?: { x: number; y: number; width: number; height: number };
 }
 
 export interface DebugScreenshot {
@@ -88,6 +92,8 @@ export interface DebugSession {
   screenshots: DebugScreenshot[];
   /** Captured once at session start — OS, screen size, app version */
   environment?: SessionEnvironment;
+  /** The same moment as the capture context records it, with display scale. */
+  contextEnvironment?: ContextEnvironment;
 }
 
 // ---------------------------------------------------------------------------

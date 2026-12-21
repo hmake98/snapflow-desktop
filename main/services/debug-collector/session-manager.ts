@@ -18,11 +18,16 @@
 
 import { randomUUID } from "crypto";
 import os from "os";
-import { app, desktopCapturer, screen } from "electron";
+import { app, screen } from "electron";
 import { captureService } from "../capture";
 import { storageManager } from "../../utils/storage";
 import { eventTracker } from "./event-tracker";
 import { buildTimeline } from "./timeline-builder";
+import {
+  collectEnvironment,
+  collectFrontWindow,
+  runCollector,
+} from "../capture-context/collectors";
 import type {
   DebugEvent,
   DebugScreenshot,
@@ -33,78 +38,19 @@ import type {
   WindowMeta,
 } from "./types";
 
-// ---------------------------------------------------------------------------
-// Window metadata helper — best-effort, never throws
-// ---------------------------------------------------------------------------
-
-/** Known browser app substrings for URL hint detection */
-const BROWSER_NAMES = [
-  "chrome",
-  "firefox",
-  "safari",
-  "edge",
-  "brave",
-  "arc",
-  "opera",
-];
-
 /**
- * Extract a short app name from an OS window title.
- * Most apps use the pattern "Page/Document title – App Name".
- */
-function extractAppName(windowTitle: string): string {
-  // Match "– App Name" or "- App Name" or "— App Name" at the end
-  const match = windowTitle.match(/\s[—–-]\s+([^—–-]+)\s*$/);
-  if (match && match[1]) return match[1].trim();
-  // Fallback: use first word
-  return windowTitle.split(/\s/)[0] ?? windowTitle;
-}
-
-/**
- * For browser windows, try to extract a page URL from the window title.
- * Browsers sometimes include the URL in the title when devtools are open,
- * but in general we can only detect that it *is* a browser and note the page title.
- */
-function extractUrl(appName: string, windowTitle: string): string | undefined {
-  const isBrowser = BROWSER_NAMES.some((b) =>
-    appName.toLowerCase().includes(b)
-  );
-  if (!isBrowser) return undefined;
-  // Try to match a bare URL embedded in the title (e.g. from address bar copy)
-  const urlMatch = windowTitle.match(/https?:\/\/[^\s]+/);
-  return urlMatch?.[0];
-}
-
-/**
- * Query the OS window list and return metadata about the frontmost
- * non-SnapFlow window. Returns undefined on any failure.
+ * The window the user was looking at, in front of SnapFlow's own windows.
+ * Returns undefined when it cannot be found in time.
  */
 async function getActiveWindowMeta(): Promise<WindowMeta | undefined> {
-  try {
-    // thumbnailSize 0×0 means skip image data — only window names needed
-    const sources = await desktopCapturer.getSources({
-      types: ["window"],
-      thumbnailSize: { width: 0, height: 0 },
-    });
-
-    // Filter out our own overlay / HUD windows and blank entries
-    const external = sources.filter((s) => {
-      const n = s.name.trim();
-      return n.length > 0 && !n.toLowerCase().includes("snapflow");
-    });
-
-    if (external.length === 0) return undefined;
-
-    // On macOS the list is roughly front-to-back; take the first entry
-    const windowTitle = external[0].name.trim();
-    const appName = extractAppName(windowTitle);
-    const url = extractUrl(appName, windowTitle);
-
-    return { appName, windowTitle, url };
-  } catch {
-    // Permission not yet granted, or API unavailable — silently skip
-    return undefined;
-  }
+  const found = await runCollector("front window", collectFrontWindow);
+  if (!found) return undefined;
+  return {
+    appName: found.app,
+    windowTitle: found.title,
+    ...(found.url ? { url: found.url } : {}),
+    ...(found.bounds ? { bounds: found.bounds } : {}),
+  };
 }
 
 // Minimum ms between auto-captures to prevent burst duplicates
@@ -141,6 +87,14 @@ export class SessionManager {
     }
   }
 
+  private captureContextEnvironment() {
+    try {
+      return collectEnvironment();
+    } catch {
+      return undefined;
+    }
+  }
+
   /** Start a new debug session. Throws if a session is already active. */
   startSession(): DebugSession {
     if (this.activeSession) {
@@ -154,6 +108,7 @@ export class SessionManager {
       events: [],
       screenshots: [],
       environment: this.captureEnvironment(),
+      contextEnvironment: this.captureContextEnvironment(),
     };
 
     this.activeSession = session;

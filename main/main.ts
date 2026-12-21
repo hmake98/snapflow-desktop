@@ -27,6 +27,7 @@ import { profileService } from "./services/profile";
 import { trackerApps } from "./data/tracker-apps";
 import { removeSavedAiKeys } from "./data/remove-ai-keys";
 import { clipboardService } from "./services/clipboard";
+import { captureContextService } from "./services/capture-context";
 import { sessionManager as debugCollector } from "./services/debug-collector";
 import { captureScreenSettings, homeScreenSettings } from "./services/settings";
 import type { HomeScreenPrefs } from "./services/settings";
@@ -87,6 +88,21 @@ let tray: typeof Tray.prototype | null = null;
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 let isQuitting = false;
 const pendingCapture = new PendingCapture();
+
+/** Opens the editor on a new capture and records what was on screen. */
+function deliverCapture(
+  dataUrl: string,
+  mode: string,
+  windowId?: string
+): void {
+  const captureId = pendingCapture.deliver(
+    dataUrl,
+    mode,
+    mainWindow?.webContents
+  );
+  captureContextService.noteCapture(captureId, mode, windowId);
+}
+
 // Only nag once per app run about missing Accessibility permission.
 let accessibilityWarningShown = false;
 let sessionHudWindow: typeof BrowserWindow.prototype | null = null;
@@ -750,7 +766,7 @@ async function handleScreenshotCapture(
     const { dataUrl } = await captureService.captureScreenshot(captureOptions);
 
     // Opens the editor with client-side navigation (preserves app state)
-    pendingCapture.deliver(dataUrl, mode, mainWindow?.webContents);
+    deliverCapture(dataUrl, mode);
 
     // Then show and focus the window, restoring maximized/fullscreen state
     restoreMainWindowAfterCapture();
@@ -775,7 +791,7 @@ async function handleCurrentAppScreenCapture(displayId: number) {
     displayId,
     true
   );
-  pendingCapture.deliver(dataUrl, "specific-screen", mainWindow?.webContents);
+  deliverCapture(dataUrl, "specific-screen");
   restoreMainWindowAfterCapture();
   mainWindow?.focus();
 }
@@ -1488,9 +1504,25 @@ function setupIPCHandlers() {
     "issue:create",
     async (
       _event,
-      { userId, title, type, filePath, description, thumbnailPath, workspaceId }
+      {
+        userId,
+        title,
+        type,
+        filePath,
+        description,
+        thumbnailPath,
+        workspaceId,
+        captureId,
+        annotations,
+        note,
+      }
     ) => {
       try {
+        const context = await captureContextService.forScreenshot({
+          captureId,
+          annotations,
+          note,
+        });
         const issue = await issueService.createIssue(
           userId,
           title,
@@ -1498,7 +1530,8 @@ function setupIPCHandlers() {
           filePath,
           description,
           thumbnailPath,
-          workspaceId
+          workspaceId,
+          context
         );
 
         return { success: true, data: issue };
@@ -1664,7 +1697,7 @@ function setupIPCHandlers() {
         // Navigate to annotate page using client-side navigation (preserves app state)
         restoreMainWindowAfterCapture();
         mainWindow?.focus();
-        pendingCapture.deliver(result.dataUrl, mode, mainWindow?.webContents);
+        deliverCapture(result.dataUrl, mode, windowId);
 
         return { success: true, data: result };
       } catch (error) {
@@ -1820,7 +1853,7 @@ function setupIPCHandlers() {
       // Navigate to annotate page using client-side navigation (preserves app state)
       restoreMainWindowAfterCapture();
       mainWindow?.focus();
-      pendingCapture.deliver(result.dataUrl, "window", mainWindow?.webContents);
+      deliverCapture(result.dataUrl, "window", windowId);
 
       return { success: true, data: result };
     } catch (error) {
@@ -2590,13 +2623,17 @@ function setupIPCHandlers() {
   // Session annotate page: save session as a snap
   ipcMain.handle(
     "session:save-snap",
-    async (_event, { title, description, workspaceId }) => {
+    async (_event, { title, description, workspaceId, note }) => {
       try {
         if (!pendingSession) {
           return { success: false, error: "No pending session" };
         }
 
         const userId = requireUserId();
+        const context = await captureContextService.forSession(
+          pendingSession,
+          note
+        );
 
         const snap = await issueService.createSessionSnap(
           userId,
@@ -2633,7 +2670,8 @@ function setupIPCHandlers() {
               ),
           },
           description,
-          workspaceId
+          workspaceId,
+          context
         );
 
         pendingSession = null;

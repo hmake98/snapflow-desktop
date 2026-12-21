@@ -8,9 +8,10 @@ One line per service. Line counts as of last index update. **Use this to pick a 
 | `capture-overlays.ts` | 194 | `CaptureOverlayService` / `captureOverlayService` | Full-screen overlay windows for area and window picking; Escape-to-cancel. |
 | `clipboard.ts` | 160 | `ClipboardService` / `clipboardService` | Paste-as-bug snap creation from clipboard images. |
 | `connectors.ts` | 1213 | `ConnectorService` / `connectorService` | CRUD for GitHub + Zoho connector configs per workspace, kept on the computer; tokens kept apart, encrypted (`withoutSecrets` strips them for the renderer). Tracker record create, update, and removal; images go into the tracker itself. |
+| `capture-context/` (dir) | — | `CaptureContextService` / `captureContextService` | Each new Snap's `context.json` (tier 1, `docs/specs/02-capture-context.md`): environment and displays with scale, the front window, or for a window capture the chosen one, and its bounds (macOS window list; window titles only elsewhere), annotations as data, session steps without typed text, the "What should happen instead?" note. `collectors.ts` gives each collector 500 ms and skips it on failure; `redaction.ts` replaces tokens, keys, authorization values, emails and card-like numbers before anything is written, and counts them. |
 | `debug-collector/` (dir) | — | — | Session capture for bug reports: timeline, snapshots, screenshots. See `collector:*` IPC channels. |
 | `github.ts` | 242 | `GitHubService` / `githubService` | GitHub device-flow sign-in (public client ID only), repo/user fetch. |
-| `issues.ts` | 360 | `SnapService` / `snapService` + legacy `IssueService` / `issueService` | Snap (formerly Issue) CRUD via `electron-store` (store name `snapflow-snaps`, file `snapflow-snaps.json`). |
+| `issues.ts` | 360 | `SnapService` / `snapService` + legacy `IssueService` / `issueService` | Snap (formerly Issue) CRUD via `electron-store` (store name `snapflow-snaps`, file `snapflow-snaps.json`). Writes a new Snap's `context.json` and records it as `contextPath`; a failed write still saves the Snap. |
 | `onboarding.ts` | 38 | `OnboardingService` / `onboardingService` | Onboarding progress kept on the computer. Steps 1, 3, 4. |
 | `pending-session.ts` | 80 | `PendingSessionStore` / `pendingSessionStore` | Keeps a finished capture session awaiting review on disk until it is saved or discarded. |
 | `profile.ts` | 130 | `ProfileService` / `profileService` | The local profile (no sign-in): created or loaded at startup, adopting earlier snaps on first launch; name, email, avatar. |
@@ -31,6 +32,7 @@ One line per service. Line counts as of last index update. **Use this to pick a 
 | Area / window picker overlays          | `capture-overlays.ts`                                                                             |
 | Global keyboard shortcuts              | `shortcuts.ts`                                                                                    |
 | Saving / loading snaps locally         | `issues.ts`                                                                                       |
+| What a Snap records about its capture  | `capture-context/`                                                                                |
 | Pushing to GitHub or Zoho              | `connectors.ts` (config + record writes), `zoho.ts` (Zoho API), `tracker-sync.ts` (orchestration) |
 | Deleting a snap                        | `snap-deletion.ts`                                                                                |
 | Local profile (no sign-in)             | `profile.ts`                                                                                      |
@@ -54,7 +56,7 @@ Not services (no IPC-facing business logic), but load-bearing infrastructure oth
 | `utils/file-access.ts`      | Library files as data URLs (`file:read-image`) and `snapflow://` file URL resolution.                                                                             |
 | `utils/external-links.ts`   | `openWebLink` (https only) and `restrictWindowLinks`, applied to every window's contents.                                                                         |
 | `utils/capture-geometry.ts` | Matches a display to its `desktopCapturer` source; maps an overlay selection to a crop rectangle.                                                                 |
-| `utils/pending-capture.ts`  | `PendingCapture` — hands each new screenshot to the editor.                                                                                                       |
+| `utils/pending-capture.ts`  | `PendingCapture` — hands each new screenshot to the editor and returns its ID (`deliverCapture` in `main.ts` notes the capture's context under it).               |
 | `utils/dev-env.ts`          | Development runs read `GITHUB_CLIENT_ID` from the project `.env`; `githubClientId()` falls back to the ID embedded at build time.                                 |
 | `utils/secret-box.ts`       | `encryptSecret` / `decryptSecret` — `safeStorage` encryption (AES-256-GCM fallback on Linux without a keyring), used by the connector token store.                |
 | `utils/id-generator.ts`     | Generates snap/issue IDs (date-based, not UUID).                                                                                                                  |

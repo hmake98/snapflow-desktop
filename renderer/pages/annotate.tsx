@@ -6,11 +6,13 @@ import { Input } from "../components/ui/Input";
 import { useStore } from "../store/useStore";
 import { subscribeToCaptures, type Capture } from "../utils/capture-inbox";
 import { fitToContainer, fullResolutionExport } from "../utils/editor-geometry";
+import { annotationData } from "../utils/annotation-data";
 
 export default function AnnotatePage() {
   const [capture, setCapture] = useState<Capture | null>(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [note, setNote] = useState("");
 
   useEffect(
     () =>
@@ -21,15 +23,18 @@ export default function AnnotatePage() {
     []
   );
 
-  // A new capture gets a fresh canvas; the typed title and description stay.
+  // A new capture gets a fresh canvas; the typed title, description and note stay.
   return (
     <AnnotateEditor
       key={capture?.id ?? "waiting"}
+      captureId={capture?.id}
       screenshot={capture?.dataUrl ?? null}
       title={title}
       setTitle={setTitle}
       description={description}
       setDescription={setDescription}
+      note={note}
+      setNote={setNote}
     />
   );
 }
@@ -40,17 +45,23 @@ function autoTitle(): string {
 }
 
 function AnnotateEditor({
+  captureId,
   screenshot,
   title,
   setTitle,
   description,
   setDescription,
+  note,
+  setNote,
 }: Readonly<{
+  captureId?: number;
   screenshot: string | null;
   title: string;
   setTitle: (title: string) => void;
   description: string;
   setDescription: (description: string) => void;
+  note: string;
+  setNote: (note: string) => void;
 }>) {
   const router = useRouter();
   const { activeWorkspace } = useStore();
@@ -453,6 +464,11 @@ function AnnotateEditor({
 
     try {
       const stage = stageRef.current;
+      const annotations = annotationData(
+        shapes,
+        (id) => stage.findOne(`#${id}`)?.getClientRect(),
+        image.width / dimensions.width
+      );
       const dataUrl = stage.toDataURL({
         mimeType: "image/png",
         quality: 1,
@@ -502,7 +518,8 @@ function AnnotateEditor({
         saveResult.data.filePath,
         description || undefined,
         saveResult.data.thumbnailPath,
-        workspaceId
+        workspaceId,
+        { captureId, annotations, note: note.trim() || undefined }
       );
 
       if (issueResult.success) {
@@ -1017,6 +1034,25 @@ function AnnotateEditor({
                 <p className="text-2xs text-gray-500 mt-1 text-right">
                   {title.length}/100
                 </p>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="snap-note"
+                  className="block text-xs font-medium text-gray-300 mb-1.5"
+                >
+                  What should happen instead?{" "}
+                  <span className="text-gray-600 font-normal">(optional)</span>
+                </label>
+                <Input
+                  id="snap-note"
+                  type="text"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="One line, or skip"
+                  maxLength={200}
+                  className="h-9 text-sm"
+                />
               </div>
 
               {/* Description */}

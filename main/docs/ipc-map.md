@@ -27,7 +27,7 @@
 - `capture:full-screen`
 - `capture:get-default-screen`
 - `capture:get-displays`
-- `capture:get-pending`
+- `capture:get-pending` — the capture's `id` links it to what was on screen when it was taken (`captureContextService.noteCapture`)
 - `capture:get-window-picker`
 - `capture:get-windows`
 - `capture:save`
@@ -87,7 +87,7 @@ Tokens never cross to the renderer: `connector:list`, `connector:add` and `conne
 
 ### `issue:*` — Snap/issue CRUD (`main/services/issues.ts`)
 
-- `issue:create`
+- `issue:create` — also takes `captureId` (the ID the capture arrived with), `annotations` (as data, in pixels of the saved image) and `note` ("What should happen instead?"); writes the Snap's `context.json`
 - `issue:delete`
 - `issue:delete-from-tracker`
 - `issue:list`
@@ -104,7 +104,7 @@ Tokens never cross to the renderer: `connector:list`, `connector:add` and `conne
 - `session:discard`
 - `session:get-pending`
 - `session:is-initialized` — the local profile is ready (`main/services/profile.ts`)
-- `session:save-snap`
+- `session:save-snap` — also takes `note`; writes the Snap's `context.json`
 - `session:stop`
 - `session:take-screenshot`
 
