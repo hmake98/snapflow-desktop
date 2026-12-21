@@ -26,6 +26,8 @@ main/services/agents/
 
 The **orchestrator is ordinary code**. It chooses the next stage, enforces budgets, and does all git and GitHub writes. Models only do the work inside a stage.
 
+The queue, stuck-run recovery, review decisions, cleanup and Source Notes are in [08-run-supervision.md](08-run-supervision.md).
+
 ## Pipeline
 
 ```
@@ -46,7 +48,7 @@ Snap or request
 | Plan      | Read, Grep, Glob, code index       | cause, `tasks[]`, criteria, risks                                                |
 | Implement | plus Edit, Write, allowed commands | diff, notes                                                                      |
 | Test      | plus Edit on test files            | tests and before/after result                                                    |
-| Review    | Read, Grep, Glob                   | findings: blocker, major, minor                                                  |
+| Review    | Read, Grep, Glob                   | findings: blocker, major, minor, each with an action (spec 08)                   |
 
 Gate or blocker failures return to Implement with the exact output. At most 3 rounds; the same failure twice stops early.
 

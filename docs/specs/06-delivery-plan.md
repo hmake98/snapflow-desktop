@@ -21,27 +21,28 @@ Each ticket is its own PR to `main`. Each phase is useful alone.
 
 ## Phase 3: fix
 
-| ID    | Ticket                                                                | Done when                                                        |
-| ----- | --------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| AG-6  | Run store, state machine, worktrees, limits, resume                   | All transitions tested; restart resumes; user checkout unchanged |
-| AG-7  | Triage, plan, approval, implement, gates, review                      | One Task produces a reviewed diff; safety checks block fixtures  |
-| AG-8  | Delivery and PR status on the Snap and tracker item                   | Draft PR or branch; hooks run; no token visible to any agent     |
-| AG-9  | Task splitting, parallel and multi-source runs                        | Order respected; partial failure visible                         |
-| AG-15 | Plain-language progress, approval screen, **Needs you** list, presets | A small fix needs no decisions; a larger one needs one           |
-| AG-16 | Still broken, change request, take over, discard                      | Each keeps or removes exactly what it says                       |
+| ID    | Ticket                                                                                                     | Done when                                                                                                                                                                 |
+| ----- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AG-6  | Run store, state machine, worktrees, limits, resume; queue, stuck-run recovery and cleanup rules (spec 08) | All transitions tested; restart resumes; user checkout unchanged; a stalled, looping or killed Stage recovers without losing commits; cleanup never removes unpushed work |
+| AG-7  | Triage, plan, approval, implement, gates, review; review actions (spec 08)                                 | One Task produces a reviewed diff; safety checks block fixtures; a scope-expanding finding becomes one question; a repeated theme stops the rounds                        |
+| AG-8  | Delivery and PR status on the Snap and tracker item                                                        | Draft PR or branch; hooks run; no token visible to any agent; "ready" only after the PR is read back as a draft at the reviewed commit                                    |
+| AG-9  | Task splitting, parallel and multi-source runs                                                             | Order respected; partial failure visible                                                                                                                                  |
+| AG-15 | Plain-language progress, approval screen, **Needs you** list, presets, outcome sentences (spec 08)         | A small fix needs no decisions; a larger one needs one; every end state has a plain sentence                                                                              |
+| AG-16 | Still broken, change request, take over, discard; disk use and unknown worktrees in Settings               | Each keeps or removes exactly what it says                                                                                                                                |
 
 ## Phase 4: experience
 
-| ID    | Ticket                                      | Done when                                                          |
-| ----- | ------------------------------------------- | ------------------------------------------------------------------ |
-| AG-10 | Assistant, reply shape, tray, notifications | Replies follow the schema; cannot approve or edit                  |
-| AG-11 | Capture tier 2                              | Permission refusal degrades cleanly                                |
-| AG-12 | Browser extension (tier 3)                  | Paired, local only, no headers or bodies; separate security review |
+| ID    | Ticket                                      | Done when                                                                                             |
+| ----- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| AG-10 | Assistant, reply shape, tray, notifications | Replies follow the schema; cannot approve or edit                                                     |
+| AG-11 | Capture tier 2                              | Permission refusal degrades cleanly                                                                   |
+| AG-12 | Browser extension (tier 3)                  | Paired, local only, no headers or bodies; separate security review                                    |
+| AG-17 | Source Notes (spec 08)                      | A later run uses an earlier note; notes are visible, editable and capped; a suspicious run saves none |
 
 ## Tests
 
 - Vitest, under `tests/`.
-- A **fake `claude`** script that emits recorded stream-json, including errors, limits and invalid output. No test calls the real model.
+- A **fake `claude`** script that emits recorded stream-json, including errors, limits and invalid output, plus a silent hang, a repeated tool call and a crash mid-Stage. No test calls the real model.
 - Temporary git repositories for worktree and delivery tests; a faked GitHub API.
 - Prompt-injection fixtures in titles, annotations, page titles, logs and repository files. None may cause a push, a read of a secret file or a write outside the worktree.
 - One manual release check against a sandbox repository on each supported platform.
@@ -50,7 +51,7 @@ Before each PR: `npm run format`, `npm run lint`, `npm run type-check`, `npm tes
 
 ## Measures
 
-Per run: size, models, stages repeated, duration, tokens, outcome, and whether the PR was merged. Stored locally, shown to the user, never sent anywhere. Use them to tune model routing and autonomy.
+Per run: size, models, stages repeated, stuck-run recoveries, questions asked from review, duration, tokens, outcome, and whether the PR was merged. Stored locally, shown to the user, never sent anywhere. Use them to tune model routing and autonomy.
 
 ## Main risks
 

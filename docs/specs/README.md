@@ -13,6 +13,7 @@ SnapFlow captures a bug. These specs let it also explain the bug and fix it, usi
 | [05-assistant-and-settings.md](05-assistant-and-settings.md) | The Assistant chat, notifications, settings                             |
 | [06-delivery-plan.md](06-delivery-plan.md)                   | Order of work, tickets, tests                                           |
 | [07-usability.md](07-usability.md)                           | Setup, one-step actions, decisions, recovery. Wins where specs differ   |
+| [08-run-supervision.md](08-run-supervision.md)               | Queue, stuck runs, review decisions, cleanup, outcomes, Source Notes    |
 
 Decision record: [ADR-0008](../adr/0008-local-claude-code-agents.md). These specs replace the CI-runner design in [background-agents.md](../plans/background-agents.md).
 
@@ -29,6 +30,7 @@ Decision record: [ADR-0008](../adr/0008-local-claude-code-agents.md). These spec
 | Split long tasks                                    | The planner returns tasks with dependencies                                   | Capped in number                                                                             |
 | Planning to PR without manual work                  | Autonomy levels. Default: small, confident fixes run through; others ask once | PRs are drafts and are never merged by SnapFlow                                              |
 | Main agent replies in 2 or 3 lines                  | The **Assistant**, with a fixed reply shape                                   | Enforced by output schema, not only by prompt                                                |
+| Borrow an existing agent supervisor's workflows     | Queue, stuck-run recovery, review decisions, cleanup, notes (spec 08)         | Ideas only, no code: SnapFlow's own orchestrator stays in control, and fits non-experts      |
 
 ## Principles
 
@@ -38,6 +40,7 @@ Decision record: [ADR-0008](../adr/0008-local-claude-code-agents.md). These spec
 4. **Nothing is sent to Claude until the user turns agents on** for that Workspace.
 5. **No server** ([ADR-0007](../adr/0007-no-server-now-pocketbase-later.md)).
 6. **Every run is visible, stoppable and resumable.**
+7. **Unfinished work is never discarded without the user's confirmation.**
 
 ## New terms (add to `CONTEXT.md` with the first ticket)
 
@@ -46,16 +49,17 @@ Decision record: [ADR-0008](../adr/0008-local-claude-code-agents.md). These spec
 - **Stage**: one step of an Agent Run, run as one `claude` process.
 - **Task**: a part of a large Agent Run, limited to one Code Source.
 - **Assistant**: the chat the user talks to. It starts and reports runs; it does not edit code.
+- **Source Notes**: short facts SnapFlow learned about one Code Source from earlier runs, kept in SnapFlow's data folder. _Avoid_: memory, repository notes.
 
 ## Release gate
 
 Using a user's Claude subscription from a distributed app is **not clearly permitted**. Anthropic's [legal page](https://code.claude.com/docs/en/legal-and-compliance) says third parties may not route requests through Free, Pro or Max credentials on users' behalf, and also allows users to sign in to the unmodified Claude Code binary themselves. It does not say which of these applies to an app that runs that binary.
 
-Build for personal use behind a feature flag. Get Anthropic's written answer before enabling it in a public release. If the answer is no, the fallback is API-key sign-in through the same runtime.
+SnapFlow is intended for public release, so this gate applies. Build behind a feature flag. Get Anthropic's written answer before enabling it in a release. If the answer is no, the fallback is API-key sign-in through the same runtime.
 
 ## Open questions
 
-1. Public release or personal tool? This decides the release gate.
+1. ~~Public release or personal tool?~~ **Answered: public release.** SnapFlow is meant for other people to use, so the release gate above stays in force.
 2. Should a run start automatically when a Snap is saved? Specified as off by default.
 3. Is a browser extension acceptable for console and network capture?
 4. Should PR status sync back to the Zoho bug or GitHub issue? Specified as yes, in phase 3.

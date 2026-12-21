@@ -14,16 +14,18 @@ SnapFlow should analyse Snaps and fix the bugs they show. The draft plan in `doc
 - Sequencing, permissions, budgets and all git and GitHub writes are SnapFlow code. Models work inside one stage at a time.
 - Work happens in git worktrees on the user's computer. PRs are drafts.
 - No server, keeping ADR-0007.
+- Supervision workflows (queue, stuck-run recovery, review decisions, cleanup) are written as SnapFlow's own code, borrowing ideas but no code from existing agent supervisors (spec 08).
 
 ## Consequences
 
 - Runs only while the computer is on and SnapFlow is running.
 - Code runs on the user's computer. Isolation is weaker than a CI runner, and weakest on native Windows.
 - Usage counts against the user's own plan limits.
-- **Release question:** Anthropic's terms do not clearly allow a distributed app to use a user's subscription through the CLI. Keep the feature behind a flag until answered in writing.
+- **Release question:** Anthropic's terms do not clearly allow a distributed app to use a user's subscription through the CLI. SnapFlow is intended for public release, so this blocks enabling the feature there. Keep it behind a flag until answered in writing.
 
 ## Alternatives
 
 - **CI runner with an API key:** works with the computer off and isolates better; needs per-repository setup and separate billing, and cannot use local folders.
 - **MCP server only** (the user's Claude Code reads Snaps): smallest and lowest risk; no in-app experience.
 - **API key with the Agent SDK:** clearly permitted; does not use the subscription.
+- **Embed an existing coding-agent supervisor:** reuses tested workflows; built for an expert driving terminal sessions with shell tooling, so it would put another project's code and assumptions in charge of runs, permissions and delivery in an app for non-experts. Its ideas are adopted instead (spec 08).
