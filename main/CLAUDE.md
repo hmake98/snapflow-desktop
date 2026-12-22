@@ -1,6 +1,6 @@
 # `main/` — Electron main process
 
-Loads automatically when Claude reads a file under `main/`. Covers `main.ts` (lifecycle, 92 IPC handlers, tray menu — renamed from `background.ts`), `preload.ts`, `services/`, `utils/`, `helpers/`.
+Loads automatically when Claude reads a file under `main/`. Covers `main.ts` (lifecycle, 92 IPC handlers, tray menu — renamed from `background.ts`), `account-ipc.ts` (the `account:*` handlers), `preload.ts`, `services/`, `utils/`, `helpers/`.
 
 Full channel list and service inventory are in the imported files below — read them when you need the exact channel/file, not this summary.
 
@@ -25,7 +25,7 @@ ipcMain.handle("namespace:action", async (_, { param1, param2 }) => {
 });
 ```
 
-- **Namespace prefix required** — 19 existing namespaces, see `docs/ipc-map.md`. Don't invent a new one without checking an existing one is actually wrong for the job.
+- **Namespace prefix required** — 20 existing namespaces, see `docs/ipc-map.md`. Don't invent a new one without checking an existing one is actually wrong for the job.
 - **Return shape is always `{ success, data?, error? }`.** Renderer callers rely on this — never return raw values.
 - **Wrap the entire handler body in try/catch.** No exception leaks across the IPC boundary.
 - **Business logic lives in services**, not the handler — the handler is a thin adapter.
@@ -64,11 +64,11 @@ Nextron bundles `main.ts` into `app/main.js` (per `package.json` `"main": "app/m
 - On permission denied, show a dialog linking to System Settings — don't fail silently.
 - Debug: confirm permission state via `capture:check-permission`, then excerpt the relevant log lines (last error stack + ~20 lines context, never a whole log file).
 
-## Profile, no sign-in
+## Profile and sign-in
 
-- There is no server and no sign-in (ADR-0007). `profileService` (`services/profile.ts`) creates the local profile on first launch and loads it on every launch, before the window opens; `user:get` returns it and `session:is-initialized` reports it is ready.
+- Data stays on the computer (ADR-0007); sign-in with an Appwrite account is optional per build (ADR-0009, `services/account.ts`) and off without `APPWRITE_ENDPOINT` and `APPWRITE_PROJECT_ID`. `profileService` (`services/profile.ts`) creates the local profile on first launch and loads it on every launch, before the window opens; `user:get` returns it and `session:is-initialized` reports it is ready.
 - On first launch `data/adopt-local-data.ts` keeps an earlier account's id, name and email (so `~/SnapFlow/Users/<id>` stays in use), adopts snaps already on the computer into local workspaces, and clears the old stored sign-in. Snap files are never moved or deleted.
-- The window opens at `/onboarding` until onboarding is complete, then at `/home`.
+- The window opens at `/sign-in` while sign-in is on and nobody verified is signed in, at `/onboarding` until onboarding is complete, then at `/home`.
 
 ## Tracker connectors
 

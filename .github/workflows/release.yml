@@ -121,6 +121,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_CLIENT_ID: ${{ vars.SNAPFLOW_GITHUB_CLIENT_ID }}
+          APPWRITE_ENDPOINT: ${{ vars.SNAPFLOW_APPWRITE_ENDPOINT }}
+          APPWRITE_PROJECT_ID: ${{ vars.SNAPFLOW_APPWRITE_PROJECT_ID }}
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
       - name: Upload build artifacts

@@ -6,7 +6,7 @@
 
 **Capture a problem, annotate it, and send it to your tracker.**
 
-A desktop app for screenshots and capture sessions, with workspaces and sync to GitHub Issues and Zoho Projects. It runs on your computer alone: no server and no account.
+A desktop app for screenshots and capture sessions, with workspaces and sync to GitHub Issues and Zoho Projects. Your captures stay on your computer.
 
 [![CI](https://github.com/hmake98/snapflow-desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/hmake98/snapflow-desktop/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -84,27 +84,31 @@ npm ci
 npm run dev
 ```
 
-No configuration is needed to start. To offer "Sign in with GitHub", see [Configuration](#configuration).
+No configuration is needed to start. To offer accounts or "Sign in with GitHub", see [Configuration](#configuration).
 
 ### 3. First launch
 
 1. On macOS, allow [the permissions](#permissions) when asked.
-2. Create an organisation and a workspace. There is no account or sign-in: a local profile is made for you, named after your computer's user account, and you can change it in **Settings → Account**.
+2. Create an organisation and a workspace. In a build with accounts set up, sign in first. A local profile is made for you, named after your computer's user account, and you can change it in **Settings → Account**.
 3. Optionally connect GitHub or Zoho Projects.
 
 Snaps left on the computer by an earlier version that used sign-in are adopted into local workspaces on first launch, and the app opens at Home. Connectors from that version are not carried over; connect them again. AI provider keys saved by earlier versions are deleted on first start.
 
 ## Configuration
 
-In development, the app reads one optional value from `.env` in the project root at startup (copy [`.env.example`](.env.example)). Restart the app after editing the file. `.env` is ignored by Git; never commit it. [docs/secrets.md](docs/secrets.md) explains how the secret check works.
+In development, the app reads a few optional values from `.env` in the project root at startup (copy [`.env.example`](.env.example)). Restart the app after editing the file. `.env` is ignored by Git; never commit it. [docs/secrets.md](docs/secrets.md) explains how the secret check works.
 
-| Variable           | Needed for                               | Where to find it                                      |
-| ------------------ | ---------------------------------------- | ----------------------------------------------------- |
-| `GITHUB_CLIENT_ID` | "Sign in with GitHub" (optional, public) | A GitHub OAuth app with **Enable Device Flow** ticked |
+| Variable              | Needed for                                                 | Where to find it                                                                   |
+| --------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `GITHUB_CLIENT_ID`    | "Sign in with GitHub" for the connector (optional, public) | A GitHub OAuth app with **Enable Device Flow** ticked                              |
+| `APPWRITE_ENDPOINT`   | User accounts (optional, public)                           | Appwrite Console, project settings, for example `https://fra.cloud.appwrite.io/v1` |
+| `APPWRITE_PROJECT_ID` | User accounts (optional, public)                           | Appwrite Console, project settings                                                 |
 
-No OAuth client secret is used or shipped. `npm run build:pack` embeds `GITHUB_CLIENT_ID` from its environment; a build made without it connects GitHub with a pasted token only. A packaged app reads nothing from `.env`.
+Set both `APPWRITE_*` values to show a sign-in screen (email and password with a verification email, or GitHub) before onboarding. Without them there is no sign-in and the app uses the local profile. [docs/appwrite-setup.md](docs/appwrite-setup.md) explains how to create the Appwrite project.
 
-The [Build and Release](.github/workflows/release.yml) workflow, started by hand, takes `GITHUB_CLIENT_ID` from the `SNAPFLOW_GITHUB_CLIENT_ID` repository variable.
+No OAuth client secret or API key is used or shipped. `npm run build:pack` embeds `GITHUB_CLIENT_ID`, `APPWRITE_ENDPOINT` and `APPWRITE_PROJECT_ID` from its environment; a build made without `GITHUB_CLIENT_ID` connects GitHub with a pasted token only. A packaged app reads nothing from `.env`.
+
+The [Build and Release](.github/workflows/release.yml) workflow, started by hand, takes them from the `SNAPFLOW_GITHUB_CLIENT_ID`, `SNAPFLOW_APPWRITE_ENDPOINT` and `SNAPFLOW_APPWRITE_PROJECT_ID` repository variables.
 
 ### Trackers
 
@@ -181,15 +185,16 @@ There are no teammates, invites or shared workspaces yet: they return with a tea
 
 ## Privacy and data
 
-| Data                     | Where it goes                                                                             |
-| ------------------------ | ----------------------------------------------------------------------------------------- |
-| Screenshots and metadata | The `SnapFlow` folder in your home directory                                              |
-| Profile and workspaces   | The app's data folder on your computer                                                    |
-| Tracker tokens           | Stored encrypted in the app's data folder on your computer                                |
-| Session activity         | Click positions and buttons, scrolls, `Enter`, `Escape`, `Tab`, arrow and `F1`–`F12` keys |
-| Window details           | Application name and window title noted with session screenshots                          |
-| Typed text               | Not recorded                                                                              |
-| Tracker content          | GitHub or Zoho, when you send or update a snap                                            |
+| Data                     | Where it goes                                                                                                           |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| Screenshots and metadata | The `SnapFlow` folder in your home directory                                                                            |
+| Profile and workspaces   | The app's data folder on your computer                                                                                  |
+| Account, when signed in  | Your name, email and password go to the Appwrite project of the build; the session is stored encrypted on your computer |
+| Tracker tokens           | Stored encrypted in the app's data folder on your computer                                                              |
+| Session activity         | Click positions and buttons, scrolls, `Enter`, `Escape`, `Tab`, arrow and `F1`–`F12` keys                               |
+| Window details           | Application name and window title noted with session screenshots                                                        |
+| Typed text               | Not recorded                                                                                                            |
+| Tracker content          | GitHub or Zoho, when you send or update a snap                                                                          |
 
 Screenshots capture whatever is visible, so check what is on screen before capturing and sharing. Nothing is backed up for you: keep a backup of the `SnapFlow` folder and the app's data folder (for example Time Machine). Screenshots sent to GitHub stay in the repository's history.
 
@@ -245,6 +250,7 @@ flowchart LR
   end
   Main --> Disk[(Local files)]
   Main --> Keys[(Tokens encrypted with the OS keychain)]
+  Main -. optional sign-in .-> AW[Appwrite accounts]
   Main --> GH[GitHub Issues]
   Main --> ZO[Zoho Projects]
 ```
@@ -261,14 +267,15 @@ docs/        Decision records and contributor notes
 
 ## Troubleshooting
 
-| Problem                               | Try                                                                                            |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Blank or failing captures on macOS    | Allow screen recording, then quit and reopen the app                                           |
-| No clicks or keys in a session        | Allow Accessibility on macOS                                                                   |
-| A shortcut does nothing               | Finish onboarding, close any app using the same keys, or use the tray menu                     |
-| "Sign in with GitHub" is missing      | Set `GITHUB_CLIENT_ID` in `.env`, or use **Use a token**                                       |
-| Zoho connection does not complete     | Check the Zoho client's redirect URI and free port 3000                                        |
-| Native module errors after installing | On Linux, install the headers listed in [Requirements](#requirements), then run `npm ci` again |
+| Problem                                | Try                                                                                            |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Blank or failing captures on macOS     | Allow screen recording, then quit and reopen the app                                           |
+| No clicks or keys in a session         | Allow Accessibility on macOS                                                                   |
+| A shortcut does nothing                | Finish onboarding, close any app using the same keys, or use the tray menu                     |
+| "Sign in with GitHub" is missing       | Set `GITHUB_CLIENT_ID` in `.env`, or use **Use a token**                                       |
+| An account link does not open SnapFlow | Open it on the same computer with SnapFlow running, and free port 3000                         |
+| Zoho connection does not complete      | Check the Zoho client's redirect URI and free port 3000                                        |
+| Native module errors after installing  | On Linux, install the headers listed in [Requirements](#requirements), then run `npm ci` again |
 
 Log files when running from source:
 
@@ -282,15 +289,16 @@ Remove personal data before sharing a log.
 
 ## Documentation
 
-| Document                          | Contents                           |
-| --------------------------------- | ---------------------------------- |
-| [CONTEXT.md](CONTEXT.md)          | Domain vocabulary                  |
-| [Secrets](docs/secrets.md)        | Local secrets and the secret check |
-| [Decision records](docs/adr)      | Why things are built as they are   |
-| [Services](main/docs/services.md) | Main process services              |
-| [IPC map](main/docs/ipc-map.md)   | Channels between the processes     |
-| [Pages](renderer/docs/pages.md)   | Renderer pages                     |
-| [Changelog](CHANGELOG.md)         | Early version history              |
+| Document                                 | Contents                               |
+| ---------------------------------------- | -------------------------------------- |
+| [CONTEXT.md](CONTEXT.md)                 | Domain vocabulary                      |
+| [Secrets](docs/secrets.md)               | Local secrets and the secret check     |
+| [Appwrite setup](docs/appwrite-setup.md) | Creating the project for user accounts |
+| [Decision records](docs/adr)             | Why things are built as they are       |
+| [Services](main/docs/services.md)        | Main process services                  |
+| [IPC map](main/docs/ipc-map.md)          | Channels between the processes         |
+| [Pages](renderer/docs/pages.md)          | Renderer pages                         |
+| [Changelog](CHANGELOG.md)                | Early version history                  |
 
 ## Contributing
 

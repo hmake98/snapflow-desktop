@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-11-29). Supersedes ADR-0001. ADR-0003, ADR-0004 and ADR-0005 describe server-side invite and onboarding data that no longer exists; their numbering rules still apply if a team backend brings that data back.
+Accepted (2026-11-29). The no-sign-in part is superseded by ADR-0009; the rest stands. Supersedes ADR-0001. ADR-0003, ADR-0004 and ADR-0005 describe server-side invite and onboarding data that no longer exists; their numbering rules still apply if a team backend brings that data back.
 
 ## Context
 

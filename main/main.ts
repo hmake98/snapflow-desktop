@@ -25,6 +25,8 @@ import { onboardingService } from "./services/onboarding";
 import { zohoService } from "./services/zoho";
 import { githubService } from "./services/github";
 import { profileService } from "./services/profile";
+import { accountService } from "./services/account";
+import { registerAccountIpc } from "./account-ipc";
 import { trackerApps } from "./data/tracker-apps";
 import { removeSavedAiKeys } from "./data/remove-ai-keys";
 import { clipboardService } from "./services/clipboard";
@@ -43,6 +45,7 @@ import {
   createOAuthCallbackHandler,
   OAuthStates,
 } from "./utils/callback-server";
+import { createAccountCallbackHandler } from "./utils/account-callbacks";
 import { loadDevEnv } from "./utils/dev-env";
 import { agentService } from "./services/agents/agent-service";
 
@@ -144,15 +147,22 @@ let hasStartedMainWindow = false;
 
 const oauthStates = new OAuthStates();
 const oauthCallbackServer = new CallbackServer(
-  createOAuthCallbackHandler(oauthStates, (provider, url) => {
-    handleZohoCallback(url).catch((err) =>
-      log.error(`[OAuth Server] ${provider} callback failed:`, err)
-    );
-  })
+  createAccountCallbackHandler(
+    (kind, params) => accountService.handleCallback(kind, params),
+    createOAuthCallbackHandler(oauthStates, (provider, url) => {
+      handleZohoCallback(url).catch((err) =>
+        log.error(`[OAuth Server] ${provider} callback failed:`, err)
+      );
+    })
+  )
 );
 
-/** Where the app opens: onboarding until it is finished, then Home. */
+/**
+ * Where the app opens: the sign-in screen when accounts are set up and nobody
+ * is signed in, onboarding until it is finished, then Home.
+ */
 async function startRoute(): Promise<string> {
+  if (accountService.needsSignIn()) return "/sign-in";
   const progress = await onboardingService.getProgress();
   return progress?.isComplete ? "/home" : "/onboarding";
 }
@@ -336,9 +346,9 @@ async function takeSessionScreenshot() {
   }
 }
 
-// Capture actions are unavailable until onboarding is done
+// Capture actions are unavailable until sign-in and onboarding are done
 function isRestrictedRoute(): boolean {
-  return currentRoute === "/onboarding" || currentRoute === "";
+  return ["", "/sign-in", "/onboarding"].includes(currentRoute);
 }
 
 function syncGlobalShortcuts() {
@@ -1085,7 +1095,7 @@ if (app && app.requestSingleInstanceLock) {
     (async () => {
       await app.whenReady();
 
-      // Development builds may take GITHUB_CLIENT_ID and SNAPFLOW_AGENTS from the project .env.
+      // Development builds may take a few settings from the project .env.
       loadDevEnv(app.isPackaged);
 
       // Serves library files to the renderer as snapflow:// URLs.
@@ -1118,6 +1128,11 @@ if (app && app.requestSingleInstanceLock) {
       await profileService.initialize().catch((err) => {
         log.error("[App] Could not load the local profile:", err);
       });
+      try {
+        accountService.start();
+      } catch (err) {
+        log.error("[App] Could not restore the account session:", err);
+      }
 
       // The renderer calls IPC as soon as it loads, so register handlers
       // before any window exists.
@@ -1138,8 +1153,8 @@ if (app && app.requestSingleInstanceLock) {
       hasStartedMainWindow = true;
       await createMainWindow();
 
-      // Start the Zoho sign-in callback server (localhost HTTP server). A port
-      // clash is reported to the user when they start a Zoho sign-in.
+      // Start the sign-in callback server (localhost HTTP server). A port
+      // clash is reported to the user when they start a sign-in.
       oauthCallbackServer.ensureListening().catch(() => undefined);
 
       // Create system tray
@@ -1258,7 +1273,16 @@ function setupIPCHandlers() {
     return userId;
   };
 
-  // Profile handlers — the local person using SnapFlow; there is no sign-in.
+  registerAccountIpc({
+    send: (channel, ...args) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      mainWindow.webContents.send(channel, ...args);
+    },
+    show: () => void showMainWindow(),
+    ensureListening: () => oauthCallbackServer.ensureListening(),
+  });
+
+  // Profile handlers — the local person using SnapFlow.
   ipcMain.handle("user:get", async () => {
     try {
       return { success: true, data: profileService.getProfile() };

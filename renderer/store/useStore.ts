@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type {
+  AccountState,
   User,
   Issue,
   Connector,
@@ -22,6 +23,10 @@ export interface QueuedSync {
 }
 
 interface AppState {
+  // Sign-in state; null until the main process has answered
+  account: AccountState | null;
+  setAccount: (account: AccountState | null) => void;
+
   // User state
   user: User | null;
   setUser: (user: User | null) => void;
@@ -79,6 +84,10 @@ interface AppState {
 }
 
 export const useStore = create<AppState>((set) => ({
+  // Sign-in state
+  account: null,
+  setAccount: (account) => set({ account }),
+
   // User state
   user: null,
   setUser: (user) => set({ user }),

@@ -1,8 +1,9 @@
 /**
- * Localhost HTTP server that receives the Zoho connector sign-in redirect.
+ * Localhost HTTP server that receives the Zoho connector sign-in redirect and
+ * the account links (`account-callbacks.ts`).
  * The port is part of the redirect URI registered with the user's Zoho app,
- * so another port cannot be substituted when it is taken. GitHub signs in
- * with its device flow and needs no redirect.
+ * so another port cannot be substituted when it is taken. The GitHub
+ * connector signs in with its device flow and needs no redirect.
  */
 
 import crypto from "crypto";
@@ -62,28 +63,30 @@ export type OAuthProvider = "zoho";
 const STATE_TTL_MS = 10 * 60 * 1000;
 
 /**
- * One pending sign-in per connector provider. A callback is accepted only
- * when it returns the state issued for the sign-in SnapFlow started.
+ * One pending sign-in per provider. A callback is accepted only when it
+ * returns the state issued for the sign-in SnapFlow started.
  */
-export class OAuthStates {
-  private pending = new Map<
-    OAuthProvider,
-    { value: string; expiresAt: number }
-  >();
+export class OAuthStates<P extends string = OAuthProvider> {
+  private pending = new Map<P, { value: string; expiresAt: number }>();
 
   constructor(
     private readonly ttlMs = STATE_TTL_MS,
     private readonly now: () => number = Date.now
   ) {}
 
-  issue(provider: OAuthProvider): string {
+  issue(provider: P, ttlMs = this.ttlMs): string {
     const value = crypto.randomBytes(32).toString("hex");
-    this.pending.set(provider, { value, expiresAt: this.now() + this.ttlMs });
+    this.pending.set(provider, { value, expiresAt: this.now() + ttlMs });
     return value;
   }
 
+  /** Forget a pending sign-in, so its callback is refused. */
+  drop(provider: P): void {
+    this.pending.delete(provider);
+  }
+
   /** True once for the matching state; a wrong state leaves the sign-in pending. */
-  consume(provider: OAuthProvider, state: string | null): boolean {
+  consume(provider: P, state: string | null): boolean {
     const entry = this.pending.get(provider);
     if (!entry || !state) return false;
     if (entry.expiresAt < this.now()) {
@@ -117,7 +120,7 @@ const CALLBACK_PATHS: Record<string, OAuthProvider> = {
   "/auth/zoho/callback": "zoho",
 };
 
-function page(
+export function page(
   res: http.ServerResponse,
   status: number,
   heading: string,

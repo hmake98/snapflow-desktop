@@ -4,11 +4,19 @@ Screenshot/session capture tool with multi-tenant workspaces, syncing captured w
 
 This is the single glossary for the repo — domain vocabulary and the codebase vocabulary needed to avoid wrong-file edits both live here. Decisions that shaped this vocabulary are recorded in `docs/adr/`.
 
-Hierarchy: `Users → Tenants → Workspaces → Snaps`. Every Snap and Connector is scoped to a `workspace_id`; application code (`main/services/*.ts`) filters by it. There is no server: these records are kept on the computer (`main/data/`, ADR-0007).
+Hierarchy: `Users → Tenants → Workspaces → Snaps`. Every Snap and Connector is scoped to a `workspace_id`; application code (`main/services/*.ts`) filters by it. These records are kept on the computer (`main/data/`, ADR-0007); only sign-in uses a server (ADR-0009).
 
 ## Language
 
 ### Identity & Access
+
+**Account**:
+The person's sign-in identity on the Appwrite project (ADR-0009): email with a password, or GitHub. It says who is using the app and holds no Snaps, Workspaces or Connectors. Only exists in builds with an Appwrite project set. An account is _verified_ once the link sent to its email has been used, or GitHub vouches for the address.
+_Avoid_: User (the person; see Profile for the local record), Tenant
+
+**Profile**:
+The local record of the person using this computer (`main/services/profile.ts`). Its ID names the snap folder and owns the local data. It notes the last linked Account but never takes its ID, so signing in or out moves no Snap.
+_Avoid_: Account
 
 **Tenant**:
 An organization, owned by exactly one User. Top of the hierarchy — holds one or more Workspaces.
@@ -19,7 +27,7 @@ A project space within a Tenant. All Snaps and Connectors are scoped to a Worksp
 _Avoid_: Project, Team
 
 **Workspace Member**:
-A User attached to a Workspace with a Role. With no server there are no members: the local profile owns every Workspace (ADR-0007).
+A User attached to a Workspace with a Role. With no team backend there are no members: the local profile owns every Workspace (ADR-0007).
 _Avoid_: User (when the Workspace-scoped relationship, not the account, is what's meant)
 
 **Role**:
@@ -47,7 +55,7 @@ A Snap (`type: "session"`) that captures a sequence of screenshots plus timeline
 _Avoid_: Recording (the screen-recording feature was removed (2026-09); a Session is a screenshot sequence, not a video)
 
 **Session** (auth):
-None today: there is no sign-in (ADR-0007). `session:is-initialized` only reports that the local profile (`main/services/profile.ts`) is ready. Unrelated to Session (capture) above.
+Being signed in to an Account, kept encrypted on the computer (`main/data/account-session.ts`) so the app opens signed in, also offline (ADR-0009). Uses the `account:*` channels; `session:is-initialized` only reports that the local profile is ready. Unrelated to Session (capture) above.
 
 **Capture**:
 Verb: taking a screenshot. Noun: the resulting image.
@@ -100,7 +108,8 @@ The chat the user talks to. It starts and reports Agent Runs; it does not edit c
 ## Common confusions
 
 - **Snap vs Issue.** Same thing. Schema and most renderer code use `Snap`; IPC channel names still use `issue:`.
-- **Session (auth) vs Session (capture/collector).** There is no auth session today; `session:*` channels belong to the capture/collector subsystem, except `session:is-initialized` (local profile ready).
+- **Session (auth) vs Session (capture/collector).** The auth session uses `account:*` channels; `session:*` channels belong to the capture/collector subsystem, except `session:is-initialized` (local profile ready).
+- **GitHub sign-in vs GitHub connector.** Signing in with GitHub proves who the user is and gives no access to repositories. The Connector has its own device-flow sign-in or token.
 - **Source vs Screen.** A "screen" is a physical display from `screen.getAllDisplays()`. A "source" is what `desktopCapturer.getSources()` returns — can be a screen **or** a window.
 - **Code Source vs Connector.** A Code Source is code agents read; a Connector is a tracker Snaps sync to.
 - **Tenant vs Workspace.** A tenant is an org; a workspace is a project inside the org. A user with multiple workspaces under one tenant is normal. A user with workspaces under multiple tenants is the multi-org case.

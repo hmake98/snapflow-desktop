@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-SnapFlow is an Electron-based desktop app for screenshot capture and session capture with issue tracking (GitHub and Zoho Projects). Built with **Nextron** (Next.js + Electron), TypeScript, Tailwind CSS and Zustand. It has no server and no sign-in: data stays on the computer (`docs/adr/0007-no-server-now-pocketbase-later.md`).
+SnapFlow is an Electron-based desktop app for screenshot capture and session capture with issue tracking (GitHub and Zoho Projects). Built with **Nextron** (Next.js + Electron), TypeScript, Tailwind CSS and Zustand. It has no database server and sign-in is optional (Appwrite accounts, ADR-0009): data stays on the computer (`docs/adr/0007-no-server-now-pocketbase-later.md`).
 
 ## Architecture
 
@@ -14,7 +14,7 @@ SnapFlow is an Electron-based desktop app for screenshot capture and session cap
 
 ### Critical Data Flow
 
-- **User**: a local profile (`main/services/profile.ts`), created on first launch; no sign-in
+- **User**: a local profile (`main/services/profile.ts`), created on first launch. Optional sign-in with an Appwrite account (`main/services/account.ts`, ADR-0009)
 - **Records**: tenant, workspaces, connectors and onboarding in `electron-store`, behind the storage interfaces in `main/data/stores.ts`
 - **Local Storage**: Files in user-specific folders: `~/SnapFlow/Users/{userId}/Captures/{year}/{month}/{day}/{issueId}/`
 - **Tracker tokens**: encrypted with `safeStorage`, kept apart from connector records, never sent to the renderer
@@ -34,8 +34,8 @@ npm run type-check       # TypeScript type checking
 **Critical Notes**:
 
 - Dev server uses dynamic port passed as `process.argv[2]` to main process
-- In development, `main/utils/dev-env.ts` reads the one optional value from `.env` in the project root (see `.env.example`). There is no `dotenv` dependency
-- No env vars are required; `GITHUB_CLIENT_ID` (optional, public) enables GitHub device-flow sign-in
+- In development, `main/utils/dev-env.ts` reads a few optional values from `.env` in the project root (see `.env.example`). There is no `dotenv` dependency
+- No env vars are required; `GITHUB_CLIENT_ID` (optional, public) enables GitHub device-flow sign-in for the connector; `APPWRITE_ENDPOINT` and `APPWRITE_PROJECT_ID` (optional, public) turn on user accounts
 
 ## Key Conventions
 
@@ -51,7 +51,8 @@ npm run type-check       # TypeScript type checking
 
 All business logic lives in `main/services/`:
 
-- `profile.ts` - The local profile (no sign-in)
+- `account.ts` - Sign-in with an Appwrite account
+- `profile.ts` - The local profile
 - `capture.ts` - Screenshot capture using `desktopCapturer` + Electron `nativeImage`
 - `issues.ts` - Issue/Snap CRUD (workspace-scoped), stored locally
 - `connectors.ts` - Connector CRUD and sync status management

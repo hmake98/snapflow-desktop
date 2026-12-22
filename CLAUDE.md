@@ -10,7 +10,7 @@ Always loaded — keep this short and universal. Anything specific to `main/` or
 - **Language:** TypeScript.
 - **UI:** Next.js (renderer process), Tailwind CSS, Radix UI, Framer Motion, Konva (annotation canvas).
 - **State:** Zustand (`renderer/store/useStore.ts`).
-- **Database / Auth / Storage:** none — no server and no sign-in; data stays on the computer in electron-store files (`main/data/`, ADR-0007).
+- **Auth:** Appwrite Cloud accounts, off unless the build has an Appwrite project (ADR-0009). **Database / Storage:** none — data stays on the computer in electron-store files (`main/data/`, ADR-0007).
 
 ## Layout
 

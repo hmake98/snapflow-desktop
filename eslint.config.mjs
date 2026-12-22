@@ -54,6 +54,7 @@ export default [
         RequestInit: "readonly",
         Request: "readonly",
         AbortController: "readonly",
+        AbortSignal: "readonly",
         Headers: "readonly",
         Response: "readonly",
         // DOM Types

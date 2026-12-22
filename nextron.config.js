@@ -6,13 +6,19 @@ module.exports = {
   // unset, it gives up after about 2 s, so a slow start on a busy machine
   // failed with "Failed to start renderer process with port 8888 in 0ms".
   startupDelay: 60_000,
-  // The GitHub OAuth App client ID is public. Only the ID is embedded, never a
-  // client secret.
+  // The GitHub OAuth App client ID and the Appwrite endpoint and project ID are
+  // public. Only these are embedded, never a client secret or an API key.
   webpack: (config) => {
     config.plugins.push(
       new webpack.DefinePlugin({
         "process.env.SNAPFLOW_BUILT_IN_GITHUB_CLIENT_ID": JSON.stringify(
           process.env.GITHUB_CLIENT_ID || ""
+        ),
+        "process.env.SNAPFLOW_BUILT_IN_APPWRITE_ENDPOINT": JSON.stringify(
+          process.env.APPWRITE_ENDPOINT || ""
+        ),
+        "process.env.SNAPFLOW_BUILT_IN_APPWRITE_PROJECT_ID": JSON.stringify(
+          process.env.APPWRITE_PROJECT_ID || ""
         ),
       })
     );

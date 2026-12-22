@@ -19,6 +19,18 @@ export interface User {
   updatedAt: Date | string;
 }
 
+/**
+ * Sign-in as the window sees it. `off`: this build has no account server.
+ * `unverified`: signed in, but the emailed link has not been used yet.
+ */
+export interface AccountState {
+  status: "off" | "signed-out" | "unverified" | "signed-in";
+  name: string;
+  email: string;
+  /** A password reset link was opened; a new password can be chosen. */
+  resetReady: boolean;
+}
+
 export interface Tenant {
   id: string;
   name: string;

@@ -9,7 +9,7 @@ This document contains guidelines for Codex when working on this Electron + Next
 - **Stack**: Electron + Next.js + TypeScript + Tailwind CSS (Nextron framework)
 - **Database**: none — no server; data is kept on the computer in electron-store files (`main/data/`, ADR-0007)
 - **State Management**: Zustand
-- **Auth**: none — no sign-in; a local profile is created on first launch
+- **Auth**: optional Appwrite Cloud account sign-in (ADR-0009); without an Appwrite project the local profile is used with no sign-in
 - **Build Tool**: Electron Builder
 
 ## Architecture Patterns
@@ -59,7 +59,7 @@ This document contains guidelines for Codex when working on this Electron + Next
 
 ### 3. Startup Navigation
 
-- The app opens at `/onboarding` until onboarding is complete, then at `/home`. There is no sign-in page.
+- The app opens at `/onboarding` until onboarding is complete, then at `/home`. When the build has an Appwrite project, the app first keeps the user on `/sign-in` until signed in (ADR-0009).
 
 ### 4. Onboarding Flow
 
@@ -84,7 +84,7 @@ This document contains guidelines for Codex when working on this Electron + Next
 
 ### 7. Session Management
 
-- No sign-in session. `profileService` (`main/services/profile.ts`) holds the local profile; `session:is-initialized` reports when it is ready.
+- Optional account sign-in (`main/services/account.ts`, ADR-0009). `profileService` (`main/services/profile.ts`) holds the local profile; `session:is-initialized` reports when it is ready.
 
 ### 8. Offline Support
 
@@ -148,7 +148,7 @@ main/
   background.ts           # Electron main process, all IPC handlers
   preload.ts              # IPC bridge (window.api)
   services/               # Business logic
-    profile.ts            # Local profile (no sign-in)
+    profile.ts            # Local profile
     capture.ts            # Screenshot capture
     connectors.ts         # Connector CRUD
     github.ts             # GitHub OAuth & API

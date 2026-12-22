@@ -7,6 +7,7 @@ import { ToastHost } from "../components/ui/Toast";
 import { useStore, watchAccount } from "../store/useStore";
 import { useNetworkStatus } from "../hooks/useNetworkStatus";
 import { activateWorkspace } from "../utils/active-workspace";
+import { needsSignIn } from "../utils/account";
 
 import "../styles/globals.css";
 
@@ -35,7 +36,9 @@ function MyApp({ Component, pageProps }: AppProps) {
   const isOverlay = OVERLAY_ROUTES.some((r) => router.pathname.includes(r));
   const [authChecked, setAuthChecked] = React.useState(isOverlay);
   const [hasInitialized, setHasInitialized] = React.useState(isOverlay);
-  const { setUser } = useStore();
+  const { setUser, account, setAccount } = useStore();
+  const signInNeeded = !isOverlay && needsSignIn(account);
+  const heldForSignIn = signInNeeded && router.pathname !== "/sign-in";
 
   // Notify main process of route changes so tray can enable/disable capture actions
   useEffect(() => {
@@ -53,6 +56,23 @@ function MyApp({ Component, pageProps }: AppProps) {
   }, []);
 
   useEffect(() => {
+    if (isOverlay) return;
+    return window.api.onAccountChanged(setAccount);
+  }, [isOverlay]);
+
+  // Whatever page is asked for, sign-in comes first
+  useEffect(() => {
+    if (router.isReady && heldForSignIn) router.replace("/sign-in");
+  }, [router.isReady, heldForSignIn]);
+
+  useEffect(() => {
+    if (signInNeeded) {
+      // The startup checks run again once the user is signed in
+      setHasInitialized(false);
+      setAuthChecked(true);
+      return;
+    }
+
     // Skip if router is not ready yet or already initialized
     if (!router.isReady || hasInitialized) {
       return;
@@ -90,6 +110,12 @@ function MyApp({ Component, pageProps }: AppProps) {
           setAuthChecked(true);
           setHasInitialized(true);
           return;
+        }
+
+        const accountResult = await window.api.getAccount();
+        if (accountResult.success) {
+          setAccount(accountResult.data);
+          if (needsSignIn(accountResult.data)) return;
         }
 
         // Requested now so that it and the onboarding check wait side by side
@@ -132,6 +158,7 @@ function MyApp({ Component, pageProps }: AppProps) {
           );
         }
 
+        if (router.pathname === "/sign-in") await router.push("/home");
         setAuthChecked(true);
         setHasInitialized(true);
       } catch (err) {
@@ -142,7 +169,7 @@ function MyApp({ Component, pageProps }: AppProps) {
     };
 
     checkAuth();
-  }, [router.isReady, hasInitialized]);
+  }, [router.isReady, hasInitialized, signInNeeded]);
 
   return (
     <TooltipProvider delayDuration={300}>
@@ -152,7 +179,11 @@ function MyApp({ Component, pageProps }: AppProps) {
           style={{ WebkitAppRegion: "drag" } as React.CSSProperties}
         />
       )}
-      {!authChecked ? <SplashScreen /> : <Component {...pageProps} />}
+      {!authChecked || heldForSignIn ? (
+        <SplashScreen />
+      ) : (
+        <Component {...pageProps} />
+      )}
       {/* In-app toast host — replaces native desktop notifications */}
       {!isOverlay && <ToastHost />}
     </TooltipProvider>

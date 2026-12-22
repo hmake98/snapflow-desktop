@@ -58,6 +58,33 @@ describe("the local profile", () => {
     });
   });
 
+  it("links an account without changing the profile's own ID or details", async () => {
+    await service.initialize();
+    service.updateProfile({ email: "own@example.com" });
+    const account = { id: "acc-1", email: "sam@x.test", name: "Samuel" };
+
+    expect(service.linkAccount(account)).toMatchObject({
+      id: "old-user",
+      name: "Sam",
+      email: "own@example.com",
+      account: { id: "acc-1", email: "sam@x.test" },
+    });
+    // Another account on this computer uses the same local data
+    expect(service.linkAccount({ ...account, id: "acc-2" })).toMatchObject({
+      id: "old-user",
+      account: { id: "acc-2" },
+    });
+    expect(storage.setCurrentUser).toHaveBeenCalledTimes(1);
+  });
+
+  it("fills an empty email from the first account linked", async () => {
+    await service.initialize();
+
+    expect(
+      service.linkAccount({ id: "acc-1", email: "sam@x.test", name: "" }).email
+    ).toBe("sam@x.test");
+  });
+
   it("keeps a picture as a data URL, within type and size limits", async () => {
     await service.initialize();
 

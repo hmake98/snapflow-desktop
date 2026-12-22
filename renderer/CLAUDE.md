@@ -20,6 +20,6 @@ Full page and component inventory in the imported file below.
 - The offline-aware wrappers it exposes (`syncIssue`, `syncIssueToZoho`) queue the operation and return `false` instead of calling the API directly when offline.
 - `components/layout/AppShell.tsx` shows the offline/back-online/queue-drained toasts off the same `isOnline` state. There is no separate `OfflineBanner` component — don't go looking for one.
 
-## No sign-in
+## Sign-in
 
-There is no sign-in, sign-out, password or invite screen (ADR-0007). `_app.tsx` waits for the local profile (`isSessionInitialized`), then sends the user to `/onboarding` until it is complete. Team screens (members, invites, join) return with a team backend.
+`_app.tsx` waits for the local profile (`isSessionInitialized`), keeps the user on `/sign-in` while `needsSignIn(account)` (`utils/account.ts`; never when the build has no account server, ADR-0009), then sends them to `/onboarding` until it is complete. The account state is `useStore().account`. There is no invite screen. Team screens (members, invites, join) return with a team backend.

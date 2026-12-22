@@ -1,6 +1,6 @@
 /**
- * The person using SnapFlow on this computer. There is no sign-in: the
- * profile is created on first launch and kept locally.
+ * The person using SnapFlow on this computer. The profile is created on first
+ * launch and kept locally, with or without an account (`account.ts`).
  */
 
 import os from "os";
@@ -106,6 +106,32 @@ export class ProfileService {
       changes.name = name;
     }
     if (updates.email !== undefined) changes.email = updates.email.trim();
+    return this.save(changes);
+  }
+
+  /**
+   * Record which account is using this computer's data. The profile keeps its
+   * own ID, which names the snap folder, so no snap is moved.
+   */
+  linkAccount(account: { id: string; email: string; name: string }): Profile {
+    if (!this.profile) throw new Error("Profile not ready yet");
+    const linked = this.profile.account;
+    if (linked?.id === account.id && linked.email === account.email) {
+      return this.profile;
+    }
+    const changes: Partial<Profile> = {
+      account: {
+        id: account.id,
+        email: account.email,
+        linkedAt: new Date().toISOString(),
+      },
+    };
+    if (!linked) {
+      if (!this.profile.email) changes.email = account.email;
+      if (account.name && this.profile.name === defaultName()) {
+        changes.name = account.name;
+      }
+    }
     return this.save(changes);
   }
 

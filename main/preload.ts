@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, IpcRendererEvent } from "electron";
+import type { AccountState } from "../renderer/types";
 
 // Channels the window may use directly; everything else goes through a
 // named method on `api` below.
@@ -30,7 +31,37 @@ const handler = {
 
 // Expose API methods
 const api = {
-  // Profile methods — the local person using SnapFlow; there is no sign-in
+  // Account methods — sign-in, when this build has an account server
+  getAccount: () => ipcRenderer.invoke("account:get"),
+  signUp: (name: string, email: string, password: string) =>
+    ipcRenderer.invoke("account:sign-up", { name, email, password }),
+  signIn: (email: string, password: string) =>
+    ipcRenderer.invoke("account:sign-in", { email, password }),
+  signInWithGitHub: () => ipcRenderer.invoke("account:github-sign-in"),
+  resendVerification: () => ipcRenderer.invoke("account:resend-verification"),
+  refreshAccount: () => ipcRenderer.invoke("account:refresh"),
+  requestPasswordReset: (email: string) =>
+    ipcRenderer.invoke("account:request-password-reset", { email }),
+  resetPassword: (password: string) =>
+    ipcRenderer.invoke("account:reset-password", { password }),
+  signOut: () => ipcRenderer.invoke("account:sign-out"),
+  onAccountChanged: (callback: (account: AccountState) => void) => {
+    const sub = (_: IpcRendererEvent, account: AccountState) =>
+      callback(account);
+    ipcRenderer.on("account:changed", sub);
+    return () => {
+      ipcRenderer.removeListener("account:changed", sub);
+    };
+  },
+  onAccountError: (callback: (message: string) => void) => {
+    const sub = (_: IpcRendererEvent, message: string) => callback(message);
+    ipcRenderer.on("account:error", sub);
+    return () => {
+      ipcRenderer.removeListener("account:error", sub);
+    };
+  },
+
+  // Profile methods — the local person using SnapFlow
   getUser: () => ipcRenderer.invoke("user:get"),
   updateUser: (_userId: string, updates: { name?: string; email?: string }) =>
     ipcRenderer.invoke("user:update", { updates }),

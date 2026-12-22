@@ -18,8 +18,16 @@ export interface Profile {
   name: string;
   email: string;
   avatarUrl?: string;
+  /** The account last signed in on this computer (ADR-0009). */
+  account?: LinkedAccount;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface LinkedAccount {
+  id: string;
+  email: string;
+  linkedAt: string;
 }
 
 export interface OnboardingProgress {

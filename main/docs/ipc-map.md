@@ -1,6 +1,6 @@
 # IPC map — `main/main.ts`
 
-92 IPC channels across 19 namespaces (renamed from `background.ts`; verify this count against `grep -c 'ipcMain\.handle(' main/main.ts` if it's been a while — it drifts as features land). **Use this instead of reading `main.ts`.** Once you find the channel by name, `grep -n "namespace:action" main/main.ts` lands you on the exact handler.
+101 IPC channels across 20 namespaces: 92 in `main/main.ts` (renamed from `background.ts`; verify against `grep -c 'ipcMain\.handle(' main/main.ts` if it's been a while — it drifts as features land) and the 9 `account:*` channels in `main/account-ipc.ts`. **Use this instead of reading `main.ts`.** Once you find the channel by name, `grep -n "namespace:action" main/main.ts` lands you on the exact handler.
 
 ## Conventions
 
@@ -9,6 +9,20 @@
 - Renderer calls via `window.api.<method>` (defined in `main/preload.ts`).
 
 ## Channels by namespace
+
+### `account:*` — Sign-in (`main/account-ipc.ts`, `main/services/account.ts`)
+
+Those that return data return the `AccountState` (`renderer/types`): `status` (`off`, `signed-out`, `unverified`, `signed-in`), name, email and `resetReady`. The session itself never crosses to the renderer. Main sends `account:changed` with a new state, and `account:error` when a link opened in the browser fails.
+
+- `account:get`
+- `account:github-sign-in` — opens the browser; the result arrives as `account:changed`
+- `account:refresh` — asks the server again, e.g. whether the email is verified
+- `account:request-password-reset` — emails a link; never says whether the account exists
+- `account:resend-verification`
+- `account:reset-password` — takes the new password once the emailed link was opened
+- `account:sign-in`
+- `account:sign-out`
+- `account:sign-up`
 
 ### `agent:*` — Agents on the user's own Claude Code (`main/services/agents/`)
 
@@ -137,7 +151,7 @@ There is no cloud sync (ADR-0007).
 - `update:get-info`
 - `update:install`
 
-### `user:*` — The local profile (`main/services/profile.ts`); there is no sign-in
+### `user:*` — The local profile (`main/services/profile.ts`); for sign-in see `account:*`
 
 - `user:get`
 - `user:remove-avatar`

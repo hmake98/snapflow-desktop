@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Handler = (event: unknown, args?: unknown) => Promise<any>;
 
@@ -285,6 +285,99 @@ describe("main process startup without a server", () => {
     ]) {
       expect(app.handlers.has(channel), channel).toBe(false);
     }
+  });
+
+  it("has no sign-in when no account server is set", async () => {
+    await start();
+
+    expect(await invoke("account:get")).toMatchObject({
+      success: true,
+      data: { status: "off" },
+    });
+  });
+
+  describe("with an account server set", () => {
+    const user = { id: "acc-1", name: "Sam", email: "s@x.test" };
+    const keepSession = (verified: boolean) =>
+      app.stores.set(
+        "snapflow-account",
+        new Map([
+          [
+            "session",
+            `enc:${JSON.stringify({
+              endpoint: "https://cloud.example.test/v1",
+              projectId: "p1",
+              session: {
+                token: "tok",
+                expiresAt: "2099-01-01T00:00:00Z",
+                user: { ...user, verified },
+              },
+            })}`,
+          ],
+        ])
+      );
+
+    beforeEach(() => {
+      vi.stubEnv("APPWRITE_ENDPOINT", "https://cloud.example.test/v1");
+      vi.stubEnv("APPWRITE_PROJECT_ID", "p1");
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => {
+          throw new TypeError("offline");
+        })
+      );
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    });
+
+    it("shows sign-in before onboarding, with captures off", async () => {
+      await start();
+
+      expect(initialRoute()).toBe("/sign-in");
+      app.listeners.get("route:change")!(
+        { sender: app.webContents },
+        "/sign-in"
+      );
+      expect(app.shortcuts.size).toBe(0);
+    });
+
+    it("opens offline for a signed-in user, linked to the local profile", async () => {
+      keepSession(true);
+      await start();
+
+      expect(initialRoute()).toBe("/onboarding");
+      expect((await invoke("user:get")).data.account).toMatchObject({
+        id: "acc-1",
+        email: "s@x.test",
+      });
+    });
+
+    it("holds an unverified account at sign-in", async () => {
+      keepSession(false);
+      await start();
+
+      expect(initialRoute()).toBe("/sign-in");
+    });
+
+    it("signs out without touching the local profile or snaps", async () => {
+      keepSession(true);
+      app.snaps = [{ id: "SF-1", userId: "u", workspaceId: "ws-a" }];
+      await start();
+      const before = (await invoke("user:get")).data;
+      const snaps = JSON.stringify(app.snaps);
+
+      expect(await invoke("account:sign-out")).toMatchObject({
+        success: true,
+        data: { status: "signed-out" },
+      });
+
+      expect((await invoke("user:get")).data).toEqual(before);
+      expect(JSON.stringify(app.snaps)).toBe(snaps);
+      expect(app.stores.get("snapflow-account")!.size).toBe(0);
+    });
   });
 
   it("goes Home after onboarding, and on later launches", async () => {
