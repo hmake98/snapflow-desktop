@@ -1,5 +1,8 @@
 import React from "react";
+import { FiLogOut } from "react-icons/fi";
 import { Avatar } from "./Avatar";
+import { useStore } from "../../store/useStore";
+import { useSignOut } from "../../hooks/useSignOut";
 
 export function ProfileDropdown({
   user,
@@ -10,6 +13,8 @@ export function ProfileDropdown({
 }) {
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);
+  const account = useStore((state) => state.account);
+  const { busy, signOut } = useSignOut();
 
   React.useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -103,6 +108,26 @@ export function ProfileDropdown({
               Settings
             </button>
           </div>
+
+          {account?.status === "signed-in" && (
+            <div className="border-t border-gray-800 p-1.5">
+              <p className="px-3 py-1 text-xs text-gray-500 truncate">
+                Signed in as {account.email}
+              </p>
+              <button
+                onClick={signOut}
+                disabled={busy}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-gray-300 hover:bg-gray-800/60 hover:text-gray-100 transition-all text-left disabled:opacity-50"
+              >
+                <FiLogOut className="w-4 h-4 text-gray-400 flex-shrink-0" />
+                {busy ? "Signing out…" : "Sign out"}
+              </button>
+              <p className="px-3 py-1 text-xs text-gray-500">
+                Removes saved GitHub and Zoho sign-ins and your Zoho client ID
+                and secret. Snaps stay on this computer.
+              </p>
+            </div>
+          )}
         </div>
       )}
     </div>

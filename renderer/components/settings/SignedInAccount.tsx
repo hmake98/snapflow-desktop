@@ -1,23 +1,14 @@
-import React, { useState } from "react";
+import React from "react";
 import { Button } from "../ui/Button";
 import { useStore } from "../../store/useStore";
+import { useSignOut } from "../../hooks/useSignOut";
 
 /** Who is signed in, and signing out. Empty when this build has no sign-in. */
 export const SignedInAccount: React.FC = () => {
   const account = useStore((state) => state.account);
-  const [busy, setBusy] = useState(false);
+  const { busy, signOut } = useSignOut();
 
   if (account?.status !== "signed-in") return null;
-
-  const signOut = async () => {
-    setBusy(true);
-    const result = await window.api.signOut();
-    // On success the app leaves this page for the sign-in screen
-    if (!result.success) {
-      window.api.showNotification("Could not sign out", result.error);
-      setBusy(false);
-    }
-  };
 
   return (
     <div className="bg-gray-900 border border-gray-800 rounded-md px-4 py-3 flex items-center justify-between gap-4">
