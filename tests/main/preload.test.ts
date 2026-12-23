@@ -55,3 +55,24 @@ describe("the Claude Code methods the app window gets", () => {
     expect(ipc.invoke).toHaveBeenCalledWith("agent:find-claude-automatically");
   });
 });
+
+describe("the analysis methods the app window gets", () => {
+  it("names only a Snap and its Workspace", () => {
+    exposed.api.analyzeSnap("SF-1", "ws-1");
+    exposed.api.listAnalyses("SF-1", "ws-1");
+    exposed.api.cancelAnalysis("SF-1", "ws-1");
+
+    expect(ipc.invoke).toHaveBeenCalledWith("agent:analyze", {
+      snapId: "SF-1",
+      workspaceId: "ws-1",
+    });
+    expect(ipc.invoke).toHaveBeenCalledWith("agent:list-analyses", {
+      snapId: "SF-1",
+      workspaceId: "ws-1",
+    });
+    expect(ipc.invoke).toHaveBeenCalledWith("agent:cancel-analysis", {
+      snapId: "SF-1",
+      workspaceId: "ws-1",
+    });
+  });
+});

@@ -55,10 +55,20 @@ process.stdin.on("end", async () => {
       })
     );
   }
-  const lines = scenario.stream
+  // `streams` replays one recording per run, in order, for retries.
+  let stream = scenario.stream;
+  if (scenario.streams) {
+    const counter = `${scenarioFile}.count`;
+    const count = fs.existsSync(counter)
+      ? Number(fs.readFileSync(counter, "utf8"))
+      : 0;
+    fs.writeFileSync(counter, String(count + 1));
+    stream = scenario.streams[Math.min(count, scenario.streams.length - 1)];
+  }
+  const lines = stream
     ? fs
         .readFileSync(
-          path.join(__dirname, "streams", `${scenario.stream}.jsonl`),
+          path.join(__dirname, "streams", `${stream}.jsonl`),
           "utf8"
         )
         .split("\n")

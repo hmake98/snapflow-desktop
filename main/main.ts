@@ -53,6 +53,7 @@ import {
 import { createAccountCallbackHandler } from "./utils/account-callbacks";
 import { loadDevEnv } from "./utils/dev-env";
 import { agentService } from "./services/agents/agent-service";
+import { analysisService } from "./services/agents/analysis-service";
 import { codeSourceService } from "./services/code-sources";
 
 const {
@@ -2241,6 +2242,37 @@ function setupIPCHandlers() {
     }
   });
 
+  // Started only by the user, from a Snap; the renderer names the Snap, never a file.
+  ipcMain.handle("agent:analyze", async (_, args) => {
+    try {
+      const data = await analysisService.analyze(
+        args?.snapId,
+        args?.workspaceId
+      );
+      return { success: true, data };
+    } catch (error) {
+      return fail("Analyse snap", error);
+    }
+  });
+
+  ipcMain.handle("agent:list-analyses", async (_, args) => {
+    try {
+      const data = analysisService.list(args?.snapId, args?.workspaceId);
+      return { success: true, data };
+    } catch (error) {
+      return fail("List analyses", error);
+    }
+  });
+
+  ipcMain.handle("agent:cancel-analysis", async (_, args) => {
+    try {
+      analysisService.cancel(args?.snapId, args?.workspaceId);
+      return { success: true };
+    } catch (error) {
+      return fail("Stop analysis", error);
+    }
+  });
+
   // Code Sources (behind the SNAPFLOW_AGENTS flag): the code of a workspace.
   codeSourceService.onProgress((progress) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -2903,6 +2935,7 @@ if (app && app.on) {
   // Set isQuitting flag before quit begins (handles CMD+Q, dock quit, etc.)
   app.on("before-quit", () => {
     isQuitting = true;
+    analysisService.cancelAll();
     agentService.stopAll();
     // A session still recording is kept for review at the next launch.
     if (debugCollector.getActiveSession()) {

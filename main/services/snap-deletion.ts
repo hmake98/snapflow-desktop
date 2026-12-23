@@ -1,5 +1,7 @@
 import { issueService } from "./issues";
 import type { TrackerLink } from "./connectors";
+import { analysisService } from "./agents/analysis-service";
+import { analysisStore } from "./agents/analysis-store";
 
 export class SnapDeletionService {
   /**
@@ -15,6 +17,8 @@ export class SnapDeletionService {
     }
 
     await issueService.deleteIssue(snapId);
+    analysisService.stop(snapId);
+    analysisStore.removeForSnap(snapId);
 
     return { trackerLinks: snap.syncedTo ?? [], warnings: [] };
   }

@@ -239,6 +239,12 @@ const api = {
   chooseClaudePath: () => ipcRenderer.invoke("agent:choose-claude-path"),
   findClaudeAutomatically: () =>
     ipcRenderer.invoke("agent:find-claude-automatically"),
+  analyzeSnap: (snapId: string, workspaceId: string) =>
+    ipcRenderer.invoke("agent:analyze", { snapId, workspaceId }),
+  listAnalyses: (snapId: string, workspaceId: string) =>
+    ipcRenderer.invoke("agent:list-analyses", { snapId, workspaceId }),
+  cancelAnalysis: (snapId: string, workspaceId: string) =>
+    ipcRenderer.invoke("agent:cancel-analysis", { snapId, workspaceId }),
   zohoSignIn: () => ipcRenderer.invoke("connector:zoho-signin"),
   getZohoPortals: () => ipcRenderer.invoke("connector:get-zoho-portals"),
   getZohoProjects: (portalId: string) =>

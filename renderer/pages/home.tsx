@@ -35,6 +35,7 @@ import { AppShell } from "../components/layout";
 import { useSyncQueue } from "../hooks/useSyncQueue";
 import { activateWorkspace } from "../utils/active-workspace";
 import type { Issue } from "../types";
+import { AnalysisPanel } from "../components/agents/AnalysisPanel";
 import {
   filterAndSortSnaps,
   isSessionSnap,
@@ -47,7 +48,7 @@ const DELETED_FILES_WARNING =
 // ─── Home Page ─────────────────────────────────────────────────────────────────
 
 export default function HomePage() {
-  const { zoho: zohoAvailable } = useFeatureFlags();
+  const { zoho: zohoAvailable, agents: agentsOn } = useFeatureFlags();
   const router = useRouter();
   const {
     user,
@@ -98,6 +99,8 @@ export default function HomePage() {
 
   const [isPastingBug, setIsPastingBug] = useState(false);
   const [activeCarouselIdx, setActiveCarouselIdx] = useState(0);
+  // Set by an evidence link; the count makes a repeated link jump again.
+  const [frameJump, setFrameJump] = useState({ index: 0, count: 0 });
 
   /**
    * Monotonically-incrementing fetch token.
@@ -301,6 +304,7 @@ export default function HomePage() {
     setIsEditingDescription(false);
     setEditedDescription("");
     setActiveCarouselIdx(0);
+    setFrameJump((jump) => ({ index: 0, count: jump.count + 1 }));
   };
 
   const handleDeleteIssue = async () => {
@@ -1933,6 +1937,8 @@ export default function HomePage() {
                   {(previewIssue as any).sessionData?.screenshotPaths?.length >
                   0 ? (
                     <SessionScreenshotCarousel
+                      key={frameJump.count}
+                      initialIndex={frameJump.index}
                       paths={(previewIssue as any).sessionData.screenshotPaths}
                       title={previewIssue.title}
                       onIndexChange={setActiveCarouselIdx}
@@ -2121,6 +2127,24 @@ export default function HomePage() {
                         </div>
                       )}
                     </div>
+
+                    {agentsOn && previewIssue.workspaceId && (
+                      <AnalysisPanel
+                        key={previewIssue.id}
+                        snapId={previewIssue.id}
+                        workspaceId={previewIssue.workspaceId}
+                        onShowFrame={
+                          (previewIssue as any).sessionData?.screenshotPaths
+                            ?.length > 1
+                            ? (index) =>
+                                setFrameJump((jump) => ({
+                                  index,
+                                  count: jump.count + 1,
+                                }))
+                            : undefined
+                        }
+                      />
+                    )}
 
                     {/* Type */}
                     <div>
@@ -2453,13 +2477,19 @@ export default function HomePage() {
 function SessionScreenshotCarousel({
   paths,
   title,
+  initialIndex = 0,
   onIndexChange,
 }: {
   paths: string[];
   title: string;
+  initialIndex?: number;
   onIndexChange?: (idx: number) => void;
 }) {
-  const [activeIdx, setActiveIdx] = React.useState(0);
+  const start = Math.min(Math.max(0, initialIndex), paths.length - 1);
+  const [activeIdx, setActiveIdx] = React.useState(start);
+  React.useEffect(() => {
+    onIndexChange?.(start);
+  }, []);
 
   const setIdx = (idx: number) => {
     setActiveIdx(idx);

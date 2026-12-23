@@ -1,6 +1,6 @@
 # IPC map — `main/main.ts`
 
-107 IPC channels across 21 namespaces: 98 in `main/main.ts` (renamed from `background.ts`; verify against `grep -c 'ipcMain\.handle(' main/main.ts` if it's been a while — it drifts as features land) and the 9 `account:*` channels in `main/account-ipc.ts`. **Use this instead of reading `main.ts`.** Once you find the channel by name, `grep -n "namespace:action" main/main.ts` lands you on the exact handler.
+110 IPC channels across 21 namespaces: 101 in `main/main.ts` (renamed from `background.ts`; verify against `grep -c 'ipcMain\.handle(' main/main.ts` if it's been a while — it drifts as features land) and the 9 `account:*` channels in `main/account-ipc.ts`. **Use this instead of reading `main.ts`.** Once you find the channel by name, `grep -n "namespace:action" main/main.ts` lands you on the exact handler.
 
 ## Conventions
 
@@ -31,6 +31,9 @@ Off unless `SNAPFLOW_AGENTS=1` (`agentsFeatureEnabled`); while off, every `agent
 - `agent:status` — the installed Claude Code: found or not, version against the tested minimum, signed in or not, with a plain message and the step that fixes it. `{ refresh: true }` checks again.
 - `agent:choose-claude-path` — opens a file dialog in the main process; the chosen program is remembered (Settings, Advanced)
 - `agent:find-claude-automatically` — forgets the chosen program
+- `agent:analyze` — `{ snapId, workspaceId }`: analyses the Snap with Claude Code (`analysisService`) and returns `{ status: "done", record }` or `{ status: "failed", reason, message, action }`. A Snap outside that Workspace is not found. At most 2 at once, one per Snap
+- `agent:list-analyses` — `{ snapId, workspaceId }`: `{ records, running }`: the Snap's earlier results, newest first, and whether one is running
+- `agent:cancel-analysis` — `{ snapId, workspaceId }`: stops that Snap's analysis. A Snap outside that Workspace is not found
 
 ### `app:*` — Window lifecycle (`main/main.ts`)
 

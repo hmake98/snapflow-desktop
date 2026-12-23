@@ -95,6 +95,10 @@ The work on one Snap or one request, from triage to result.
 **Stage**:
 One step of an Agent Run, run as one Claude Code process in print mode. Its outcome is either done or a failure with a reason (`signed-out`, `usage-limit`, `cancelled`, …).
 
+**Analysis**:
+Claude Code's explanation of one Snap or Session: title, summary, observed and expected behaviour, steps, likely causes each citing evidence in the Snap (a frame, step, console entry, request or log), severity, what was not available and up to 3 questions (`main/services/agents/analysis-service.ts`, `docs/specs/03-analysis.md`). Started only by the user from a Snap; read-only, on the cheapest model, in a folder holding copies of the Snap's files, with its text redacted. It stops if the Snap is deleted or the app quits. Kept beside the Snap (`snapflow-analyses`), earlier ones too; it never changes the Snap's title, description or note. A cause whose evidence the Snap does not hold is shown as a guess.
+_Avoid_: triage (a later Stage that sizes a fix), AI summary
+
 **Task**:
 A part of a large Agent Run, limited to one Code Source.
 

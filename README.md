@@ -195,6 +195,7 @@ There are no teammates, invites or shared workspaces yet: they return with a tea
 | Window details           | Application name and window title noted with session screenshots                                                        |
 | Typed text               | Not recorded                                                                                                            |
 | Tracker content          | GitHub or Zoho, when you send or update a snap                                                                          |
+| Analysis, when turned on | A Snap's images, text and capture details go to Claude through your own Claude Code, only when you press **Analyse**    |
 
 Screenshots capture whatever is visible, so check what is on screen before capturing and sharing. Nothing is backed up for you: keep a backup of the `SnapFlow` folder and the app's data folder (for example Time Machine). Screenshots sent to GitHub stay in the repository's history.
 

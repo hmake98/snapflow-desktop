@@ -11,6 +11,16 @@ const connectors = vi.hoisted(() => ({
   deleteZohoBug: vi.fn(),
 }));
 
+const analyses = vi.hoisted(() => ({ removeForSnap: vi.fn() }));
+const runs = vi.hoisted(() => ({ stop: vi.fn() }));
+
+vi.mock("../../../main/services/agents/analysis-service", () => ({
+  analysisService: runs,
+}));
+
+vi.mock("../../../main/services/agents/analysis-store", () => ({
+  analysisStore: analyses,
+}));
 vi.mock("../../../main/services/issues", () => ({ issueService: issues }));
 vi.mock("../../../main/services/connectors", () => ({
   connectorService: connectors,
@@ -29,6 +39,8 @@ describe("deleting a synced snap", () => {
     const result = await snapDeletionService.deleteSnap("SF-1");
 
     expect(issues.deleteIssue).toHaveBeenCalledWith("SF-1");
+    expect(analyses.removeForSnap).toHaveBeenCalledWith("SF-1");
+    expect(runs.stop).toHaveBeenCalledWith("SF-1");
     for (const trackerWrite of Object.values(connectors)) {
       expect(trackerWrite).not.toHaveBeenCalled();
     }

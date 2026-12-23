@@ -352,3 +352,57 @@ export interface ClaudeStatus {
   checkedAt: number;
   detail?: string;
 }
+
+/** One cited piece of evidence, as `agent:analyze` returns it. */
+export interface AnalysisEvidence {
+  kind: "frame" | "console" | "network" | "log" | "code" | "step";
+  ref: string;
+  label: string;
+  /** The Snap image to show: 0 for a screenshot, the frame in a Session. */
+  frameIndex?: number;
+  /** False when the Snap holds nothing by that name. */
+  found: boolean;
+}
+
+/** A finished analysis of one Snap (docs/specs/03-analysis.md). */
+export interface AnalysisRecord {
+  id: string;
+  snapId: string;
+  workspaceId: string;
+  createdAt: string;
+  model: string;
+  result: {
+    title: string;
+    summary: string;
+    observed: string;
+    expected: string;
+    stepsToReproduce: string[];
+    causes: {
+      description: string;
+      confidence: "high" | "medium" | "low";
+      evidence: AnalysisEvidence[];
+      guess: boolean;
+    }[];
+    affectedSources: { sourceId: string; files: string[]; reason: string }[];
+    severity: "critical" | "high" | "medium" | "low";
+    missing: string[];
+    questions: string[];
+    suspiciousContent: boolean;
+  };
+}
+
+/** What `agent:list-analyses` returns for one Snap. */
+export interface AnalysisHistory {
+  records: AnalysisRecord[];
+  running: boolean;
+}
+
+export type AnalysisOutcome =
+  | { status: "done"; record: AnalysisRecord }
+  | {
+      status: "failed";
+      reason: string;
+      message: string;
+      action: "sign-in" | "wait" | "retry" | "check-again";
+      resetsAt?: number;
+    };

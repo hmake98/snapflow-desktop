@@ -65,6 +65,13 @@ export interface ClaudeRunOptions {
   resumeSessionId?: string;
   maxTurns?: number;
   /**
+   * `--restricted`: file tools stay inside `cwd`, symlinks included, and no
+   * command-running tool is available unless `tools` names it (spec 04).
+   */
+  restricted?: boolean;
+  /** False keeps no transcript on disk, so the run cannot be resumed. */
+  persistSession?: boolean;
+  /**
    * A folder whose `CLAUDE.md` the model should read, without loading that
    * folder's settings or hooks (verified in AG-1, see spec 04).
    */
@@ -236,6 +243,8 @@ export function claudeArgs(options: ClaudeRunOptions): string[] {
     args.push("--session-id", options.sessionId);
   }
   if (options.maxTurns) args.push("--max-turns", String(options.maxTurns));
+  if (options.restricted) args.push("--restricted");
+  if (options.persistSession === false) args.push("--no-session-persistence");
   return args;
 }
 

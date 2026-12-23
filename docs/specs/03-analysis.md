@@ -47,3 +47,9 @@ Every cause needs evidence. A cause without any is shown as a guess.
 - The user can copy title, description and steps into the Snap, then sync it to GitHub or Zoho as today. Analysis never overwrites the user's text by itself.
 - Re-running keeps earlier results.
 - **Fix this** starts an Agent Run (spec 04) using the analysis.
+
+## Not built yet
+
+- **Analyse** in the screenshot editor and in Session review. Deferred to AG-13, with the one-step capture bar.
+- A Session sends at most 12 frames, and Claude cannot yet ask for more by name.
+- A failure that happens after the Snap's panel was closed is not shown when it is reopened.
