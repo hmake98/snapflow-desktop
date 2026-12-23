@@ -45,9 +45,11 @@ const SEVERITIES: Severity[] = ["critical", "high", "medium", "low"];
 
 export const MAX_TEXT = 2000;
 const MAX_SHORT = 300;
+const MAX_BRIEF = 250;
+const MAX_STEPS = 8;
 const MAX_ITEMS = 20;
-const MAX_CAUSES = 5;
-const MAX_QUESTIONS = 3;
+const MAX_CAUSES = 3;
+const MAX_QUESTIONS = 2;
 
 const text = (maxLength = MAX_TEXT) => ({ type: "string", maxLength });
 const list = (items: object, maxItems = MAX_ITEMS) => ({
@@ -73,18 +75,18 @@ export const ANALYSIS_JSON_SCHEMA = {
     "suspiciousContent",
   ],
   properties: {
-    title: text(MAX_SHORT),
-    summary: text(),
-    observed: text(),
-    expected: text(),
-    stepsToReproduce: list(text(MAX_SHORT)),
+    title: text(100),
+    summary: text(MAX_BRIEF),
+    observed: text(MAX_BRIEF),
+    expected: text(MAX_BRIEF),
+    stepsToReproduce: list(text(MAX_BRIEF), MAX_STEPS),
     causes: list(
       {
         type: "object",
         additionalProperties: false,
         required: ["description", "confidence", "evidence"],
         properties: {
-          description: text(),
+          description: text(MAX_BRIEF),
           confidence: { type: "string", enum: CONFIDENCES },
           evidence: list({
             type: "object",
@@ -147,11 +149,11 @@ function oneOf<T extends string>(value: unknown, allowed: T[]): T | null {
  */
 export function parseAnalysis(value: unknown): Analysis | null {
   if (!isRecord(value)) return null;
-  const title = str(value.title, MAX_SHORT);
-  const summary = str(value.summary);
-  const observed = str(value.observed);
-  const expected = str(value.expected);
-  const steps = strings(value.stepsToReproduce);
+  const title = str(value.title, 100);
+  const summary = str(value.summary, MAX_BRIEF);
+  const observed = str(value.observed, MAX_BRIEF);
+  const expected = str(value.expected, MAX_BRIEF);
+  const steps = strings(value.stepsToReproduce, MAX_STEPS);
   const severity = oneOf(value.severity, SEVERITIES);
   const missing = strings(value.missing);
   const questions = strings(value.questions, MAX_QUESTIONS);
@@ -174,7 +176,7 @@ export function parseAnalysis(value: unknown): Analysis | null {
   const causes: Analysis["causes"] = [];
   for (const raw of value.causes.slice(0, MAX_CAUSES)) {
     if (!isRecord(raw)) return null;
-    const description = str(raw.description);
+    const description = str(raw.description, MAX_BRIEF);
     const confidence = oneOf(raw.confidence, CONFIDENCES);
     if (description === null || confidence === null) return null;
     if (!Array.isArray(raw.evidence)) return null;

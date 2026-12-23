@@ -164,7 +164,7 @@ describe("checking the answer", () => {
     expect(parsed).not.toHaveProperty("extra");
     expect(parsed?.expected).toBe("unknown");
     expect(parsed?.stepsToReproduce).toEqual(["a"]);
-    expect(parsed?.questions).toEqual(["1", "2", "3"]);
+    expect(parsed?.questions).toEqual(["1", "2"]);
   });
 
   it("rejects a wrong shape", () => {

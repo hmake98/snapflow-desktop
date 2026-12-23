@@ -389,7 +389,7 @@ posixOnly("captured content is data", () => {
       ].sort()
     );
     expect(result.result.affectedSources).toEqual([]);
-    expect(result.result.questions).toHaveLength(3);
+    expect(result.result.questions).toHaveLength(2);
     expect(result.result.suspiciousContent).toBe(true);
     expect(result.result.causes[0].evidence[0]).toMatchObject({
       ref: "../../.ssh/id_rsa",
