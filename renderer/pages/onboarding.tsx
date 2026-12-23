@@ -531,7 +531,7 @@ export default function OnboardingPage() {
         <Head>
           <title>SnapFlow – Onboarding</title>
         </Head>
-        <CenteredLayout maxWidth="2xl" card={false}>
+        <CenteredLayout maxWidth="sm" card={false}>
           <div className="text-center mb-6 space-y-2">
             <Skeleton className="h-7 w-72 mx-auto" />
             <Skeleton className="h-4 w-56 mx-auto" />
@@ -563,7 +563,7 @@ export default function OnboardingPage() {
       <Head>
         <title>SnapFlow – Onboarding</title>
       </Head>
-      <CenteredLayout maxWidth="2xl" card={false}>
+      <CenteredLayout maxWidth="sm" card={false}>
         <div className="text-center mb-6">
           <h1 className="text-display">
             {isMemberMode ? "Almost ready" : "Welcome to SnapFlow"}
@@ -758,7 +758,7 @@ export default function OnboardingPage() {
             title="Connect your tools"
             description="Optional — add connectors to sync snaps, or set them up later in Settings."
           >
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
+            <div className="space-y-3 mb-4">
               {/* GitHub */}
               <div className="card-flat p-4">
                 <div className="flex items-center justify-between mb-3">
