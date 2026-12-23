@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { Button } from "../ui/Button";
+import { FormRow } from "../layout";
 import { useStore } from "../../store/useStore";
 import type { Workspace, Tenant } from "../../types";
 
@@ -219,29 +220,18 @@ export const WorkspacesSection: React.FC<WorkspacesSectionProps> = ({
 
         <div className="px-4 py-3">
           {editingTenant ? (
-            <div className="space-y-3">
-              <div>
-                <label className="block text-sm font-medium text-gray-400 mb-1.5">
-                  Organization Name
-                </label>
+            <div className="form-column">
+              <FormRow label="Organization Name">
                 <input
                   autoFocus
                   type="text"
                   value={tenantName}
                   onChange={(e) => setTenantName(e.target.value)}
-                  className="w-full h-9 px-3 bg-gray-900 border border-gray-800 rounded-lg text-sm text-gray-100 focus:outline-none focus:border-blue-500/70 transition-all"
+                  className="input"
                   placeholder="Organization name"
                 />
-              </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  disabled={savingTenant || !tenantName.trim()}
-                  onClick={handleSaveTenant}
-                >
-                  {savingTenant ? "Saving…" : "Save"}
-                </Button>
+              </FormRow>
+              <div className="form-actions">
                 <Button
                   variant="ghost"
                   size="sm"
@@ -249,6 +239,14 @@ export const WorkspacesSection: React.FC<WorkspacesSectionProps> = ({
                   onClick={() => setEditingTenant(false)}
                 >
                   Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={savingTenant || !tenantName.trim()}
+                  onClick={handleSaveTenant}
+                >
+                  {savingTenant ? "Saving…" : "Save"}
                 </Button>
               </div>
             </div>
@@ -441,7 +439,7 @@ export const WorkspacesSection: React.FC<WorkspacesSectionProps> = ({
       {/* ── Add / Edit Workspace Modal ────────────────────────────────────── */}
       {modalMode && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/80">
-          <div className="bg-gray-900 border border-gray-700/50 rounded-xl w-full max-w-md mx-4 shadow-2xl overflow-hidden">
+          <div className="bg-gray-900 border border-gray-800 rounded-lg w-full max-w-md mx-4 shadow-2xl overflow-hidden">
             <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-800">
               <span className="text-sm font-semibold text-gray-400 uppercase tracking-wide">
                 {modalMode === "add" ? "Create Workspace" : "Edit Workspace"}
@@ -467,10 +465,7 @@ export const WorkspacesSection: React.FC<WorkspacesSectionProps> = ({
             </div>
 
             <form onSubmit={handleSaveWorkspace} className="p-4 space-y-3">
-              <div>
-                <label className="block text-sm font-medium text-gray-400 mb-1.5">
-                  Name *
-                </label>
+              <FormRow label="Name" required>
                 <input
                   autoFocus
                   required
@@ -479,25 +474,22 @@ export const WorkspacesSection: React.FC<WorkspacesSectionProps> = ({
                   onChange={(e) =>
                     setForm((f) => ({ ...f, name: e.target.value }))
                   }
-                  className="w-full h-9 px-3 bg-gray-900 border border-gray-800 rounded-lg text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500/70 transition-all"
+                  className="input"
                   placeholder="e.g. Mobile Team"
                 />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-400 mb-1.5">
-                  Description
-                </label>
+              </FormRow>
+              <FormRow label="Description">
                 <textarea
                   rows={3}
                   value={form.description}
                   onChange={(e) =>
                     setForm((f) => ({ ...f, description: e.target.value }))
                   }
-                  className="w-full px-3 py-2 bg-gray-900 border border-gray-800 rounded-lg text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500/70 transition-all resize-none"
+                  className="textarea resize-none"
                   placeholder="Optional description"
                 />
-              </div>
-              <div className="flex gap-2 justify-end pt-1">
+              </FormRow>
+              <div className="form-actions">
                 <Button
                   type="button"
                   variant="ghost"
@@ -528,7 +520,7 @@ export const WorkspacesSection: React.FC<WorkspacesSectionProps> = ({
       {/* ── Delete Confirmation Modal ──────────────────────────────────────── */}
       {confirmDelete && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/80">
-          <div className="bg-gray-900 border border-gray-700/50 rounded-xl w-full max-w-sm mx-4 shadow-2xl overflow-hidden">
+          <div className="bg-gray-900 border border-gray-800 rounded-lg w-full max-w-sm mx-4 shadow-2xl overflow-hidden">
             <div className="flex items-center px-4 py-2.5 border-b border-gray-800">
               <span className="text-sm font-semibold text-gray-400 uppercase tracking-wide">
                 Delete Workspace
@@ -558,7 +550,7 @@ export const WorkspacesSection: React.FC<WorkspacesSectionProps> = ({
                   and all its data will be permanently removed.
                 </p>
               </div>
-              <div className="flex gap-2 justify-end">
+              <div className="form-actions">
                 <Button
                   variant="ghost"
                   size="sm"

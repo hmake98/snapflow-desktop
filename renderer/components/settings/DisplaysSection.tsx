@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback } from "react";
+import { Button } from "../ui/Button";
 
 interface Display {
   id: number;
@@ -260,13 +261,15 @@ export function DisplaysSection() {
                     </div>
                   </div>
                   {!isPinned && (
-                    <button
+                    <Button
+                      variant="secondary"
+                      size="xs"
                       onClick={() => handleSetDefault(display.id)}
                       disabled={isSaving}
-                      className="ml-3 flex-shrink-0 text-xs font-medium text-gray-300 hover:text-white bg-gray-700/70 hover:bg-gray-600 px-2.5 py-1 rounded-md transition-colors disabled:opacity-50 whitespace-nowrap"
+                      className="ml-3 flex-shrink-0"
                     >
                       {isSaving ? "Saving…" : "Pin"}
-                    </button>
+                    </Button>
                   )}
                 </div>
               );

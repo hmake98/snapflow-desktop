@@ -807,6 +807,7 @@ export default function OnboardingPage() {
                   </div>
                 ) : githubOAuthStage === "token" ? (
                   <GitHubTokenInput
+                    flat
                     onConnected={loadGitHubAccount}
                     onCancel={handleGitHubCancelOAuth}
                   />
@@ -872,12 +873,11 @@ export default function OnboardingPage() {
                         {githubOAuthError}
                       </p>
                     )}
-                    <div className="flex gap-2">
+                    <div className="form-actions">
                       <Button
                         onClick={handleGitHubCancelOAuth}
                         variant="ghost"
                         size="sm"
-                        fullWidth
                         disabled={githubOAuthStage === "saving"}
                       >
                         Cancel
@@ -887,7 +887,6 @@ export default function OnboardingPage() {
                         disabled={!githubSelectedRepoId}
                         isLoading={githubOAuthStage === "saving"}
                         size="sm"
-                        fullWidth
                       >
                         Connect
                       </Button>
@@ -915,7 +914,7 @@ export default function OnboardingPage() {
                     {zohoSelectedPortalName} / {zohoSelectedProjectName}
                   </p>
                 ) : !zohoAvailable ? (
-                  <ZohoAppForm />
+                  <ZohoAppForm flat />
                 ) : zohoOAuthStage === "idle" ? (
                   <div className="space-y-3">
                     <p className="text-caption">
@@ -1015,12 +1014,11 @@ export default function OnboardingPage() {
                       </p>
                     )}
 
-                    <div className="flex gap-2">
+                    <div className="form-actions">
                       <Button
                         onClick={handleZohoCancelOAuth}
                         variant="ghost"
                         size="sm"
-                        fullWidth
                         disabled={zohoOAuthStage === "saving"}
                       >
                         Cancel
@@ -1032,7 +1030,6 @@ export default function OnboardingPage() {
                         }
                         isLoading={zohoOAuthStage === "saving"}
                         size="sm"
-                        fullWidth
                       >
                         Connect
                       </Button>

@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Button } from "../ui/Button";
+import { DialogFooter } from "../ui/Dialog";
 import { Input } from "../ui/Input";
 import type {
   CodeSourceCommand,
@@ -84,7 +85,7 @@ export function CodeSourceForm({
 
   return (
     <form onSubmit={submit} className="flex min-h-0 flex-col">
-      <div className="min-h-0 space-y-3 overflow-y-auto pr-1">
+      <div className="-mx-1 min-h-0 space-y-3 overflow-y-auto px-1 py-0.5">
         <Input
           id="source-name"
           label="Name"
@@ -171,7 +172,7 @@ export function CodeSourceForm({
           {error}
         </p>
       )}
-      <div className="mt-4 flex justify-end gap-2 border-t border-gray-800 pt-4">
+      <DialogFooter>
         <Button
           type="button"
           variant="ghost"
@@ -184,7 +185,7 @@ export function CodeSourceForm({
         <Button type="submit" size="sm" disabled={saving || !form.name.trim()}>
           {saving ? "Saving…" : "Save"}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   );
 }

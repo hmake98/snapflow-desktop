@@ -18,10 +18,16 @@
  *   text-gray-500   .text-caption / .text-label
  *
  * Control density (desktop):
- *   h-7   xs    toolbar/compact buttons
- *   h-8   sm    secondary buttons, sidebar nav items
- *   h-9   md    primary buttons, inputs (default)
+ *   h-7   xs    toolbar/compact buttons, inline row actions
+ *   h-8   sm    form actions, dialog and header buttons, sidebar nav items
+ *   h-9   md    inputs, selects, full-width card CTAs, filter toolbars
  *   h-10  lg    hero CTAs
+ *
+ * Forms:
+ *   fields       .input (h-9) / .textarea, never one-off field classes
+ *   labels       above the field: FormRow or .form-label
+ *   width        .form-column caps fields inside wide cards
+ *   actions      .form-actions: right-aligned, Cancel before the primary
  * ────────────────────────────────────────────────────────────────────────── */
 @theme {
   --font-sans:
@@ -239,6 +245,14 @@
 
   .form-helper {
     @apply text-xs text-gray-500;
+  }
+
+  .form-column {
+    @apply w-full max-w-md space-y-3;
+  }
+
+  .form-actions {
+    @apply flex flex-wrap items-center justify-end gap-2 pt-1;
   }
 
   /* ── Loading skeleton ────────────────────────────────────────────────── */

@@ -8,12 +8,15 @@ export const SelectValue = SelectPrimitive.Value;
 
 export const SelectTrigger = React.forwardRef<
   React.ElementRef<typeof SelectPrimitive.Trigger>,
-  React.ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger>
->(({ className, children, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger> & {
+    size?: "sm" | "md";
+  }
+>(({ className, children, size = "md", ...props }, ref) => (
   <SelectPrimitive.Trigger
     ref={ref}
     className={clsx(
-      "flex h-9 w-full items-center justify-between rounded-md border border-gray-800 bg-gray-900 px-3 text-sm text-gray-200 placeholder:text-gray-500 focus:outline-none focus-visible:border-blue-500/70 focus-visible:ring-1 focus-visible:ring-blue-500/40 disabled:cursor-not-allowed disabled:opacity-50 hover:border-gray-700 transition-colors",
+      size === "sm" ? "h-8" : "h-9",
+      "flex w-full items-center justify-between rounded-md border border-gray-800 bg-gray-900 px-3 text-sm text-gray-200 placeholder:text-gray-500 focus:outline-none focus-visible:border-blue-500/70 focus-visible:ring-1 focus-visible:ring-blue-500/40 disabled:cursor-not-allowed disabled:opacity-50 hover:border-gray-700 transition-colors",
       className
     )}
     {...props}

@@ -635,18 +635,14 @@ function AnnotateEditor({
 
           {/* Save / Cancel */}
           <div className="flex items-center gap-1.5 flex-shrink-0">
-            <Button
-              variant="ghost"
-              onClick={handleCancel}
-              className="h-7 px-3 text-xs"
-            >
+            <Button variant="ghost" onClick={handleCancel} size="sm">
               Cancel
             </Button>
             <Button
               variant="primary"
               onClick={handleSave}
               disabled={saving}
-              className="h-7 px-3 text-xs font-semibold"
+              size="sm"
             >
               {saving ? "Saving..." : "Save"}
             </Button>
@@ -702,7 +698,7 @@ function AnnotateEditor({
             <select
               value={strokeWidth}
               onChange={(e) => setStrokeWidth(Number(e.target.value))}
-              className="h-6 px-1.5 rounded border border-gray-700 bg-gray-800 text-gray-300 text-xs cursor-pointer hover:border-gray-600 focus:border-blue-500 outline-none flex-shrink-0"
+              className="h-7 px-1.5 rounded-md border border-gray-700 bg-gray-800 text-gray-300 text-xs cursor-pointer hover:border-gray-600 focus:border-blue-500 outline-none flex-shrink-0"
               title="Stroke width"
             >
               <option value={1}>1px</option>
@@ -719,7 +715,7 @@ function AnnotateEditor({
                 <select
                   value={fillOpacity}
                   onChange={(e) => setFillOpacity(Number(e.target.value))}
-                  className="h-6 px-1.5 rounded border border-gray-700 bg-gray-800 text-gray-300 text-xs cursor-pointer hover:border-gray-600 focus:border-blue-500 outline-none flex-shrink-0"
+                  className="h-7 px-1.5 rounded-md border border-gray-700 bg-gray-800 text-gray-300 text-xs cursor-pointer hover:border-gray-600 focus:border-blue-500 outline-none flex-shrink-0"
                   title="Fill opacity"
                 >
                   <option value={0}>No fill</option>
@@ -1020,7 +1016,7 @@ function AnnotateEditor({
 
               {/* Title */}
               <div>
-                <label className="block text-xs font-medium text-gray-300 mb-1.5">
+                <label className="form-label block mb-1.5">
                   Title <span className="text-red-400">*</span>
                 </label>
                 <Input
@@ -1029,7 +1025,6 @@ function AnnotateEditor({
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="Issue title"
                   maxLength={100}
-                  className="h-9 text-sm"
                 />
                 <p className="text-2xs text-gray-500 mt-1 text-right">
                   {title.length}/100
@@ -1037,10 +1032,7 @@ function AnnotateEditor({
               </div>
 
               <div>
-                <label
-                  htmlFor="snap-note"
-                  className="block text-xs font-medium text-gray-300 mb-1.5"
-                >
+                <label htmlFor="snap-note" className="form-label block mb-1.5">
                   What should happen instead?{" "}
                   <span className="text-gray-600 font-normal">(optional)</span>
                 </label>
@@ -1051,13 +1043,12 @@ function AnnotateEditor({
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="One line, or skip"
                   maxLength={200}
-                  className="h-9 text-sm"
                 />
               </div>
 
               {/* Description */}
               <div className="flex-1 flex flex-col">
-                <label className="block text-xs font-medium text-gray-300 mb-1.5">
+                <label className="form-label block mb-1.5">
                   Description{" "}
                   <span className="text-gray-600 font-normal">(optional)</span>
                 </label>
@@ -1065,9 +1056,9 @@ function AnnotateEditor({
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Add notes or context."
-                  rows={14}
+                  rows={4}
                   maxLength={2000}
-                  className="textarea flex-1 min-h-[260px] resize-y"
+                  className="textarea flex-1 min-h-[120px] resize-y"
                 />
                 <p className="text-2xs text-gray-500 mt-1 text-right">
                   {description.length}/2000
@@ -1106,8 +1097,8 @@ function AnnotateEditor({
         {/* Text Edit Dialog */}
         {editingTextId && (
           <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 backdrop-blur-sm">
-            <div className="bg-gray-900 border border-gray-800 rounded-xl p-6 w-96 shadow-2xl">
-              <h3 className="text-lg font-semibold text-gray-100 mb-4">
+            <div className="bg-gray-900 border border-gray-800 rounded-lg p-5 w-96 shadow-2xl">
+              <h3 className="text-base font-semibold text-gray-50 mb-4">
                 Edit Text
               </h3>
               <Input

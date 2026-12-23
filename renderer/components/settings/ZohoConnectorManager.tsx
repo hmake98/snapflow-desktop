@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Connector } from "../../types";
 import { Button } from "../ui/Button";
+import { FormRow } from "../layout";
 import { ZohoIcon } from "../ui/BrandIcons";
 import { ZohoAppForm } from "./ZohoAppForm";
 
@@ -295,14 +296,14 @@ export function ZohoConnectorManager() {
           key={connector.id}
           className="bg-gray-900 border border-gray-800 rounded-md p-5 hover:border-gray-700 transition-all"
         >
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
             {/* Zoho icon */}
             <div className="w-10 h-10 bg-orange-600/15 border border-orange-500/30 rounded-lg flex items-center justify-center flex-shrink-0">
               <ZohoIcon className="w-5 h-5 text-orange-400" />
             </div>
 
             {/* Info */}
-            <div className="flex-1 min-w-0">
+            <div className="flex-1 min-w-[10rem]">
               <p className="text-sm font-semibold text-gray-100 truncate">
                 {connector.name}
               </p>
@@ -346,7 +347,7 @@ export function ZohoConnectorManager() {
             </div>
 
             {/* Status + toggle + delete */}
-            <div className="flex items-center gap-3 flex-shrink-0">
+            <div className="ml-auto flex items-center gap-3 flex-shrink-0">
               <span
                 className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border font-medium ${
                   connector.enabled && !connector.needsSignIn
@@ -385,18 +386,20 @@ export function ZohoConnectorManager() {
               {deleteConfirmId === connector.id ? (
                 <div className="flex items-center gap-1.5">
                   <span className="text-xs text-gray-400">Remove?</span>
-                  <button
+                  <Button
+                    variant="danger"
+                    size="xs"
                     onClick={() => handleDeleteConnector(connector.id)}
-                    className="text-xs px-2 py-1 bg-red-500/20 text-red-400 border border-red-500/30 rounded-md hover:bg-red-500/30 transition-all"
                   >
                     Yes
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="xs"
                     onClick={() => setDeleteConfirmId(null)}
-                    className="text-xs px-2 py-1 bg-gray-700/50 text-gray-400 border border-gray-600/30 rounded-md hover:bg-gray-700 transition-all"
                   >
                     No
-                  </button>
+                  </Button>
                 </div>
               ) : (
                 <button
@@ -432,19 +435,9 @@ export function ZohoConnectorManager() {
         </p>
       )}
 
-      {editingApp ? (
-        <ZohoAppForm onDone={() => setEditingApp(false)} />
-      ) : (
-        <div className="flex justify-end">
-          <Button onClick={() => setEditingApp(true)} variant="ghost" size="xs">
-            Change app details
-          </Button>
-        </div>
-      )}
-
       {/* Connect CTA — an enabled connector is signed out, or none is signed in */}
       {!pendingAuth && offerSignIn && (
-        <div className="border border-dashed border-gray-700/60 rounded-xl p-5 flex items-center justify-between gap-4 hover:border-gray-700 transition-all">
+        <div className="border border-dashed border-gray-700/60 rounded-md p-5 flex items-center justify-between gap-4 hover:border-gray-700 transition-all">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 bg-orange-600/10 border border-orange-500/20 rounded-lg flex items-center justify-center flex-shrink-0">
               <ZohoIcon className="w-4 h-4 text-orange-400" />
@@ -468,7 +461,7 @@ export function ZohoConnectorManager() {
 
       {/* OAuth: sign-in failed before anything could be selected */}
       {pendingAuth?.stage === "idle" && pendingAuth.error && (
-        <div className="bg-red-500/10 border border-red-500/25 rounded-xl p-5 flex items-center gap-4">
+        <div className="bg-red-500/10 border border-red-500/25 rounded-md p-5 flex items-center gap-4">
           <p className="flex-1 text-xs text-red-300">{pendingAuth.error}</p>
           <Button
             onClick={() => setPendingAuth(null)}
@@ -485,7 +478,7 @@ export function ZohoConnectorManager() {
 
       {/* OAuth: Waiting for browser */}
       {pendingAuth?.stage === "waiting" && (
-        <div className="bg-orange-950/20 border border-orange-800/30 rounded-xl p-5 flex items-center gap-4">
+        <div className="bg-orange-950/20 border border-orange-800/30 rounded-md p-5 flex items-center gap-4">
           <div className="w-8 h-8 border-2 border-orange-500/30 border-t-orange-500 rounded-full animate-spin flex-shrink-0" />
           <div className="flex-1">
             <p className="text-sm font-medium text-gray-200">
@@ -514,12 +507,9 @@ export function ZohoConnectorManager() {
               Select portal &amp; project
             </p>
 
-            <div className="space-y-3">
+            <div className="form-column">
               {/* Portal select */}
-              <div>
-                <label className="block text-sm font-medium text-gray-400 mb-1.5">
-                  Portal <span className="text-red-400">*</span>
-                </label>
+              <FormRow label="Portal" required>
                 <select
                   value={pendingAuth.selectedPortalId}
                   onChange={(e) => {
@@ -528,7 +518,7 @@ export function ZohoConnectorManager() {
                     );
                     if (portal) handlePortalSelect(portal.id, portal.name);
                   }}
-                  className="w-full h-10 px-3 bg-gray-900 border border-gray-800 text-gray-100 text-sm rounded-lg focus:outline-none focus:ring-1 focus:ring-orange-500/50 focus:border-orange-500/50 transition-all"
+                  className="input"
                 >
                   <option value="">Choose a portal…</option>
                   {pendingAuth.portals.map((portal) => (
@@ -541,14 +531,11 @@ export function ZohoConnectorManager() {
                     </option>
                   ))}
                 </select>
-              </div>
+              </FormRow>
 
               {/* Project select — shown after portal chosen */}
               {pendingAuth.selectedPortalId && (
-                <div>
-                  <label className="block text-sm font-medium text-gray-400 mb-1.5">
-                    Project <span className="text-red-400">*</span>
-                  </label>
+                <FormRow label="Project" required>
                   <select
                     value={pendingAuth.selectedProjectId}
                     onChange={(e) => {
@@ -559,7 +546,7 @@ export function ZohoConnectorManager() {
                         handleProjectSelect(project.id_string, project.name);
                     }}
                     disabled={pendingAuth.projects.length === 0}
-                    className="w-full h-10 px-3 bg-gray-900 border border-gray-800 text-gray-100 text-sm rounded-lg focus:outline-none focus:ring-1 focus:ring-orange-500/50 focus:border-orange-500/50 transition-all disabled:opacity-50"
+                    className="input"
                   >
                     <option value="">
                       {pendingAuth.projects.length === 0
@@ -576,14 +563,18 @@ export function ZohoConnectorManager() {
                       </option>
                     ))}
                   </select>
-                </div>
+                </FormRow>
               )}
 
               {/* Display name */}
-              <div>
-                <label className="block text-sm font-medium text-gray-400 mb-1.5">
-                  Display name <span className="text-gray-600">(optional)</span>
-                </label>
+              <FormRow
+                label={
+                  <>
+                    Display name{" "}
+                    <span className="text-gray-600">(optional)</span>
+                  </>
+                }
+              >
                 <input
                   type="text"
                   value={pendingAuth.connectorName}
@@ -597,41 +588,53 @@ export function ZohoConnectorManager() {
                       ? `Zoho (${pendingAuth.selectedPortalName} / ${pendingAuth.selectedProjectName})`
                       : "My Zoho Connector"
                   }
-                  className="w-full h-10 px-3 bg-gray-900 border border-gray-800 text-gray-100 text-sm rounded-lg placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-orange-500/50 focus:border-orange-500/50 transition-all"
+                  className="input"
                 />
-              </div>
-            </div>
+              </FormRow>
 
-            {pendingAuth.error && (
-              <div className="px-3 py-2.5 bg-red-900/20 border border-red-800/30 rounded-lg">
-                <p className="text-xs text-red-300">{pendingAuth.error}</p>
-              </div>
-            )}
+              {pendingAuth.error && (
+                <div className="px-3 py-2.5 bg-red-900/20 border border-red-800/30 rounded-lg">
+                  <p className="text-xs text-red-300">{pendingAuth.error}</p>
+                </div>
+              )}
 
-            <div className="flex justify-end gap-2 pt-1">
-              <Button
-                onClick={() => setPendingAuth(null)}
-                variant="ghost"
-                size="sm"
-              >
-                Cancel
-              </Button>
-              <Button
-                onClick={handleSaveConnector}
-                variant="primary"
-                size="sm"
-                disabled={
-                  pendingAuth.stage === "saving" ||
-                  !pendingAuth.selectedPortalId ||
-                  !pendingAuth.selectedProjectId
-                }
-                isLoading={pendingAuth.stage === "saving"}
-              >
-                {pendingAuth.stage === "saving" ? "Saving…" : "Save Connector"}
-              </Button>
+              <div className="form-actions">
+                <Button
+                  onClick={() => setPendingAuth(null)}
+                  variant="ghost"
+                  size="sm"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  onClick={handleSaveConnector}
+                  variant="primary"
+                  size="sm"
+                  disabled={
+                    pendingAuth.stage === "saving" ||
+                    !pendingAuth.selectedPortalId ||
+                    !pendingAuth.selectedProjectId
+                  }
+                  isLoading={pendingAuth.stage === "saving"}
+                >
+                  {pendingAuth.stage === "saving"
+                    ? "Saving…"
+                    : "Save Connector"}
+                </Button>
+              </div>
             </div>
           </div>
         )}
+
+      {editingApp ? (
+        <ZohoAppForm onDone={() => setEditingApp(false)} />
+      ) : (
+        <div className="flex justify-end">
+          <Button onClick={() => setEditingApp(true)} variant="ghost" size="xs">
+            Change app details
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

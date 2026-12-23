@@ -10,7 +10,14 @@ const REDIRECT_URI = "http://localhost:3000/auth/zoho/callback";
  * with SnapFlow's redirect URI. The details are stored encrypted on this
  * computer only.
  */
-export function ZohoAppForm({ onDone }: { onDone?: () => void }) {
+export function ZohoAppForm({
+  onDone,
+  flat = false,
+}: {
+  onDone?: () => void;
+  /** Drop the surrounding box, for use inside a card that already has one. */
+  flat?: boolean;
+}) {
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
   const [saved, setSaved] = useState(false);
@@ -50,68 +57,76 @@ export function ZohoAppForm({ onDone }: { onDone?: () => void }) {
     }
   };
 
-  const inputClass =
-    "w-full h-9 px-3 rounded-md bg-gray-950 border border-gray-800 text-sm text-gray-100 placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500/50";
-
   return (
-    <div className="bg-gray-900 border border-gray-800 rounded-xl p-5 space-y-3">
-      <div>
-        <p className="text-sm font-medium text-gray-200">
-          Your Zoho app details
-        </p>
-        <p className="text-xs text-gray-500 mt-0.5">
-          Create a server-based client at api-console.zoho.com with the redirect
-          URI{" "}
-          <span className="font-mono text-gray-300 wrap-anywhere">
-            {REDIRECT_URI}
-          </span>
-          , then enter its client ID and secret. They are stored encrypted on
-          this computer only.
-        </p>
-      </div>
-      <input
-        value={clientId}
-        onChange={(e) => setClientId(e.target.value)}
-        placeholder="Client ID"
-        aria-label="Zoho client ID"
-        className={inputClass}
-      />
-      <input
-        type="password"
-        value={clientSecret}
-        onChange={(e) => setClientSecret(e.target.value)}
-        placeholder="Client secret"
-        aria-label="Zoho client secret"
-        className={inputClass}
-      />
-      {error && <p className="text-xs text-red-300">{error}</p>}
-      <div className="flex justify-end gap-2">
-        {onDone && (
-          <Button onClick={onDone} variant="ghost" size="sm" disabled={saving}>
-            Cancel
-          </Button>
-        )}
-        {saved && (
+    <div
+      className={
+        flat ? "" : "bg-gray-900 border border-gray-800 rounded-md p-5"
+      }
+    >
+      <div className="form-column">
+        <div>
+          <p className="text-sm font-medium text-gray-200">
+            Your Zoho app details
+          </p>
+          <p className="text-xs text-gray-500 mt-0.5">
+            Create a server-based client at api-console.zoho.com with the
+            redirect URI{" "}
+            <span className="font-mono text-gray-300 wrap-anywhere">
+              {REDIRECT_URI}
+            </span>
+            , then enter its client ID and secret. They are stored encrypted on
+            this computer only.
+          </p>
+        </div>
+        <input
+          value={clientId}
+          onChange={(e) => setClientId(e.target.value)}
+          placeholder="Client ID"
+          aria-label="Zoho client ID"
+          className="input"
+        />
+        <input
+          type="password"
+          value={clientSecret}
+          onChange={(e) => setClientSecret(e.target.value)}
+          placeholder="Client secret"
+          aria-label="Zoho client secret"
+          className="input"
+        />
+        {error && <p className="text-xs text-red-300">{error}</p>}
+        <div className="form-actions">
+          {onDone && (
+            <Button
+              onClick={onDone}
+              variant="ghost"
+              size="sm"
+              disabled={saving}
+            >
+              Cancel
+            </Button>
+          )}
+          {saved && (
+            <Button
+              onClick={() => run(() => window.api.clearZohoApp())}
+              variant="ghost"
+              size="sm"
+              disabled={saving}
+            >
+              Remove
+            </Button>
+          )}
           <Button
-            onClick={() => run(() => window.api.clearZohoApp())}
-            variant="ghost"
+            onClick={() =>
+              run(() => window.api.setZohoApp(clientId, clientSecret))
+            }
+            variant="primary"
             size="sm"
-            disabled={saving}
+            disabled={!clientId.trim() || !clientSecret.trim() || saving}
+            isLoading={saving}
           >
-            Remove
+            Save
           </Button>
-        )}
-        <Button
-          onClick={() =>
-            run(() => window.api.setZohoApp(clientId, clientSecret))
-          }
-          variant="primary"
-          size="sm"
-          disabled={!clientId.trim() || !clientSecret.trim() || saving}
-          isLoading={saving}
-        >
-          Save
-        </Button>
+        </div>
       </div>
     </div>
   );

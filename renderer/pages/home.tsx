@@ -1153,7 +1153,7 @@ export default function HomePage() {
                   <div className="flex flex-col md:flex-row md:items-center gap-3">
                     {/* Type segmented control */}
                     <div
-                      className="inline-flex bg-gray-900 border border-gray-800 rounded-md p-0.5 flex-shrink-0"
+                      className="inline-flex bg-gray-900 border border-gray-800 rounded-md p-0.5 flex-shrink-0 self-start md:self-auto"
                       role="group"
                       aria-label="Filter by type"
                     >
@@ -1166,7 +1166,7 @@ export default function HomePage() {
                             type="button"
                             onClick={() => setFilter(opt.id as any)}
                             aria-pressed={active}
-                            className={`h-7 px-3 text-xs font-medium rounded-md transition-all flex items-center gap-1.5 ${
+                            className={`h-7.5 px-3 text-xs font-medium rounded-md transition-all flex items-center gap-1.5 ${
                               active
                                 ? "bg-blue-600/25 text-blue-200 shadow-sm"
                                 : "text-gray-400 hover:text-gray-200 hover:bg-gray-700/40"
@@ -1220,7 +1220,7 @@ export default function HomePage() {
                               type="button"
                               onClick={() => setSortBy(opt.value)}
                               aria-pressed={active}
-                              className={`h-7 px-2.5 text-xs font-medium rounded-md transition-all ${
+                              className={`h-7.5 px-2.5 text-xs font-medium rounded-md transition-all ${
                                 active
                                   ? "bg-blue-600/25 text-blue-200"
                                   : "text-gray-400 hover:text-gray-200 hover:bg-gray-700/40"
@@ -1241,7 +1241,7 @@ export default function HomePage() {
                             ? "Sorted ascending — click to flip"
                             : "Sorted descending — click to flip"
                         }
-                        className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-gray-800 bg-gray-800/40 text-gray-400 hover:text-gray-200 hover:bg-gray-700/50 transition-colors"
+                        className="h-9 w-9 inline-flex items-center justify-center rounded-md border border-gray-800 bg-gray-800/40 text-gray-400 hover:text-gray-200 hover:bg-gray-700/50 transition-colors"
                       >
                         <svg
                           className={`w-3.5 h-3.5 transition-transform ${
@@ -1261,7 +1261,7 @@ export default function HomePage() {
                       </button>
 
                       <div
-                        className="inline-flex rounded-lg border border-gray-800 bg-gray-800/40 p-0.5"
+                        className="inline-flex rounded-md border border-gray-800 bg-gray-800/40 p-0.5"
                         role="group"
                         aria-label="View mode"
                       >
@@ -1270,7 +1270,7 @@ export default function HomePage() {
                           onClick={() => setViewMode("grid")}
                           aria-pressed={viewMode === "grid"}
                           title="Grid view"
-                          className={`h-7 w-7 rounded-md flex items-center justify-center transition-colors ${
+                          className={`h-7.5 w-7.5 rounded-md flex items-center justify-center transition-colors ${
                             viewMode === "grid"
                               ? "bg-blue-600/25 text-blue-200"
                               : "text-gray-500 hover:text-gray-200"
@@ -1295,7 +1295,7 @@ export default function HomePage() {
                           onClick={() => setViewMode("list")}
                           aria-pressed={viewMode === "list"}
                           title="List view"
-                          className={`h-7 w-7 rounded-md flex items-center justify-center transition-colors ${
+                          className={`h-7.5 w-7.5 rounded-md flex items-center justify-center transition-colors ${
                             viewMode === "list"
                               ? "bg-blue-600/25 text-blue-200"
                               : "text-gray-500 hover:text-gray-200"
@@ -1847,11 +1847,12 @@ export default function HomePage() {
             <DialogFooter>
               <Button
                 variant="outline"
+                size="sm"
                 onClick={() => setDeleteDialogOpen(false)}
               >
                 Cancel
               </Button>
-              <Button variant="danger" onClick={handleDeleteIssue}>
+              <Button variant="danger" size="sm" onClick={handleDeleteIssue}>
                 Delete
               </Button>
             </DialogFooter>
@@ -1883,10 +1884,18 @@ export default function HomePage() {
               ))}
             </ul>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setTrackerLinks([])}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setTrackerLinks([])}
+              >
                 Keep in tracker
               </Button>
-              <Button variant="danger" onClick={handleRemoveFromTracker}>
+              <Button
+                variant="danger"
+                size="sm"
+                onClick={handleRemoveFromTracker}
+              >
                 {trackerLinks.some((link) => link.platform === "zoho")
                   ? "Remove and delete permanently"
                   : "Close issue"}
@@ -2024,32 +2033,30 @@ export default function HomePage() {
                             value={editedTitle}
                             onChange={(e) => setEditedTitle(e.target.value)}
                             placeholder="Enter title..."
-                            className="w-full h-9 px-3 bg-gray-900/60 border border-gray-600/50 text-gray-100 rounded-lg text-sm placeholder-gray-500 focus:outline-none focus:border-blue-500/60 transition-all"
+                            className="input"
                             autoFocus
                           />
-                          <div className="flex gap-2">
+                          <div className="form-actions">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={cancelEditingTitle}
+                            >
+                              Cancel
+                            </Button>
                             <Button
                               variant="primary"
                               size="sm"
                               onClick={() =>
                                 handleUpdateTitle(previewIssue.id, editedTitle)
                               }
-                              className="flex-1 text-xs h-8"
                             >
                               Save
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={cancelEditingTitle}
-                              className="flex-1 text-xs h-8"
-                            >
-                              Cancel
                             </Button>
                           </div>
                         </div>
                       ) : (
-                        <div className="bg-gray-900/40 border border-gray-800 rounded-lg px-4 py-2.5">
+                        <div className="bg-gray-900/40 border border-gray-800 rounded-md px-3 py-2">
                           <p className="text-sm font-medium text-gray-100 break-words leading-snug">
                             {previewIssue.title}
                           </p>
@@ -2080,37 +2087,34 @@ export default function HomePage() {
                               setEditedDescription(e.target.value)
                             }
                             placeholder="Enter description..."
-                            rows={14}
-                            className="w-full min-h-[240px] px-3 py-2 bg-gray-900/60 border border-gray-600/50 text-gray-100 rounded-lg text-sm placeholder-gray-500 resize-y focus:outline-none focus:border-blue-500/60 transition-all"
+                            className="textarea h-[clamp(120px,30vh,300px)] resize-y"
                             autoFocus
                           />
-                          <div className="flex gap-2">
-                            <Button
-                              variant="primary"
-                              size="sm"
-                              onClick={saveDescription}
-                              className="flex-1 text-xs h-8"
-                            >
-                              Save
-                            </Button>
+                          <div className="form-actions">
                             <Button
                               variant="ghost"
                               size="sm"
                               onClick={cancelEditingDescription}
-                              className="flex-1 text-xs h-8"
                             >
                               Cancel
+                            </Button>
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              onClick={saveDescription}
+                            >
+                              Save
                             </Button>
                           </div>
                         </div>
                       ) : previewIssue.description ? (
-                        <div className="max-h-40 overflow-y-auto bg-gray-900/40 border border-gray-800 rounded-lg px-4 py-2.5">
+                        <div className="max-h-40 overflow-y-auto bg-gray-900/40 border border-gray-800 rounded-md px-3 py-2">
                           <p className="text-sm text-gray-300 leading-relaxed whitespace-pre-wrap break-words">
                             {previewIssue.description}
                           </p>
                         </div>
                       ) : (
-                        <div className="bg-gray-900/40 border border-gray-800 border-dashed rounded-lg px-4 py-2.5">
+                        <div className="bg-gray-900/40 border border-gray-800 border-dashed rounded-md px-3 py-2">
                           <p className="text-xs text-gray-500 italic">
                             No description
                           </p>
@@ -2171,7 +2175,7 @@ export default function HomePage() {
                               ),
                             };
                         return (
-                          <div className="bg-gray-900/40 border border-gray-800 rounded-lg px-4 py-2.5 flex flex-wrap items-center gap-2">
+                          <div className="bg-gray-900/40 border border-gray-800 rounded-md px-3 py-2 flex flex-wrap items-center gap-2">
                             <span
                               className={`inline-flex items-center gap-1 h-5 px-1.5 text-2xs font-medium rounded-full border ${meta.cls}`}
                             >
@@ -2227,7 +2231,7 @@ export default function HomePage() {
                                       ? `Re-sync to ${platformLabel} to enable this link`
                                       : `Open in ${platformLabel}`
                                   }
-                                  className="group w-full h-9 px-3 bg-gray-800/40 hover:bg-gray-800 border border-gray-800 hover:border-gray-600 rounded-lg text-sm text-gray-200 transition-all flex items-center justify-between disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-gray-800/40 disabled:hover:border-gray-800"
+                                  className="group w-full h-9 px-3 bg-gray-800/40 hover:bg-gray-800 border border-gray-800 hover:border-gray-600 rounded-md text-sm text-gray-200 transition-all flex items-center justify-between disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-gray-800/40 disabled:hover:border-gray-800"
                                 >
                                   <span className="flex items-center gap-2 min-w-0">
                                     {isGithub ? (
@@ -2284,7 +2288,7 @@ export default function HomePage() {
                       <label className="text-sm font-semibold text-gray-400 uppercase tracking-wide mb-1.5 block">
                         Created At
                       </label>
-                      <div className="bg-gray-900/40 border border-gray-800 rounded-lg px-4 py-2.5 flex items-center gap-2 text-sm text-gray-300">
+                      <div className="bg-gray-900/40 border border-gray-800 rounded-md px-3 py-2 flex items-center gap-2 text-sm text-gray-300">
                         <svg
                           className="w-3.5 h-3.5 text-gray-500 flex-shrink-0"
                           fill="none"
@@ -2339,7 +2343,7 @@ export default function HomePage() {
                           />
                         </svg>
                       </summary>
-                      <p className="text-2xs text-gray-400 font-mono bg-gray-900/40 border border-gray-800 px-4 py-2.5 rounded-lg break-all mt-2 leading-relaxed">
+                      <p className="text-2xs text-gray-400 font-mono bg-gray-900/40 border border-gray-800 px-3 py-2 rounded-md break-all mt-2 leading-relaxed">
                         {(previewIssue as any).sessionData?.screenshotPaths?.[
                           activeCarouselIdx
                         ] ?? previewIssue.filePath}
@@ -2349,7 +2353,7 @@ export default function HomePage() {
 
                   {/* Action Buttons - Footer */}
                   <div className="px-5 py-3 border-t border-gray-800 flex-shrink-0 bg-gray-900/60">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center justify-end gap-2">
                       <Button
                         variant="primary"
                         size="sm"
@@ -2397,39 +2401,41 @@ export default function HomePage() {
                         </svg>
                         {isPastingBug ? "Copying…" : "Copy bug report"}
                       </Button>
-                      <GitHubSyncDropdown
-                        issue={previewIssue}
-                        connectors={connectors}
-                        className="hover:bg-gray-800"
-                      />
-                      <ZohoSyncDropdown
-                        issue={previewIssue}
-                        connectors={connectors}
-                        className="hover:bg-gray-800"
-                      />
-                      <button
-                        type="button"
-                        title="Delete snap"
-                        onClick={() => {
-                          setPreviewDialogOpen(false);
-                          confirmDelete(previewIssue.id);
-                        }}
-                        className="h-9 w-9 inline-flex items-center justify-center rounded-lg text-gray-400 hover:text-red-300 hover:bg-red-500/10 border border-gray-800 hover:border-red-500/40 transition-colors"
-                      >
-                        <svg
-                          className="w-4 h-4"
-                          fill="none"
-                          stroke="currentColor"
-                          viewBox="0 0 24 24"
+                      <div className="flex shrink-0 items-center gap-2">
+                        <GitHubSyncDropdown
+                          issue={previewIssue}
+                          connectors={connectors}
+                          className="h-9 min-w-10 hover:bg-gray-800"
+                        />
+                        <ZohoSyncDropdown
+                          issue={previewIssue}
+                          connectors={connectors}
+                          className="h-9 min-w-10 hover:bg-gray-800"
+                        />
+                        <button
+                          type="button"
+                          title="Delete snap"
+                          onClick={() => {
+                            setPreviewDialogOpen(false);
+                            confirmDelete(previewIssue.id);
+                          }}
+                          className="h-9 w-10 inline-flex items-center justify-center rounded-md text-gray-400 hover:text-red-300 hover:bg-red-500/10 border border-gray-800 hover:border-red-500/40 transition-colors"
                         >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2}
-                            d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                          />
-                        </svg>
-                      </button>
+                          <svg
+                            className="w-4 h-4"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              strokeWidth={2}
+                              d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                            />
+                          </svg>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>

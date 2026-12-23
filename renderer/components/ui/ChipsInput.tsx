@@ -52,7 +52,7 @@ export const ChipsInput = React.forwardRef<HTMLDivElement, ChipsInputProps>(
       <div
         ref={ref}
         className={clsx(
-          "flex flex-wrap gap-1.5 items-center min-h-[36px] rounded-md border bg-gray-900 px-2.5 py-1.5 text-sm transition-colors duration-150",
+          "flex flex-wrap gap-1.5 items-center min-h-[36px] rounded-md border bg-gray-900 px-3 py-1.5 text-sm transition-colors duration-150",
           "border-gray-800 hover:border-gray-700 focus-within:border-blue-500/70 focus-within:ring-1 focus-within:ring-blue-500/40",
           disabled && "opacity-50 cursor-not-allowed",
           className
@@ -61,14 +61,14 @@ export const ChipsInput = React.forwardRef<HTMLDivElement, ChipsInputProps>(
         {value.map((tag) => (
           <div
             key={tag}
-            className="inline-flex items-center gap-1 px-1.5 h-5 bg-blue-500/10 text-blue-300 rounded text-2xs font-medium border border-blue-500/25"
+            className="inline-flex items-center gap-1 px-1.5 py-px min-h-5 min-w-0 max-w-full bg-blue-500/10 text-blue-300 rounded text-2xs font-medium border border-blue-500/25"
           >
-            <span>{tag}</span>
+            <span className="min-w-0 break-words">{tag}</span>
             {!disabled && (
               <button
                 type="button"
                 onClick={() => removeTag(tag)}
-                className="hover:text-blue-100 focus:outline-none transition-colors"
+                className="shrink-0 hover:text-blue-100 focus:outline-none transition-colors"
                 aria-label={`Remove ${tag}`}
               >
                 <svg
@@ -97,7 +97,7 @@ export const ChipsInput = React.forwardRef<HTMLDivElement, ChipsInputProps>(
           placeholder={value.length === 0 ? placeholder : ""}
           disabled={disabled}
           className={clsx(
-            "flex-1 min-w-[120px] bg-transparent text-gray-300 placeholder:text-gray-500 focus:outline-none",
+            "flex-1 min-w-[120px] bg-transparent text-gray-300 placeholder:text-gray-500 focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0",
             disabled && "cursor-not-allowed"
           )}
           aria-label="Tag input"

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Connector } from "../../types";
 import { Button } from "../ui/Button";
+import { FormRow } from "../layout";
 import { useFeatureFlags } from "../../hooks/useFeatureFlags";
 import { GitHubTokenInput } from "./GitHubTokenInput";
 
@@ -287,7 +288,7 @@ export function GitHubConnectorManager() {
           key={connector.id}
           className="bg-gray-900 border border-gray-800 rounded-md p-5 hover:border-gray-700 transition-all"
         >
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
             {/* GitHub icon */}
             <div className="w-10 h-10 bg-gray-700/60 border border-gray-600/50 rounded-lg flex items-center justify-center flex-shrink-0">
               <svg
@@ -300,7 +301,7 @@ export function GitHubConnectorManager() {
             </div>
 
             {/* Info */}
-            <div className="flex-1 min-w-0">
+            <div className="flex-1 min-w-[10rem]">
               <p className="text-sm font-semibold text-gray-100 truncate">
                 {connector.name}
               </p>
@@ -311,7 +312,7 @@ export function GitHubConnectorManager() {
             </div>
 
             {/* Status + toggle + delete */}
-            <div className="flex items-center gap-3 flex-shrink-0">
+            <div className="ml-auto flex items-center gap-3 flex-shrink-0">
               <span
                 className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border font-medium ${
                   connector.enabled && !connector.needsSignIn
@@ -358,18 +359,20 @@ export function GitHubConnectorManager() {
               {deleteConfirmId === connector.id ? (
                 <div className="flex items-center gap-1.5">
                   <span className="text-xs text-gray-400">Remove?</span>
-                  <button
+                  <Button
+                    variant="danger"
+                    size="xs"
                     onClick={() => handleDeleteConnector(connector.id)}
-                    className="text-xs px-2 py-1 bg-red-500/20 text-red-400 border border-red-500/30 rounded-md hover:bg-red-500/30 transition-all"
                   >
                     Yes
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="xs"
                     onClick={() => setDeleteConfirmId(null)}
-                    className="text-xs px-2 py-1 bg-gray-700/50 text-gray-400 border border-gray-600/30 rounded-md hover:bg-gray-700 transition-all"
                   >
                     No
-                  </button>
+                  </Button>
                 </div>
               ) : (
                 <button
@@ -407,7 +410,7 @@ export function GitHubConnectorManager() {
 
       {/* Connect CTA — an enabled connector is signed out, or none is signed in */}
       {!pendingAuth && offerSignIn && (
-        <div className="border border-dashed border-gray-700/60 rounded-xl p-5 flex items-center justify-between gap-4 hover:border-gray-700 transition-all">
+        <div className="border border-dashed border-gray-700/60 rounded-md p-5 flex items-center justify-between gap-4 hover:border-gray-700 transition-all">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 bg-gray-800 border border-gray-700/50 rounded-lg flex items-center justify-center flex-shrink-0">
               <svg
@@ -429,18 +432,20 @@ export function GitHubConnectorManager() {
               </p>
             </div>
           </div>
-          <Button
-            onClick={() => setPendingAuth(emptyAuth("token"))}
-            variant={canSignIn ? "ghost" : "primary"}
-            size="sm"
-          >
-            Use a token
-          </Button>
-          {canSignIn && (
-            <Button onClick={handleStartOAuth} variant="primary" size="sm">
-              Connect GitHub
+          <div className="flex flex-shrink-0 items-center gap-2">
+            <Button
+              onClick={() => setPendingAuth(emptyAuth("token"))}
+              variant={canSignIn ? "ghost" : "primary"}
+              size="sm"
+            >
+              Use a token
             </Button>
-          )}
+            {canSignIn && (
+              <Button onClick={handleStartOAuth} variant="primary" size="sm">
+                Connect GitHub
+              </Button>
+            )}
+          </div>
         </div>
       )}
 
@@ -453,7 +458,7 @@ export function GitHubConnectorManager() {
 
       {/* OAuth: sign-in failed before anything could be selected */}
       {pendingAuth?.stage === "idle" && pendingAuth.error && (
-        <div className="bg-red-500/10 border border-red-500/25 rounded-xl p-5 flex items-center gap-4">
+        <div className="bg-red-500/10 border border-red-500/25 rounded-md p-5 flex items-center gap-4">
           <p className="flex-1 text-xs text-red-300">{pendingAuth.error}</p>
           <Button
             onClick={() => setPendingAuth(null)}
@@ -478,7 +483,7 @@ export function GitHubConnectorManager() {
 
       {/* OAuth: Waiting for browser */}
       {pendingAuth?.stage === "waiting" && (
-        <div className="bg-blue-950/30 border border-blue-800/40 rounded-xl p-5 flex items-center gap-4">
+        <div className="bg-blue-950/30 border border-blue-800/40 rounded-md p-5 flex items-center gap-4">
           <div className="w-8 h-8 border-2 border-blue-500/30 border-t-blue-500 rounded-full animate-spin flex-shrink-0" />
           <div className="flex-1">
             <p className="text-sm font-medium text-gray-200">
@@ -533,11 +538,8 @@ export function GitHubConnectorManager() {
               )}
             </div>
 
-            <div className="space-y-3">
-              <div>
-                <label className="block text-sm font-medium text-gray-400 mb-1.5">
-                  Repository <span className="text-red-400">*</span>
-                </label>
+            <div className="form-column">
+              <FormRow label="Repository" required>
                 <select
                   value={pendingAuth.selectedRepoId}
                   onChange={(e) => {
@@ -547,7 +549,7 @@ export function GitHubConnectorManager() {
                     if (repo)
                       handleRepoSelect(repo.id, repo.name, repo.full_name);
                   }}
-                  className="w-full h-10 px-3 bg-gray-900 border border-gray-800 text-gray-100 text-sm rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all"
+                  className="input"
                 >
                   <option value="">Choose a repository…</option>
                   {pendingAuth.repos.map((repo) => (
@@ -560,12 +562,16 @@ export function GitHubConnectorManager() {
                     </option>
                   ))}
                 </select>
-              </div>
+              </FormRow>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-400 mb-1.5">
-                  Display name <span className="text-gray-600">(optional)</span>
-                </label>
+              <FormRow
+                label={
+                  <>
+                    Display name{" "}
+                    <span className="text-gray-600">(optional)</span>
+                  </>
+                }
+              >
                 <input
                   type="text"
                   value={pendingAuth.connectorName}
@@ -579,36 +585,39 @@ export function GitHubConnectorManager() {
                       ? `GitHub (${pendingAuth.selectedRepoFullName})`
                       : "My GitHub Repo"
                   }
-                  className="w-full h-10 px-3 bg-gray-900 border border-gray-800 text-gray-100 text-sm rounded-lg placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all"
+                  className="input"
                 />
-              </div>
-            </div>
+              </FormRow>
 
-            {pendingAuth.error && (
-              <div className="px-3 py-2.5 bg-red-900/20 border border-red-800/30 rounded-lg">
-                <p className="text-xs text-red-300">{pendingAuth.error}</p>
-              </div>
-            )}
+              {pendingAuth.error && (
+                <div className="px-3 py-2.5 bg-red-900/20 border border-red-800/30 rounded-lg">
+                  <p className="text-xs text-red-300">{pendingAuth.error}</p>
+                </div>
+              )}
 
-            <div className="flex justify-end gap-2 pt-1">
-              <Button
-                onClick={() => setPendingAuth(null)}
-                variant="ghost"
-                size="sm"
-              >
-                Cancel
-              </Button>
-              <Button
-                onClick={handleSaveConnector}
-                variant="primary"
-                size="sm"
-                disabled={
-                  pendingAuth.stage === "saving" || !pendingAuth.selectedRepoId
-                }
-                isLoading={pendingAuth.stage === "saving"}
-              >
-                {pendingAuth.stage === "saving" ? "Saving…" : "Save Connector"}
-              </Button>
+              <div className="form-actions">
+                <Button
+                  onClick={() => setPendingAuth(null)}
+                  variant="ghost"
+                  size="sm"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  onClick={handleSaveConnector}
+                  variant="primary"
+                  size="sm"
+                  disabled={
+                    pendingAuth.stage === "saving" ||
+                    !pendingAuth.selectedRepoId
+                  }
+                  isLoading={pendingAuth.stage === "saving"}
+                >
+                  {pendingAuth.stage === "saving"
+                    ? "Saving…"
+                    : "Save Connector"}
+                </Button>
+              </div>
             </div>
           </div>
         )}

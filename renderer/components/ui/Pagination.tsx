@@ -102,7 +102,10 @@ export const Pagination: React.FC<PaginationProps> = ({
               value={itemsPerPage.toString()}
               onValueChange={(value) => onItemsPerPageChange(Number(value))}
             >
-              <SelectTrigger className="w-20 h-8 bg-gray-900/50 border-gray-800/50 text-gray-300 focus:ring-blue-500/50">
+              <SelectTrigger
+                size="sm"
+                className="w-20 bg-gray-900/50 border-gray-800/50 text-gray-300 focus:ring-blue-500/50"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent className="bg-gray-900 border-gray-800/50 text-gray-300">

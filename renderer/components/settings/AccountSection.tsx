@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Button } from "../ui/Button";
+import { FormRow } from "../layout";
 import { Avatar } from "../ui/Avatar";
 import { WorkspacesSection } from "./WorkspacesSection";
 import { SignedInAccount } from "./SignedInAccount";
@@ -386,54 +387,50 @@ export const AccountSection: React.FC = () => {
               </div>
 
               {editing ? (
-                <div className="p-4 space-y-3">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-400 mb-1.5">
-                      Full Name
-                    </label>
-                    <input
-                      autoFocus
-                      type="text"
-                      value={formData.name}
-                      onChange={(e) =>
-                        setFormData({ ...formData, name: e.target.value })
-                      }
-                      className="w-full h-9 px-3 bg-gray-900 border border-gray-800 rounded-lg text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500/70 transition-all"
-                      placeholder="Your full name"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-400 mb-1.5">
-                      Email Address
-                    </label>
-                    <input
-                      type="email"
-                      value={formData.email}
-                      onChange={(e) =>
-                        setFormData({ ...formData, email: e.target.value })
-                      }
-                      className="w-full h-9 px-3 bg-gray-900 border border-gray-800 rounded-lg text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:border-blue-500/70 transition-all"
-                      placeholder="your@email.com"
-                    />
-                  </div>
-                  <div className="flex items-center gap-2 pt-1">
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      onClick={handleSave}
-                      isLoading={saving}
-                      disabled={!formData.name.trim()}
-                    >
-                      Save Changes
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={handleCancel}
-                      disabled={saving}
-                    >
-                      Cancel
-                    </Button>
+                <div className="p-4">
+                  <div className="form-column">
+                    <FormRow label="Full Name">
+                      <input
+                        autoFocus
+                        type="text"
+                        value={formData.name}
+                        onChange={(e) =>
+                          setFormData({ ...formData, name: e.target.value })
+                        }
+                        className="input"
+                        placeholder="Your full name"
+                      />
+                    </FormRow>
+                    <FormRow label="Email Address">
+                      <input
+                        type="email"
+                        value={formData.email}
+                        onChange={(e) =>
+                          setFormData({ ...formData, email: e.target.value })
+                        }
+                        className="input"
+                        placeholder="your@email.com"
+                      />
+                    </FormRow>
+                    <div className="form-actions">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={handleCancel}
+                        disabled={saving}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={handleSave}
+                        isLoading={saving}
+                        disabled={!formData.name.trim()}
+                      >
+                        Save Changes
+                      </Button>
+                    </div>
                   </div>
                 </div>
               ) : (

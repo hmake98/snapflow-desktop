@@ -593,30 +593,28 @@ export default function AnnotateSessionPage() {
 
               {/* Title */}
               <div>
-                <label className="text-2xs font-semibold text-gray-500 uppercase tracking-wider block mb-1.5">
-                  Title *
+                <label className="form-label block mb-1.5">
+                  Title <span className="text-red-400">*</span>
                 </label>
                 <input
                   type="text"
                   placeholder="e.g. Login flow – forgot password bug"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="input text-sm w-full"
+                  className="input"
                 />
               </div>
 
               {/* Severity selector */}
               <div>
-                <label className="text-2xs font-semibold text-gray-500 uppercase tracking-wider block mb-1.5">
-                  Severity
-                </label>
+                <label className="form-label block mb-1.5">Severity</label>
                 <div className="flex gap-1.5">
                   {(["critical", "high", "medium", "low"] as const).map((s) => (
                     <button
                       key={s}
                       onClick={() => setSeverity(s)}
                       className={[
-                        "flex-1 py-1 rounded text-2xs font-semibold capitalize transition-all border",
+                        "flex-1 h-8 rounded-md text-xs font-semibold capitalize transition-all border",
                         severity === s
                           ? s === "critical"
                             ? "bg-red-600/30 border-red-500/60 text-red-300"
@@ -637,7 +635,7 @@ export default function AnnotateSessionPage() {
               <div>
                 <label
                   htmlFor="session-note"
-                  className="text-2xs font-semibold text-gray-500 uppercase tracking-wider block mb-1.5"
+                  className="form-label block mb-1.5"
                 >
                   What should happen instead?
                 </label>
@@ -648,22 +646,19 @@ export default function AnnotateSessionPage() {
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="One line, or skip"
                   maxLength={200}
-                  className="input text-sm w-full"
+                  className="input"
                 />
               </div>
 
               {/* Description */}
               <div className="flex flex-col gap-1.5 flex-1 min-h-0">
-                <label className="text-2xs font-semibold text-gray-500 uppercase tracking-wider">
-                  Description
-                </label>
-                <div className="relative flex-1 min-h-[320px]">
+                <label className="form-label">Description</label>
+                <div className="relative flex-1 min-h-[160px]">
                   <textarea
                     placeholder="Describe what was being tested, any bugs observed, or the purpose of this session…"
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    className="input text-sm resize-y leading-relaxed w-full h-full min-h-[320px]"
-                    style={{ minHeight: "320px" }}
+                    className="textarea resize-y leading-relaxed h-full min-h-[160px]"
                   />
                 </div>
               </div>
