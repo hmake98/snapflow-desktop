@@ -40,7 +40,7 @@ main/services/agents/
 - **Sign-in check:** `claude auth status --json`; SnapFlow reads only `loggedIn` and `authMethod`. It exits 1 when signed out. The check passes `--setting-sources ""` before `auth`, the same scope as a run. A sign-in that exists only in `settings.json` (an API key helper, Bedrock or Vertex) is not supported and shows as signed out.
 - **Environment:** a stage sees only an allowlist of variables (`claudeEnv`), so GitHub, Zoho, cloud and SSH credentials and `ANTHROPIC_API_KEY` stay out. The prompt goes on stdin, never in the arguments.
 - **Failures:** a signed-out run ends with an assistant message `error: "authentication_failed"` and a `result` with `is_error: true`; a usage limit sends `rate_limit_event` with `status: "rejected"` and `resetsAt`. Each becomes a plain message and one next step (`claude-stream.ts`). Cancel stops the process group, then force-stops it after 5 seconds.
-- **Feature flag:** agents are off unless SnapFlow starts with `SNAPFLOW_AGENTS=1` (development runs also read it from the project `.env`). Nothing in the app turns it on.
+- **Feature flag:** agents are on unless SnapFlow starts with `SNAPFLOW_AGENTS=0` (development runs also read it from the project `.env`).
 
 ## Who decides what
 

@@ -80,7 +80,7 @@ _Avoid_: Push, Export
 
 ### Agents
 
-Specified in `docs/specs/`, decided in ADR-0008. Off unless `SNAPFLOW_AGENTS=1`; a public release must not turn them on until Anthropic confirms the use of a subscription in writing.
+Specified in `docs/specs/`, decided in ADR-0008. On unless `SNAPFLOW_AGENTS=0`; a public release must not ship them on until Anthropic confirms the use of a subscription in writing.
 
 **Claude Code**:
 The user's own installed, unmodified `claude` CLI, run by the main process (`main/services/agents/claude-runtime.ts`). SnapFlow never reads or stores its sign-in; it only asks whether it is signed in (`claude auth status`).

@@ -233,7 +233,7 @@ const api = {
     ipcRenderer.invoke("connector:validate-zoho", { accessToken, portalId }),
   getFeatureFlags: () => ipcRenderer.invoke("app:feature-flags"),
 
-  // Agents, off unless SNAPFLOW_AGENTS=1: the user's installed Claude Code
+  // Agents, on unless SNAPFLOW_AGENTS=0: the user's installed Claude Code
   getClaudeStatus: (refresh = false) =>
     ipcRenderer.invoke("agent:status", { refresh }),
   chooseClaudePath: () => ipcRenderer.invoke("agent:choose-claude-path"),
@@ -254,7 +254,7 @@ const api = {
     ipcRenderer.invoke("connector:set-zoho-app", { clientId, clientSecret }),
   clearZohoApp: () => ipcRenderer.invoke("connector:clear-zoho-app"),
 
-  // Code Sources, off unless SNAPFLOW_AGENTS=1: the code of a workspace
+  // Code Sources, on unless SNAPFLOW_AGENTS=0: the code of a workspace
   listCodeSources: (workspaceId: string) =>
     ipcRenderer.invoke("source:list", { workspaceId }),
   addCodeFolder: (workspaceId: string) =>
