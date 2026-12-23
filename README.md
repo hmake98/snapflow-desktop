@@ -10,22 +10,35 @@ A desktop app for screenshots and capture sessions, with workspaces and sync to 
 
 [![CI](https://github.com/hmake98/snapflow-desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/hmake98/snapflow-desktop/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Platforms](https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-lightgrey)
+![Electron](https://img.shields.io/badge/Electron-Nextron-47848f)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white)
 
-[Features](#features) · [Quick start](#quick-start) · [Usage](#capture-and-edit) · [Privacy](#privacy-and-data) · [Development](#development)
+[Features](#features) · [Quick start](#quick-start) · [Usage](#capture-and-edit) · [Analysis](#explain-a-bug-with-claude-code) · [Privacy](#privacy-and-data) · [Development](#development)
+
+<img src="docs/images/home.png" alt="SnapFlow home: a grid of saved snaps with search, tags and tracker filters" width="860">
 
 </div>
 
 > [!NOTE]
 > SnapFlow is under active development. Older builds listed on the Releases page are out of date and not recommended, so [run the app from source](#quick-start).
 
+## How it works
+
+1. **Capture.** Take a screenshot with a shortcut, or record a session with a timeline of clicks and scrolls.
+2. **Explain.** Mark up the image, add a title, and optionally have Claude Code write a short bug summary.
+3. **Send.** Create or update a GitHub issue or Zoho Projects bug from the snap. Everything else stays on your computer.
+
 ## Contents
 
+- [How it works](#how-it-works)
 - [Features](#features)
 - [Requirements](#requirements)
 - [Quick start](#quick-start)
 - [Configuration](#configuration)
 - [Capture and edit](#capture-and-edit)
 - [Sharing and trackers](#sharing-and-trackers)
+- [Explain a bug with Claude Code](#explain-a-bug-with-claude-code)
 - [Privacy and data](#privacy-and-data)
 - [Development](#development)
 - [Architecture](#architecture)
@@ -43,6 +56,7 @@ A desktop app for screenshots and capture sessions, with workspaces and sync to 
 | Annotate   | Pen, arrows, boxes, circles and text, with colour, stroke width, fill and undo.                             |
 | Organise   | Tags, search, type and tracker filters, sorting, and grid or list views.                                    |
 | Trackers   | Create and update GitHub issues and Zoho Projects bugs from a snap.                                         |
+| Analysis   | A short, plain-language bug summary of a snap, written by your own Claude Code. Optional.                   |
 | Workspaces | An organisation (tenant) with one or more workspaces, kept on your computer.                                |
 | Storage    | Everything stays on your computer. There is no cloud copy and no second-computer sync.                      |
 
@@ -103,6 +117,7 @@ In development, the app reads a few optional values from `.env` in the project r
 | `GITHUB_CLIENT_ID`    | "Sign in with GitHub" for the connector (optional, public) | A GitHub OAuth app with **Enable Device Flow** ticked                              |
 | `APPWRITE_ENDPOINT`   | User accounts (optional, public)                           | Appwrite Console, project settings, for example `https://fra.cloud.appwrite.io/v1` |
 | `APPWRITE_PROJECT_ID` | User accounts (optional, public)                           | Appwrite Console, project settings                                                 |
+| `SNAPFLOW_AGENTS`     | Set to `0` to switch off Claude Code analysis              | Not needed otherwise; analysis is on by default                                    |
 
 Set both `APPWRITE_*` values to show a sign-in screen (email and password with a verification email, or GitHub) before onboarding. Without them there is no sign-in and the app uses the local profile. [docs/appwrite-setup.md](docs/appwrite-setup.md) explains how to create the Appwrite project.
 
@@ -168,6 +183,8 @@ In development, macOS may list the permission under Electron or your terminal in
 
 Connect a tracker under **Settings → Connectors**, then add a repository or project to the workspace. Open a snap to send it.
 
+<img src="docs/images/connectors.png" alt="Settings, Connectors: a connected GitHub repository and a Zoho Projects connection that is not set up yet" width="860">
+
 | Behaviour               | GitHub Issues                        | Zoho Projects                    |
 | ----------------------- | ------------------------------------ | -------------------------------- |
 | Send a snap             | Creates an issue; tags become labels | Creates a bug                    |
@@ -183,6 +200,20 @@ Connect a tracker under **Settings → Connectors**, then add a repository or pr
 
 There are no teammates, invites or shared workspaces yet: they return with a team backend ([ADR-0007](docs/adr/0007-no-server-now-pocketbase-later.md)).
 
+## Explain a bug with Claude Code
+
+Open a snap and press **Analyse**. SnapFlow asks the `claude` command-line tool already installed on your computer to read the snap's images and details, then shows a short report written for developers and testers: a one-line summary, what happened, what should have happened, steps to reproduce and the most likely cause. **Copy text** puts it on the clipboard, ready for a ticket.
+
+<img src="docs/images/snap-analysis.png" alt="A snap open beside its analysis: summary, observed and expected behaviour, steps to reproduce and a likely cause" width="860">
+
+- **Needs** [Claude Code](https://code.claude.com) installed and signed in on this computer. SnapFlow stores no Claude credentials, and usage counts against your own plan.
+- **Nothing is sent** until you press **Analyse**. Your snap's title and description are never changed by it.
+- **Read-only.** The analysis only reads a temporary copy of the snap's images and details. It does not run code or change files.
+- **Switch it off** by starting SnapFlow with `SNAPFLOW_AGENTS=0`.
+
+> [!NOTE]
+> Anthropic's terms do not yet clearly allow a distributed app to use a person's Claude subscription this way ([ADR-0008](docs/adr/0008-local-claude-code-agents.md)). Until that is settled in writing, do not publish a release with analysis switched on.
+
 ## Privacy and data
 
 | Data                     | Where it goes                                                                                                           |
@@ -195,7 +226,7 @@ There are no teammates, invites or shared workspaces yet: they return with a tea
 | Window details           | Application name and window title noted with session screenshots                                                        |
 | Typed text               | Not recorded                                                                                                            |
 | Tracker content          | GitHub or Zoho, when you send or update a snap                                                                          |
-| Analysis, when turned on | A Snap's images, text and capture details go to Claude through your own Claude Code, only when you press **Analyse**    |
+| Analysis                 | A Snap's images, text and capture details go to Claude through your own Claude Code, only when you press **Analyse**    |
 
 Screenshots capture whatever is visible, so check what is on screen before capturing and sharing. Nothing is backed up for you: keep a backup of the `SnapFlow` folder and the app's data folder (for example Time Machine). Screenshots sent to GitHub stay in the repository's history.
 
@@ -300,6 +331,8 @@ Remove personal data before sharing a log.
 | [IPC map](main/docs/ipc-map.md)          | Channels between the processes         |
 | [Pages](renderer/docs/pages.md)          | Renderer pages                         |
 | [Changelog](CHANGELOG.md)                | Early version history                  |
+
+The images in this README use made-up snaps and a made-up shop, not real captures or accounts. They are in [`docs/images`](docs/images).
 
 ## Contributing
 
