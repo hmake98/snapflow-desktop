@@ -1,5 +1,9 @@
 import { contextBridge, ipcRenderer, IpcRendererEvent } from "electron";
-import type { AccountState } from "../renderer/types";
+import type {
+  AccountState,
+  CodeSourceProgress,
+  CodeSourceUpdates,
+} from "../renderer/types";
 
 // Channels the window may use directly; everything else goes through a
 // named method on `api` below.
@@ -243,6 +247,33 @@ const api = {
   setZohoApp: (clientId: string, clientSecret: string) =>
     ipcRenderer.invoke("connector:set-zoho-app", { clientId, clientSecret }),
   clearZohoApp: () => ipcRenderer.invoke("connector:clear-zoho-app"),
+
+  // Code Sources, off unless SNAPFLOW_AGENTS=1: the code of a workspace
+  listCodeSources: (workspaceId: string) =>
+    ipcRenderer.invoke("source:list", { workspaceId }),
+  addCodeFolder: (workspaceId: string) =>
+    ipcRenderer.invoke("source:add-folder", { workspaceId }),
+  updateCodeSource: (
+    workspaceId: string,
+    sourceId: string,
+    updates: CodeSourceUpdates
+  ) => ipcRenderer.invoke("source:update", { workspaceId, sourceId, updates }),
+  removeCodeSource: (workspaceId: string, sourceId: string) =>
+    ipcRenderer.invoke("source:remove", { workspaceId, sourceId }),
+  setUpCodeSource: (workspaceId: string, sourceId: string) =>
+    ipcRenderer.invoke("source:setup", { workspaceId, sourceId }),
+  refreshCodeSource: (workspaceId: string, sourceId: string) =>
+    ipcRenderer.invoke("source:refresh", { workspaceId, sourceId }),
+  onCodeSourceProgress: (callback: (progress: CodeSourceProgress) => void) => {
+    const subscription = (
+      _event: IpcRendererEvent,
+      progress: CodeSourceProgress
+    ) => callback(progress);
+    ipcRenderer.on("source:progress", subscription);
+    return () => {
+      ipcRenderer.removeListener("source:progress", subscription);
+    };
+  },
 
   // GitHub connector sign-in: device flow, or a token the user pastes
   githubSignIn: () => ipcRenderer.invoke("connector:github-signin"),

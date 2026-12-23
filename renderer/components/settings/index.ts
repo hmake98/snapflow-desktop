@@ -7,3 +7,4 @@ export * from "./WorkspacesSection";
 export * from "./ZohoAppForm";
 export * from "./GitHubTokenInput";
 export * from "./ClaudeSection";
+export * from "./CodeSourcesSection";

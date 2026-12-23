@@ -1,6 +1,6 @@
 # IPC map — `main/main.ts`
 
-101 IPC channels across 20 namespaces: 92 in `main/main.ts` (renamed from `background.ts`; verify against `grep -c 'ipcMain\.handle(' main/main.ts` if it's been a while — it drifts as features land) and the 9 `account:*` channels in `main/account-ipc.ts`. **Use this instead of reading `main.ts`.** Once you find the channel by name, `grep -n "namespace:action" main/main.ts` lands you on the exact handler.
+107 IPC channels across 21 namespaces: 98 in `main/main.ts` (renamed from `background.ts`; verify against `grep -c 'ipcMain\.handle(' main/main.ts` if it's been a while — it drifts as features land) and the 9 `account:*` channels in `main/account-ipc.ts`. **Use this instead of reading `main.ts`.** Once you find the channel by name, `grep -n "namespace:action" main/main.ts` lands you on the exact handler.
 
 ## Conventions
 
@@ -129,6 +129,19 @@ Tokens never cross to the renderer: `connector:list`, `connector:add` and `conne
 - `session:save-snap` — also takes `note`; writes the Snap's `context.json`
 - `session:stop`
 - `session:take-screenshot`
+
+### `source:*` — Code Sources (`main/services/code-sources/`)
+
+Off unless `SNAPFLOW_AGENTS=1` (`agentsFeatureEnabled`); while off, every `source:*` channel answers with an error. `app:feature-flags` reports `agents`. All take `workspaceId`; a source of another Workspace is "not found". Only folders today: `source:add-github` comes with GitHub sources.
+
+- `source:add-folder` — opens the folder dialog in the main process (the renderer never sends a path), attaches the folder and starts setup in the background; `data` is `null` when the dialog is cancelled
+- `source:list` — each source with `delivery` (`draft-pr`, `patch` or `analysis-only`) and the setup step running now
+- `source:refresh` — reads the folder again, keeping what the user edited
+- `source:remove` — forgets the source; never touches the user's folder
+- `source:setup` — runs or retries setup, or waits for the one already running
+- `source:update` — name, role, description, page addresses, language, package manager, commands
+
+Main sends `source:progress` (`sourceId`, `workspaceId`, `state`: `running`, `ready` or `error`, `step`: `check`, `detect` or `read`, `error?`).
 
 ### `sync:*` — Send a snap to a tracker (`main/services/tracker-sync.ts`)
 

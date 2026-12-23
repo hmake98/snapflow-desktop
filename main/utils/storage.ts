@@ -64,7 +64,8 @@ export class StorageManager {
     return rootDir;
   }
 
-  private getRootDir(): string {
+  /** SnapFlow's library folder, shared by every user folder. */
+  getRootDir(): string {
     if (!this.baseDir) {
       this.baseDir = path.join(app.getPath("home"), "SnapFlow");
     }

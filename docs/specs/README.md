@@ -1,6 +1,6 @@
 # SnapFlow Agents: specification
 
-Status: **Draft for review.** Nothing here is built.
+Status: **Draft for review.** A spec that is partly built says so at its top.
 
 SnapFlow captures a bug. These specs let it also explain the bug and fix it, using the Claude Code already installed on the user's computer, from a Snap to a draft pull request.
 

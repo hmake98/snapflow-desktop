@@ -7,7 +7,7 @@
 | `sign-in.tsx`          | Sign in, sign up, check your email, reset a password. Only shown when the build has an account server (ADR-0009). |
 | `home.tsx`             | Main dashboard. Snap list with view modes, sort, filters. Uses `useSyncQueue`.                                    |
 | `onboarding.tsx`       | Multi-step onboarding (steps 1 = tenant, 3 = workspace, 4 = connectors). Step 2 removed.                          |
-| `settings.tsx`         | Tabs: account, connectors, general.                                                                               |
+| `settings.tsx`         | Tabs: account, connectors, general, and code sources while agents are on.                                         |
 | `area-capture.tsx`     | Area-screenshot capture overlay, including the drag-rectangle selection UI.                                       |
 | `annotate.tsx`         | Snap annotation editor (Konva).                                                                                   |
 | `annotate-session.tsx` | Annotation for debug-collector sessions.                                                                          |
@@ -16,11 +16,12 @@
 
 ## Key components (`renderer/components/`)
 
-| Component                        | Purpose                                                                                                                                                                                          |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `layout/AppShell.tsx`            | Page chrome. Also owns the offline/back-online and sync-queue-drained toasts (`useStore().isOnline`). There is no separate `OfflineBanner` component — it was folded into the toast system here. |
-| `ui/WorkspaceSwitcher.tsx`       | Groups workspaces by tenant for multi-org users.                                                                                                                                                 |
-| `settings/WorkspacesSection.tsx` | Workspace + org name editing, with live UI update on save.                                                                                                                                       |
+| Component                         | Purpose                                                                                                                                                                                          |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `layout/AppShell.tsx`             | Page chrome. Also owns the offline/back-online and sync-queue-drained toasts (`useStore().isOnline`). There is no separate `OfflineBanner` component — it was folded into the toast system here. |
+| `ui/WorkspaceSwitcher.tsx`        | Groups workspaces by tenant for multi-org users.                                                                                                                                                 |
+| `settings/WorkspacesSection.tsx`  | Workspace + org name editing, with live UI update on save.                                                                                                                                       |
+| `settings/CodeSourcesSection.tsx` | Folders of code in the open workspace: add, edit (`CodeSourceForm.tsx`), refresh, remove. Shown only when `useFeatureFlags().agents` is true.                                                    |
 
 ## Picking the right page
 

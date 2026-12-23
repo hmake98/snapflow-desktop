@@ -6,6 +6,7 @@
  */
 
 import type {
+  CodeSource,
   Connector,
   GitHubConnectorConfig,
   Tenant,
@@ -69,5 +70,6 @@ export interface DataStores {
   tenants: RecordStore<Tenant>;
   workspaces: RecordStore<Workspace>;
   connectors: RecordStore<Connector>;
+  codeSources: RecordStore<CodeSource>;
   onboarding: OnboardingStore;
 }

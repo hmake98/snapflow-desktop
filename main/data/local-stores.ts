@@ -91,6 +91,7 @@ export function createLocalStores(kv: KeyValue): DataStores {
     tenants: new LocalRecordStore(kv, "tenants"),
     workspaces: new LocalRecordStore(kv, "workspaces"),
     connectors: new LocalRecordStore(kv, "connectors"),
+    codeSources: new LocalRecordStore(kv, "codeSources"),
     onboarding: new LocalValue<OnboardingProgress>(
       kv,
       "onboarding"

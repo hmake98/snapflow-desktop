@@ -164,6 +164,93 @@ export interface Connector {
   updatedAt?: string;
 }
 
+/** What a Code Source is in the product it belongs to; used to pick the right one. */
+export type CodeSourceRole =
+  "frontend" | "backend" | "service" | "shared-lib" | "other";
+
+export type CodeSourceCommand =
+  "setup" | "format" | "lint" | "typecheck" | "test" | "build";
+
+export type CodeSourceCommands = Partial<Record<CodeSourceCommand, string>>;
+
+/** What setup finds in a Code Source's own files. The user can edit all of it. */
+export interface CodeSourceDetails {
+  language?: string;
+  packageManager?: string;
+  description?: string;
+  commands: CodeSourceCommands;
+}
+
+/** One step of reading a Code Source: the folder and git, its manifests, its guides. */
+export type CodeSourceSetupStep = "check" | "detect" | "read";
+
+/** A GitHub repository or local folder attached to a Workspace. */
+export interface CodeSource extends CodeSourceDetails {
+  id: string;
+  workspaceId: string;
+  kind: "github" | "folder";
+  name: string;
+  /** folder: the user's own folder, resolved. SnapFlow only ever reads it. */
+  path: string;
+  /** The GitHub repository `origin` points to. */
+  repo?: { owner: string; name: string };
+  role: CodeSourceRole;
+  urlPatterns?: string[];
+  logPaths?: string[];
+  git: boolean;
+  /** Set when `path` is a folder inside a repository rather than its top. */
+  gitRoot?: string;
+  defaultBranch?: string;
+  /** What setup last found, so a later refresh can tell the user's edits apart. */
+  detected?: CodeSourceDetails;
+  /** Guides found, such as CLAUDE.md. Read, never created or changed. */
+  guides?: string[];
+  /** How the last setup ended; absent until one has finished. */
+  setup?: {
+    state: "ready" | "error";
+    error?: string;
+    finishedAt: string;
+  };
+  index: {
+    state: "none" | "building" | "ready" | "stale" | "error";
+    commit?: string;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** How far agents can go with a Code Source (docs/specs/01-code-sources.md). */
+export type CodeSourceDelivery = "draft-pr" | "patch" | "analysis-only";
+
+/** A Code Source as `source:*` returns it. */
+export interface CodeSourceView extends CodeSource {
+  delivery: CodeSourceDelivery;
+  /** The Workspace's GitHub connector a pull request would use. */
+  connectorId?: string;
+  /** The setup step running now, if any. */
+  runningStep: CodeSourceSetupStep | null;
+}
+
+export interface CodeSourceUpdates {
+  name?: string;
+  role?: CodeSourceRole;
+  description?: string;
+  urlPatterns?: string[];
+  language?: string;
+  packageManager?: string;
+  /** An empty command removes it. */
+  commands?: CodeSourceCommands;
+}
+
+/** Sent as `source:progress` while a Code Source is being set up. */
+export interface CodeSourceProgress {
+  sourceId: string;
+  workspaceId: string;
+  state: "running" | "ready" | "error";
+  step: CodeSourceSetupStep;
+  error?: string;
+}
+
 export interface CaptureOptions {
   mode: "fullscreen" | "window" | "region";
   windowId?: string;

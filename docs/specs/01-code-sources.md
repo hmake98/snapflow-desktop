@@ -1,5 +1,15 @@
 # 01: Code Sources
 
+**Built (AG-4, first half):** the record, local folders, setup steps 1 to 3 for folders, and Settings → Code sources. **Not built:** GitHub sources and cloning, the code index, the summary, `.snapflow/agent.yml`, and checking the `git` and `claude` programs. The offer to run `git init` and make an initial commit in a folder without git is deferred to a later ticket; it needs the user's confirmation.
+
+As built, for folders:
+
+- git is read from its files; the `git` program is not run, because it can rewrite the index and a repository's config can make it start other programs. A folder inside a repository counts as git (`gitRoot`), except when that repository is the home folder itself.
+- A folder that holds the home folder or SnapFlow's data is refused too, not only those folders.
+- `repo` has no `connectorId`: the connector is looked up each time the source is shown, so it cannot go stale.
+- The record also keeps `language`, `packageManager`, `guides`, how the last setup ended, and `detected` (what setup last found, so a refresh can keep the user's edits). Commands live in the record, so there is no `commands.json`.
+- Hooks are not read for commands. `logPaths` cannot be edited until something reads it (spec 02).
+
 ## Model
 
 A Workspace holds zero or more Code Sources. Add the record to `renderer/types`, a `codeSources: RecordStore<CodeSource>` to `main/data/stores.ts`, and the local implementation to `local-stores.ts`.

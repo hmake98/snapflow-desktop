@@ -1,6 +1,6 @@
 # `main/` — Electron main process
 
-Loads automatically when Claude reads a file under `main/`. Covers `main.ts` (lifecycle, 92 IPC handlers, tray menu — renamed from `background.ts`), `account-ipc.ts` (the `account:*` handlers), `preload.ts`, `services/`, `utils/`, `helpers/`.
+Loads automatically when Claude reads a file under `main/`. Covers `main.ts` (lifecycle, 98 IPC handlers, tray menu — renamed from `background.ts`), `account-ipc.ts` (the `account:*` handlers), `preload.ts`, `services/`, `utils/`, `helpers/`.
 
 Full channel list and service inventory are in the imported files below — read them when you need the exact channel/file, not this summary.
 
@@ -25,7 +25,7 @@ ipcMain.handle("namespace:action", async (_, { param1, param2 }) => {
 });
 ```
 
-- **Namespace prefix required** — 20 existing namespaces, see `docs/ipc-map.md`. Don't invent a new one without checking an existing one is actually wrong for the job.
+- **Namespace prefix required** — 21 existing namespaces, see `docs/ipc-map.md`. Don't invent a new one without checking an existing one is actually wrong for the job.
 - **Return shape is always `{ success, data?, error? }`.** Renderer callers rely on this — never return raw values.
 - **Wrap the entire handler body in try/catch.** No exception leaks across the IPC boundary.
 - **Business logic lives in services**, not the handler — the handler is a thin adapter.

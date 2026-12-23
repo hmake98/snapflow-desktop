@@ -99,11 +99,24 @@ One step of an Agent Run, run as one Claude Code process in print mode. Its outc
 A part of a large Agent Run, limited to one Code Source.
 
 **Code Source**:
-A GitHub repository or local folder attached to a Workspace. Not a Connector (a Connector is where Snaps sync to).
+A GitHub repository or local folder attached to a Workspace (`main/services/code-sources/`, `docs/specs/01-code-sources.md`). Only folders can be added today. Not a Connector (a Connector is where Snaps sync to).
 _Avoid_: project, linked repo
 
 **Assistant**:
 The chat the user talks to. It starts and reports Agent Runs; it does not edit code.
+
+**Folder source**:
+A Code Source that is the user's own folder. SnapFlow reads it and never writes to it; removing the source removes only SnapFlow's record.
+_Avoid_: clone (that is SnapFlow's own copy of a GitHub repository)
+
+**Setup** (Code Source):
+Reading a Code Source to fill in its record: checking the folder and git, detecting language, package manager and commands, and reading its Guides. A refresh runs it again and keeps what the user edited. Unrelated to onboarding.
+
+**Guides**:
+The `CLAUDE.md`, `AGENTS.md` and README that a Code Source already has. Read, never created or changed.
+
+**Delivery**:
+How far agents may go with a Code Source: a draft pull request (git, a GitHub remote and a GitHub Connector in the Workspace), a branch and a patch file (git only), or analysis only (no git). Worked out when it is shown, so adding a Connector changes it.
 
 ## Common confusions
 

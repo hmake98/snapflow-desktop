@@ -5,6 +5,7 @@ import { useStore } from "../store/useStore";
 import {
   AccountSection,
   ClaudeSection,
+  CodeSourcesSection,
   DisplaysSection,
   GitHubConnectorManager,
   ZohoAppForm,
@@ -15,7 +16,7 @@ import { AppShell, Section } from "../components/layout";
 import { Avatar } from "../components/ui/Avatar";
 import { useFeatureFlags } from "../hooks/useFeatureFlags";
 
-type Tab = "account" | "connectors" | "general";
+type Tab = "account" | "connectors" | "code" | "general";
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -25,10 +26,12 @@ export default function SettingsPage() {
 
   useEffect(() => {
     const tab = router.query.tab as string | undefined;
-    if (tab && ["account", "connectors", "general"].includes(tab)) {
+    const tabs = ["account", "connectors", "general"];
+    if (agentsAvailable) tabs.push("code");
+    if (tab && tabs.includes(tab)) {
       setActiveTab(tab as Tab);
     }
-  }, [router.query.tab]);
+  }, [router.query.tab, agentsAvailable]);
 
   const NAV: { id: Tab; label: string; icon: React.ReactNode }[] = [
     {
@@ -69,6 +72,29 @@ export default function SettingsPage() {
         </svg>
       ),
     },
+    ...(agentsAvailable
+      ? [
+          {
+            id: "code" as const,
+            label: "Code sources",
+            icon: (
+              <svg
+                className="w-4 h-4"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"
+                />
+              </svg>
+            ),
+          },
+        ]
+      : []),
     {
       id: "general",
       label: "General",
@@ -104,6 +130,10 @@ export default function SettingsPage() {
     connectors: {
       title: "Connectors",
       description: "Sync snaps to external tools.",
+    },
+    code: {
+      title: "Code sources",
+      description: "The code this workspace's snaps are about.",
     },
     general: {
       title: "General",
@@ -221,6 +251,10 @@ export default function SettingsPage() {
                       )}
                     </Section>
                   </>
+                )}
+
+                {activeTab === "code" && agentsAvailable && (
+                  <CodeSourcesSection />
                 )}
 
                 {activeTab === "general" && (

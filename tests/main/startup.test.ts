@@ -1,3 +1,6 @@
+import fs from "fs";
+import os from "os";
+import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Handler = (event: unknown, args?: unknown) => Promise<any>;
@@ -28,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   getConnectors: vi.fn(),
   startSession: vi.fn(),
   showMessageBox: vi.fn(),
+  showOpenDialog: vi.fn(),
   removeSavedAiKeys: vi.fn(),
 }));
 
@@ -41,7 +45,9 @@ vi.mock("electron", () => {
   return {
     globalShortcut,
     shell: { openExternal: mocks.openExternal },
+    app: { getPath: (name: string) => `/tmp/snapflow-test/${name}` },
     default: {
+      BrowserWindow: { fromWebContents: () => null },
       app: {
         whenReady: async () => {},
         requestSingleInstanceLock: () => true,
@@ -79,7 +85,10 @@ vi.mock("electron", () => {
         registerFileProtocol: noop,
       },
       shell: { openExternal: mocks.openExternal },
-      dialog: { showMessageBox: mocks.showMessageBox },
+      dialog: {
+        showMessageBox: mocks.showMessageBox,
+        showOpenDialog: mocks.showOpenDialog,
+      },
       screen: { on: noop },
       globalShortcut,
     },
@@ -151,6 +160,7 @@ vi.mock("../../main/utils/storage", () => ({
   storageManager: {
     ensureDirectories: async () => {},
     setCurrentUser: () => {},
+    getRootDir: () => "/tmp/snapflow-test/library",
   },
 }));
 vi.mock("../../main/utils/secret-box", () => ({
@@ -197,6 +207,7 @@ vi.mock("../../main/services/connectors", async (importOriginal) => ({
   connectorService: {
     getConnectors: mocks.getConnectors,
     addConnector: mocks.addConnector,
+    deleteWorkspaceConnectors: async () => {},
   },
 }));
 vi.mock("../../main/services/updater", () => ({ updaterService: {} }));
@@ -652,5 +663,94 @@ describe("main process startup without a server", () => {
       success: true,
       data: { configured: false, clientId: "" },
     });
+  });
+});
+
+describe("code sources", () => {
+  let folder: string;
+
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    app.sent.length = 0;
+    app.handlers.clear();
+    app.stores.clear();
+    mocks.ensureListening.mockResolvedValue(undefined);
+    folder = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), "snapflow-startup-"))
+    );
+    fs.writeFileSync(path.join(folder, "go.mod"), "");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    fs.rmSync(folder, { recursive: true, force: true });
+  });
+
+  it("are refused, without opening a dialog, while agents are off", async () => {
+    vi.stubEnv("SNAPFLOW_AGENTS", "");
+    await start();
+
+    expect(await invoke("app:feature-flags")).toMatchObject({ agents: false });
+    for (const action of [
+      "list",
+      "add-folder",
+      "update",
+      "remove",
+      "setup",
+      "refresh",
+    ]) {
+      expect(
+        await invoke(`source:${action}`, {
+          workspaceId: "ws",
+          sourceId: "s",
+          updates: {},
+        }),
+        action
+      ).toEqual({
+        success: false,
+        error: "Agents are turned off in this build.",
+      });
+    }
+    expect(mocks.showOpenDialog).not.toHaveBeenCalled();
+  });
+
+  it("come from the folder dialog, report progress and go with their workspace", async () => {
+    vi.stubEnv("SNAPFLOW_AGENTS", "1");
+    await start();
+    expect(await invoke("app:feature-flags")).toMatchObject({ agents: true });
+    const tenantId = (await invoke("tenant:create", { name: "Acme" })).data.id;
+    const create = (name: string) =>
+      invoke("workspace:create", { tenantId, name });
+    const workspaceId = (await create("Web")).data.id;
+    await create("Mobile");
+
+    mocks.showOpenDialog.mockResolvedValue({ canceled: true, filePaths: [] });
+    expect(await invoke("source:add-folder", { workspaceId })).toEqual({
+      success: true,
+      data: null,
+    });
+
+    mocks.showOpenDialog.mockResolvedValue({
+      canceled: false,
+      filePaths: [folder],
+    });
+    const added = await invoke("source:add-folder", {
+      workspaceId,
+      path: "/from/the/renderer",
+    });
+    expect(added.data.path).toBe(folder);
+    const ids = { workspaceId, sourceId: added.data.id };
+    expect((await invoke("source:setup", ids)).data.language).toBe("Go");
+    expect(app.sent).toContainEqual([
+      "source:progress",
+      { ...ids, state: "ready", step: "read" },
+    ]);
+
+    expect(await invoke("workspace:delete", { workspaceId })).toEqual({
+      success: true,
+    });
+    expect((await invoke("source:list", { workspaceId })).data).toEqual([]);
+    expect(fs.readdirSync(folder)).toEqual(["go.mod"]);
   });
 });

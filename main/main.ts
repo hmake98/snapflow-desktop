@@ -48,6 +48,7 @@ import {
 import { createAccountCallbackHandler } from "./utils/account-callbacks";
 import { loadDevEnv } from "./utils/dev-env";
 import { agentService } from "./services/agents/agent-service";
+import { codeSourceService } from "./services/code-sources";
 
 const {
   app,
@@ -1432,6 +1433,7 @@ function setupIPCHandlers() {
     try {
       await workspaceService.deleteWorkspace(workspaceId, requireUserId());
       await connectorService.deleteWorkspaceConnectors(workspaceId);
+      codeSourceService.removeWorkspaceSources(workspaceId);
       if (activeWorkspaceId === workspaceId) {
         activeWorkspaceId = null;
         homeScreenSettings.update({ activeWorkspaceId: null });
@@ -2209,6 +2211,89 @@ function setupIPCHandlers() {
       return fail("Find Claude Code", error);
     }
   });
+
+  // Code Sources (behind the SNAPFLOW_AGENTS flag): the code of a workspace.
+  codeSourceService.onProgress((progress) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("source:progress", progress);
+    }
+  });
+
+  ipcMain.handle("source:list", async (_event, { workspaceId }) => {
+    try {
+      return { success: true, data: codeSourceService.list(workspaceId) };
+    } catch (error) {
+      return fail("List code sources", error);
+    }
+  });
+
+  // The folder is picked here, in the main process; the renderer never sends a path.
+  ipcMain.handle("source:add-folder", async (event, { workspaceId }) => {
+    try {
+      codeSourceService.ensureEnabled();
+      const owner = BrowserWindow.fromWebContents(event.sender);
+      const options: OpenDialogOptions = {
+        title: "Choose a folder with code",
+        buttonLabel: "Add folder",
+        properties: ["openDirectory"],
+      };
+      const picked = owner
+        ? await dialog.showOpenDialog(owner, options)
+        : await dialog.showOpenDialog(options);
+      if (picked.canceled || picked.filePaths.length === 0) {
+        return { success: true, data: null };
+      }
+      const data = await codeSourceService.addFolder(
+        workspaceId,
+        picked.filePaths[0]
+      );
+      return { success: true, data };
+    } catch (error) {
+      return fail("Add code source", error);
+    }
+  });
+
+  ipcMain.handle(
+    "source:update",
+    async (_event, { workspaceId, sourceId, updates }) => {
+      try {
+        const data = codeSourceService.update(workspaceId, sourceId, updates);
+        return { success: true, data };
+      } catch (error) {
+        return fail("Update code source", error);
+      }
+    }
+  );
+
+  ipcMain.handle("source:remove", async (_event, { workspaceId, sourceId }) => {
+    try {
+      codeSourceService.remove(workspaceId, sourceId);
+      return { success: true };
+    } catch (error) {
+      return fail("Remove code source", error);
+    }
+  });
+
+  ipcMain.handle("source:setup", async (_event, { workspaceId, sourceId }) => {
+    try {
+      const data = await codeSourceService.setup(workspaceId, sourceId);
+      return { success: true, data };
+    } catch (error) {
+      return fail("Set up code source", error);
+    }
+  });
+
+  ipcMain.handle(
+    "source:refresh",
+    async (_event, { workspaceId, sourceId }) => {
+      try {
+        const data = await codeSourceService.refresh(workspaceId, sourceId);
+        return { success: true, data };
+      } catch (error) {
+        return fail("Refresh code source", error);
+      }
+    }
+  );
 
   // The user's own Zoho app details, kept encrypted on this computer.
   ipcMain.handle("connector:get-zoho-app", () => {
