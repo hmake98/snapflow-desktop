@@ -5,7 +5,7 @@ export interface FeatureFlags {
   zoho: boolean;
   /** This build can sign in to GitHub with the device flow. */
   githubSignIn: boolean;
-  /** Agents on the user's Claude Code; off unless SNAPFLOW_AGENTS=1. */
+  /** Agents on the user's Claude Code; on unless SNAPFLOW_AGENTS=0. */
   agents: boolean;
 }
 

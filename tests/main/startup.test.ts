@@ -834,7 +834,7 @@ describe("code sources", () => {
   });
 
   it("are refused, without opening a dialog, while agents are off", async () => {
-    vi.stubEnv("SNAPFLOW_AGENTS", "");
+    vi.stubEnv("SNAPFLOW_AGENTS", "0");
     await start();
 
     expect(await invoke("app:feature-flags")).toMatchObject({ agents: false });

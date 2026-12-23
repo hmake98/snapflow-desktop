@@ -34,6 +34,7 @@ function asText(record: AnalysisRecord): string {
     "",
     "Steps to reproduce:",
     ...r.stepsToReproduce.map((step, i) => `${i + 1}. ${step}`),
+    ...(r.causes[0] ? ["", `Likely cause: ${r.causes[0].description}`] : []),
   ].join("\n");
 }
 
@@ -226,7 +227,7 @@ export function AnalysisPanel({
           )}
           {r.causes.length > 0 && (
             <div className="space-y-2">
-              <p className="text-xs text-gray-500">Likely causes</p>
+              <p className="text-xs text-gray-500">Likely cause</p>
               {r.causes.map((cause, i) => (
                 <div key={i} className="rounded border border-gray-800 p-2">
                   <p className="text-xs text-gray-200">{cause.description}</p>

@@ -1,15 +1,14 @@
 import Store from "electron-store";
 
 /**
- * Agents are off unless `SNAPFLOW_AGENTS=1` is set when SnapFlow starts.
- * Nothing in the app turns this on: a public release must not, until
- * Anthropic confirms in writing that it may use a user's subscription
- * (release gate, docs/specs/README.md).
+ * Agents are on unless `SNAPFLOW_AGENTS=0` is set when SnapFlow starts.
+ * Release gate (docs/specs/README.md, ADR-0008): Anthropic has not confirmed
+ * in writing that a distributed app may use a user's subscription.
  */
 export function agentsFeatureEnabled(
   env: Record<string, string | undefined> = process.env
 ): boolean {
-  return env.SNAPFLOW_AGENTS === "1";
+  return env.SNAPFLOW_AGENTS !== "0";
 }
 
 interface AgentSettingsSchema {

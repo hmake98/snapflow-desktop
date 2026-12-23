@@ -31,10 +31,10 @@ function fakeRuntime(): ClaudeRuntime {
 }
 
 describe("the agents feature flag", () => {
-  it("is off unless SNAPFLOW_AGENTS=1", () => {
-    expect(agentsFeatureEnabled({})).toBe(false);
-    expect(agentsFeatureEnabled({ SNAPFLOW_AGENTS: "true" })).toBe(false);
+  it("is on unless SNAPFLOW_AGENTS=0", () => {
+    expect(agentsFeatureEnabled({})).toBe(true);
     expect(agentsFeatureEnabled({ SNAPFLOW_AGENTS: "1" })).toBe(true);
+    expect(agentsFeatureEnabled({ SNAPFLOW_AGENTS: "0" })).toBe(false);
   });
 });
 

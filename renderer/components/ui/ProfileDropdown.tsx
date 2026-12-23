@@ -122,11 +122,6 @@ export function ProfileDropdown({
                 <FiLogOut className="w-4 h-4 text-gray-400 flex-shrink-0" />
                 {busy ? "Signing out…" : "Sign out"}
               </button>
-              <p className="px-3 py-1 text-xs text-gray-500">
-                Locks saved GitHub and Zoho sign-ins and your Zoho client ID and
-                secret until you sign in with this account again. A different
-                account deletes them. Snaps stay on this computer.
-              </p>
             </div>
           )}
         </div>
