@@ -26,6 +26,7 @@ SnapFlow is meant to be published for other people to use, and needs to know who
 - Sign-in decides who gets past the first screen. It does not protect files on the disk, and nothing on a server depends on it yet. A team backend must check the account on the server.
 - Email links work only on the computer where SnapFlow is running, with port 3000 free. Appwrite also offers six-digit codes, which would work from any device; that is the natural next step if links cause trouble.
 - A password reset link is refused after SnapFlow restarts, because its `state` is kept in memory; the user asks for another.
+- Signing out also deletes the tracker tokens and the Zoho app details from this computer. So does a session the server ended, or one found expired at launch; being offline or a server error does not. Connectors stay, marked signed out; signing in to the same repository or project restores them, with their links to snaps.
 - Signing out offline clears this computer, but the session stays valid on the server until it expires.
 - PocketBase remains the plan of record for a team backend. If teams are built on Appwrite instead, that needs its own decision.
 - The flows are tested against a fake server. They have not been tried against a live Appwrite project yet.

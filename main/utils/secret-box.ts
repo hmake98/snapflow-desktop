@@ -1,69 +1,66 @@
 /**
  * Encrypts small secrets at rest with electron.safeStorage (OS Keychain on
- * macOS, DPAPI on Windows, libsecret on Linux). Linux without a keyring falls
- * back to AES-256-GCM with a machine-derived key.
+ * macOS, DPAPI on Windows, a keyring on Linux). Without secure storage nothing
+ * is written: the caller gets an error the user can act on.
  */
 
 import crypto from "crypto";
-import { safeStorage, app } from "electron";
-import log from "electron-log";
+import { app, safeStorage } from "electron";
 
-// Static salt — not secret, just entropy for Linux key derivation.
-// Change this value to invalidate all previously derived keys on Linux.
-const LINUX_FALLBACK_SALT = "snapflow-secure-config-v1";
+export const SECURE_STORAGE_UNAVAILABLE =
+  "SnapFlow can't save sign-ins because this computer's secure storage is not available. Unlock or set up your system's keychain or keyring, restart SnapFlow, then try again.";
 
-/**
- * Derives a 32-byte AES key from machine-specific data.
- * This is NOT as strong as OS Keychain but prevents trivial plaintext exposure.
- */
-function deriveMachineKey(): Buffer {
-  const userDataPath = app.getPath("userData");
-  return crypto
-    .createHash("sha256")
-    .update(userDataPath)
-    .update(LINUX_FALLBACK_SALT)
-    .digest();
+/** Earlier versions wrote this kind on Linux computers without a keyring. */
+const LEGACY_PREFIX = "aes:";
+
+export function isSecureStorageAvailable(): boolean {
+  if (!safeStorage.isEncryptionAvailable()) return false;
+  // "basic_text" encrypts with a password that is the same on every computer.
+  return (
+    process.platform !== "linux" ||
+    safeStorage.getSelectedStorageBackend() !== "basic_text"
+  );
 }
 
-function aesEncrypt(plaintext: string, key: Buffer): string {
-  const iv = crypto.randomBytes(12); // 96-bit IV for GCM
-  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
-  const encrypted = Buffer.concat([
-    cipher.update(plaintext, "utf8"),
-    cipher.final(),
-  ]);
-  const authTag = cipher.getAuthTag();
-  // Pack: iv (12) + authTag (16) + ciphertext
-  const combined = Buffer.concat([iv, authTag, encrypted]);
-  return combined.toString("base64");
-}
-
-function aesDecrypt(b64: string, key: Buffer): string {
-  const combined = Buffer.from(b64, "base64");
-  const iv = combined.subarray(0, 12);
-  const authTag = combined.subarray(12, 28);
-  const ciphertext = combined.subarray(28);
-  const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
-  decipher.setAuthTag(authTag);
-  return Buffer.concat([
-    decipher.update(ciphertext),
-    decipher.final(),
-  ]).toString("utf8");
+export function requireSecureStorage(): void {
+  if (!isSecureStorageAvailable()) throw new Error(SECURE_STORAGE_UNAVAILABLE);
 }
 
 export function encryptSecret(plaintext: string): string {
-  if (safeStorage.isEncryptionAvailable()) {
+  requireSecureStorage();
+  try {
     return safeStorage.encryptString(plaintext).toString("base64");
+  } catch (error) {
+    throw new Error(SECURE_STORAGE_UNAVAILABLE, { cause: error });
   }
-  log.warn(
-    "[SecretBox] safeStorage unavailable — using AES-256-GCM fallback (Linux headless)"
-  );
-  return "aes:" + aesEncrypt(plaintext, deriveMachineKey());
 }
 
 export function decryptSecret(stored: string): string {
-  if (stored.startsWith("aes:")) {
-    return aesDecrypt(stored.slice(4), deriveMachineKey());
-  }
+  requireSecureStorage();
   return safeStorage.decryptString(Buffer.from(stored, "base64"));
+}
+
+/** True for a value whose key can be worked out from the data folder's path. */
+export function isLegacySecret(stored: unknown): stored is string {
+  return typeof stored === "string" && stored.startsWith(LEGACY_PREFIX);
+}
+
+export function decryptLegacySecret(stored: string): string {
+  const key = crypto
+    .createHash("sha256")
+    .update(app.getPath("userData"))
+    .update("snapflow-secure-config-v1")
+    .digest();
+  // Packed as iv (12) + authTag (16) + ciphertext
+  const packed = Buffer.from(stored.slice(LEGACY_PREFIX.length), "base64");
+  const decipher = crypto.createDecipheriv(
+    "aes-256-gcm",
+    key,
+    packed.subarray(0, 12)
+  );
+  decipher.setAuthTag(packed.subarray(12, 28));
+  return Buffer.concat([
+    decipher.update(packed.subarray(28)),
+    decipher.final(),
+  ]).toString("utf8");
 }

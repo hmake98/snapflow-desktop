@@ -83,6 +83,8 @@ export class AccountServerError extends Error {
   ) {
     super(describe(status, type, message));
     this.name = "AccountServerError";
+    // The app is compiled to ES5, where extending Error loses the subclass.
+    Object.setPrototypeOf(this, AccountServerError.prototype);
   }
 
   /**

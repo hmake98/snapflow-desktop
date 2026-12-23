@@ -3,12 +3,11 @@
  * the OS keychain, so the user stays signed in across restarts and offline.
  */
 
-import Store from "electron-store";
 import log from "electron-log";
 import { decryptSecret, encryptSecret } from "../utils/secret-box";
 import type { AppwriteConfig } from "../utils/dev-env";
 import type { AccountUser, ServerSession } from "./account-server";
-import type { KeyValue } from "./local-stores";
+import { openKeyValue, type KeyValue } from "./local-stores";
 
 export interface StoredSession extends ServerSession {
   user: AccountUser;
@@ -18,8 +17,8 @@ const KEY = "session";
 
 let accountKv: KeyValue | null = null;
 
-function localAccountKeyValue(): KeyValue {
-  accountKv ??= new Store({ name: "snapflow-account" }) as unknown as KeyValue;
+export function localAccountKeyValue(): KeyValue {
+  accountKv ??= openKeyValue("snapflow-account");
   return accountKv;
 }
 
@@ -29,6 +28,11 @@ export class AccountSessionStore {
     private readonly encrypt: (text: string) => string = encryptSecret,
     private readonly decrypt: (text: string) => string = decryptSecret
   ) {}
+
+  /** Throws a message for the user when a session could not be kept here. */
+  requireStorage(): void {
+    this.encrypt("");
+  }
 
   /** Null when there is none, or it belongs to another Appwrite project. */
   get(config: AppwriteConfig): StoredSession | null {

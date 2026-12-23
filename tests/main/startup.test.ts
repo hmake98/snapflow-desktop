@@ -18,6 +18,7 @@ const app = vi.hoisted(() => ({
   /** electron-store files by name, so a test can seed earlier data. */
   stores: new Map<string, Map<string, unknown>>(),
   snaps: [] as Record<string, unknown>[],
+  zohoConfigured: true,
 }));
 
 const mocks = vi.hoisted(() => ({
@@ -33,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   showMessageBox: vi.fn(),
   showOpenDialog: vi.fn(),
   removeSavedAiKeys: vi.fn(),
+  requireSecureStorage: vi.fn(),
 }));
 
 vi.mock("electron", () => {
@@ -118,6 +120,9 @@ vi.mock("electron-store", () => ({
     clear() {
       this.data.clear();
     }
+    get store() {
+      return Object.fromEntries(this.data);
+    }
   },
 }));
 vi.mock("../../main/helpers", () => ({
@@ -166,6 +171,14 @@ vi.mock("../../main/utils/storage", () => ({
 vi.mock("../../main/utils/secret-box", () => ({
   encryptSecret: (text: string) => `enc:${text}`,
   decryptSecret: (text: string) => text.slice(4),
+  isLegacySecret: (text: unknown) => String(text).startsWith("aes:"),
+  decryptLegacySecret: (text: string) => text.slice(4),
+  isSecureStorageAvailable: () => true,
+  requireSecureStorage: mocks.requireSecureStorage,
+}));
+vi.mock("../../main/utils/log-redaction", () => ({
+  keepCredentialsOutOfLogs: vi.fn(),
+  cleanLogFiles: vi.fn(),
 }));
 vi.mock("../../main/services/github", () => ({
   githubService: {
@@ -213,7 +226,9 @@ vi.mock("../../main/services/connectors", async (importOriginal) => ({
 vi.mock("../../main/services/updater", () => ({ updaterService: {} }));
 vi.mock("../../main/services/zoho", () => ({
   zohoService: {
-    isConfigured: true,
+    get isConfigured() {
+      return app.zohoConfigured;
+    },
     getAuthUrl: () => "https://accounts.zoho.com/oauth/v2/auth",
   },
 }));
@@ -309,7 +324,10 @@ describe("main process startup without a server", () => {
 
   describe("with an account server set", () => {
     const user = { id: "acc-1", name: "Sam", email: "s@x.test" };
-    const keepSession = (verified: boolean) =>
+    const keepSession = (
+      verified: boolean,
+      expiresAt = "2099-01-01T00:00:00Z"
+    ) =>
       app.stores.set(
         "snapflow-account",
         new Map([
@@ -320,7 +338,7 @@ describe("main process startup without a server", () => {
               projectId: "p1",
               session: {
                 token: "tok",
-                expiresAt: "2099-01-01T00:00:00Z",
+                expiresAt,
                 user: { ...user, verified },
               },
             })}`,
@@ -373,12 +391,65 @@ describe("main process startup without a server", () => {
       expect(initialRoute()).toBe("/sign-in");
     });
 
+    const keepTrackerSignIns = () =>
+      app.stores.set(
+        "snapflow-tracker-secrets",
+        new Map([
+          ["github-1", 'enc:{"accessToken":"fake-token"}'],
+          ["app:zoho", 'enc:{"clientId":"c","clientSecret":"fake-secret"}'],
+        ])
+      );
+    const trackerSignIns = () =>
+      app.stores.get("snapflow-tracker-secrets")!.size;
+    const answer = (status: number, type: string) =>
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => Response.json({ type }, { status }))
+      );
+
+    it("deletes tracker sign-ins with a session found expired", async () => {
+      keepSession(true, "2000-01-01T00:00:00Z");
+      keepTrackerSignIns();
+      await start();
+
+      expect(initialRoute()).toBe("/sign-in");
+      expect(trackerSignIns()).toBe(0);
+    });
+
+    it("deletes tracker sign-ins when the server ended the session", async () => {
+      keepSession(true);
+      keepTrackerSignIns();
+      answer(401, "user_session_not_found");
+      await start();
+
+      expect((await invoke("account:get")).data.status).toBe("signed-out");
+      expect(trackerSignIns()).toBe(0);
+    });
+
+    it.each([
+      ["offline", () => {}],
+      ["a server error", () => answer(500, "general_unknown")],
+    ])("keeps tracker sign-ins when the check meets %s", async (_, arrange) => {
+      keepSession(true);
+      keepTrackerSignIns();
+      arrange();
+      await start();
+
+      expect((await invoke("account:get")).data.status).toBe("signed-in");
+      expect(trackerSignIns()).toBe(2);
+    });
+
     it("signs out without touching the local profile or snaps", async () => {
       keepSession(true);
       app.snaps = [{ id: "SF-1", userId: "u", workspaceId: "ws-a" }];
       await start();
       const before = (await invoke("user:get")).data;
       const snaps = JSON.stringify(app.snaps);
+      await invoke("connector:set-zoho-app", {
+        clientId: "client",
+        clientSecret: "fake-secret",
+      });
+      await invoke("connector:github-use-token", { token: "fake-token" });
 
       expect(await invoke("account:sign-out")).toMatchObject({
         success: true,
@@ -388,7 +459,68 @@ describe("main process startup without a server", () => {
       expect((await invoke("user:get")).data).toEqual(before);
       expect(JSON.stringify(app.snaps)).toBe(snaps);
       expect(app.stores.get("snapflow-account")!.size).toBe(0);
+      expect(app.stores.get("snapflow-tracker-secrets")!.size).toBe(0);
+      expect(await invoke("connector:get-github-user")).toMatchObject({
+        success: false,
+      });
     });
+  });
+
+  it("re-encrypts credentials an earlier version stored weakly", async () => {
+    app.stores.set(
+      "snapflow-tracker-secrets",
+      new Map([["github-1", 'aes:{"accessToken":"fake"}']])
+    );
+
+    await start();
+
+    expect(app.stores.get("snapflow-tracker-secrets")!.get("github-1")).toBe(
+      'enc:{"accessToken":"fake"}'
+    );
+  });
+
+  it("does not start a tracker sign-in without secure storage", async () => {
+    await start();
+    mocks.requireSecureStorage.mockImplementation(() => {
+      throw new Error("no secure storage");
+    });
+
+    for (const channel of [
+      "connector:github-signin",
+      "connector:github-use-token",
+      "connector:zoho-signin",
+    ]) {
+      expect(await invoke(channel, { token: "fake-token" })).toEqual({
+        success: false,
+        error: "no secure storage",
+      });
+    }
+    expect(mocks.openExternal).not.toHaveBeenCalled();
+    mocks.requireSecureStorage.mockReset();
+  });
+
+  it("does not blame Zoho app details it cannot read", async () => {
+    await start();
+    app.zohoConfigured = false;
+    mocks.requireSecureStorage.mockImplementation(() => {
+      throw new Error("no secure storage");
+    });
+
+    try {
+      for (const channel of ["connector:zoho-signin", "connector:add"]) {
+        expect(await invoke(channel, { type: "zoho" })).toEqual({
+          success: false,
+          error: "no secure storage",
+        });
+      }
+      mocks.requireSecureStorage.mockReset();
+      expect((await invoke("connector:zoho-signin")).error).toContain(
+        "client ID and secret"
+      );
+    } finally {
+      app.zohoConfigured = true;
+      mocks.requireSecureStorage.mockReset();
+    }
   });
 
   it("goes Home after onboarding, and on later launches", async () => {

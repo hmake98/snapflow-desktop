@@ -23,6 +23,7 @@ export interface KeyValue {
   get(key: string): unknown;
   set(key: string, value: unknown): void;
   delete(key: string): void;
+  keys(): string[];
 }
 
 const copy = <T>(value: T): T =>
@@ -33,6 +34,18 @@ export function mapKeyValue(map = new Map<string, unknown>()): KeyValue {
     get: (key) => copy(map.get(key)),
     set: (key, value) => void map.set(key, copy(value)),
     delete: (key) => void map.delete(key),
+    keys: () => Array.from(map.keys()),
+  };
+}
+
+/** An electron-store file in the app's data folder. */
+export function openKeyValue(name: string): KeyValue {
+  const store = new Store<Record<string, unknown>>({ name });
+  return {
+    get: (key) => store.get(key),
+    set: (key, value) => store.set(key, value),
+    delete: (key) => store.delete(key),
+    keys: () => Object.keys(store.store),
   };
 }
 
@@ -132,16 +145,12 @@ let secretKv: KeyValue | null = null;
 
 /** The stores this computer uses, opened on first use. */
 export function localStores(): DataStores {
-  stores ??= createLocalStores(
-    new Store({ name: "snapflow-local-data" }) as unknown as KeyValue
-  );
+  stores ??= createLocalStores(openKeyValue("snapflow-local-data"));
   return stores;
 }
 
 /** Encrypted per-connector tokens and the user's own tracker app details. */
 export function localSecretKeyValue(): KeyValue {
-  secretKv ??= new Store({
-    name: "snapflow-tracker-secrets",
-  }) as unknown as KeyValue;
+  secretKv ??= openKeyValue("snapflow-tracker-secrets");
   return secretKv;
 }

@@ -117,7 +117,7 @@ The [Build and Release](.github/workflows/release.yml) workflow, started by hand
 | GitHub        | **Sign in with GitHub** (enter the code shown on GitHub's page), or **Use a token** with a personal access token that can write the repository's issues and contents                         |
 | Zoho Projects | Create a server-based client in the Zoho API console with redirect URI `http://localhost:3000/auth/zoho/callback`, enter its client ID and secret in **Settings → Connectors**, then sign in |
 
-Tokens and the Zoho app details are stored encrypted on your computer. Zoho sign-in receives its callback on port **3000**, so it must be free while you connect.
+Tokens and the Zoho app details are stored encrypted on your computer with the system's secure storage (Keychain, Windows DPAPI or a Linux keyring). Without it, SnapFlow does not save sign-ins. They are deleted when you sign out of your account, or when your session is ended by the server or has expired. Zoho sign-in receives its callback on port **3000**, so it must be free while you connect.
 
 ## Capture and edit
 

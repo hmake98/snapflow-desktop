@@ -62,3 +62,8 @@ export function connectorSecrets(): ConnectorSecretStore {
   secrets ??= new LocalConnectorSecrets(localSecretKeyValue());
   return secrets;
 }
+
+/** Forget every tracker token and the Zoho app details on this computer. */
+export function clearTrackerCredentials(kv = localSecretKeyValue()): void {
+  for (const key of kv.keys()) kv.delete(key);
+}

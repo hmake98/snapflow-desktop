@@ -9,6 +9,7 @@ import {
   mapKeyValue,
   type KeyValue,
 } from "../../../main/data/local-stores";
+import { clearTrackerCredentials } from "../../../main/data/tracker-apps";
 import type { Connector } from "../../../renderer/types";
 
 const http = vi.hoisted(() => ({
@@ -28,6 +29,14 @@ const zoho = vi.hoisted(() => ({
   attachFile: vi.fn(),
 }));
 
+const secureStorage = vi.hoisted(() => ({ available: true }));
+
+vi.mock("../../../main/utils/secret-box", () => ({
+  encryptSecret: vi.fn(),
+  decryptSecret: vi.fn(),
+  isSecureStorageAvailable: () => secureStorage.available,
+  SECURE_STORAGE_UNAVAILABLE: "secure storage unavailable",
+}));
 vi.mock("axios", () => ({ default: http }));
 vi.mock("../../../main/services/zoho", () => ({ zohoService: zoho }));
 vi.mock("../../../main/utils/storage", () => ({
@@ -433,6 +442,164 @@ describe("connectors kept on this computer", () => {
 
     expect(await service.getConnectorById(added.id)).toBeNull();
     expect(secretKv.get(added.id)).toBeUndefined();
+  });
+
+  describe("when Zoho issues a new access token", () => {
+    const zohoAccount = {
+      name: "Zoho",
+      type: "zoho" as const,
+      enabled: true,
+      config: {
+        portalId: "p",
+        projectId: "j",
+        accessToken: "fake-old",
+        refreshToken: "fake-refresh",
+      },
+    };
+
+    beforeEach(() =>
+      zoho.deleteBug.mockRejectedValueOnce(
+        new Error("expired", { cause: { response: { status: 401 } } })
+      )
+    );
+
+    it("saves it encrypted", async () => {
+      const secretKv = mapKeyValue();
+      const service = localService(secretKv);
+      const added = await service.addConnector("me", "ws", zohoAccount);
+      zoho.refreshAccessToken.mockResolvedValue("fake-fresh");
+
+      await service.deleteZohoBug(added, "9");
+
+      expect(secretKv.get(added.id)).toMatch(/^enc:.*fake-fresh/);
+    });
+
+    it("does not save it after the user signed out", async () => {
+      const secretKv = mapKeyValue();
+      const service = localService(secretKv);
+      const added = await service.addConnector("me", "ws", zohoAccount);
+      zoho.refreshAccessToken.mockImplementation(async () => {
+        clearTrackerCredentials(secretKv);
+        return "fake-fresh";
+      });
+
+      await service.deleteZohoBug(added, "9");
+
+      expect(secretKv.keys()).toEqual([]);
+    });
+  });
+
+  it("asks to sign in again once its tokens are gone, and keeps its ID", async () => {
+    const secretKv = mapKeyValue();
+    const service = localService(secretKv);
+    const added = await service.addConnector("me", "ws", github);
+    clearTrackerCredentials(secretKv);
+
+    const signedOut = (await service.getConnectorById(added.id))!;
+    expect(withoutSecrets(signedOut).needsSignIn).toBe(true);
+    await expect(service.closeGitHubIssue(signedOut, 1)).rejects.toThrow(
+      "Sign in to GitHub again"
+    );
+    secureStorage.available = false;
+    await expect(service.closeGitHubIssue(signedOut, 1)).rejects.toThrow(
+      "secure storage unavailable"
+    );
+    secureStorage.available = true;
+    await expect(
+      service.addConnector("me", "ws", {
+        ...github,
+        config: { owner: "acme", repo: "other", accessToken: "fake-new" },
+      })
+    ).rejects.toThrow("Choose the same repository");
+
+    const restored = await service.addConnector("me", "ws", github);
+    expect(restored.id).toBe(added.id);
+    expect(withoutSecrets(restored).needsSignIn).toBe(false);
+  });
+
+  it("asks for the same Zoho project while its connector is signed out", async () => {
+    const secretKv = mapKeyValue();
+    const service = localService(secretKv);
+    await service.addConnector("me", "ws", { ...zohoConnector, name: "Zoho" });
+    clearTrackerCredentials(secretKv);
+
+    await expect(
+      service.addConnector("me", "ws", {
+        ...zohoConnector,
+        config: { portalId: "p", projectId: "k", accessToken: "fake-new" },
+      })
+    ).rejects.toThrow("Choose the same project");
+  });
+
+  describe("with a disabled connector signed out", () => {
+    const otherRepo = {
+      ...github,
+      name: "Other",
+      config: { owner: "acme", repo: "other", accessToken: "fake-new" },
+    };
+
+    async function disabledAndSignedOut() {
+      const secretKv = mapKeyValue();
+      const service = localService(secretKv);
+      const added = await service.addConnector("me", "ws", {
+        ...github,
+        name: "First",
+      });
+      await service.updateConnector(added.id, { enabled: false });
+      return { secretKv, service, added };
+    }
+
+    it("restores it even when a newer one is signed out too", async () => {
+      const { secretKv, service, added } = await disabledAndSignedOut();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await service.addConnector("me", "ws", otherRepo);
+      clearTrackerCredentials(secretKv);
+
+      const restored = await service.addConnector("me", "ws", github);
+
+      expect(restored.id).toBe(added.id);
+      expect(withoutSecrets(restored).needsSignIn).toBe(false);
+    });
+
+    it.each([
+      ["GitHub repository", github, otherRepo],
+      [
+        "Zoho project",
+        { ...zohoConnector, name: "First" },
+        {
+          ...zohoConnector,
+          name: "Other",
+          config: { portalId: "p", projectId: "k", accessToken: "fake-new" },
+        },
+      ],
+    ])(
+      "restores a disabled %s beside a signed-in one",
+      async (_, first, second) => {
+        const secretKv = mapKeyValue();
+        const service = localService(secretKv);
+        const added = await service.addConnector("me", "ws", {
+          ...first,
+          name: "First",
+        });
+        await service.updateConnector(added.id, { enabled: false });
+        clearTrackerCredentials(secretKv);
+        await service.addConnector("me", "ws", second);
+
+        const restored = await service.addConnector("me", "ws", first);
+
+        expect(restored.id).toBe(added.id);
+        expect(withoutSecrets(restored).needsSignIn).toBe(false);
+      }
+    );
+
+    it("lets a different repository be added", async () => {
+      const { secretKv, service, added } = await disabledAndSignedOut();
+      clearTrackerCredentials(secretKv);
+
+      const other = await service.addConnector("me", "ws", otherRepo);
+
+      expect(other.id).not.toBe(added.id);
+    });
   });
 });
 

@@ -6,6 +6,7 @@ import { SplashScreen } from "../components/ui/SplashScreen";
 import { ToastHost } from "../components/ui/Toast";
 import { useStore, watchAccount } from "../store/useStore";
 import { useNetworkStatus } from "../hooks/useNetworkStatus";
+import { refreshFeatureFlags } from "../hooks/useFeatureFlags";
 import { activateWorkspace } from "../utils/active-workspace";
 import { needsSignIn } from "../utils/account";
 
@@ -57,7 +58,11 @@ function MyApp({ Component, pageProps }: AppProps) {
 
   useEffect(() => {
     if (isOverlay) return;
-    return window.api.onAccountChanged(setAccount);
+    return window.api.onAccountChanged((next) => {
+      setAccount(next);
+      // Signing out deletes the Zoho app details the flags report on
+      refreshFeatureFlags();
+    });
   }, [isOverlay]);
 
   // Whatever page is asked for, sign-in comes first

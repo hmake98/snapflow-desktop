@@ -7,6 +7,10 @@ import log from "electron-log";
 import { customAlphabet } from "nanoid";
 import { localStores } from "../data/local-stores";
 import { connectorSecrets } from "../data/tracker-apps";
+import {
+  isSecureStorageAvailable,
+  SECURE_STORAGE_UNAVAILABLE,
+} from "../utils/secret-box";
 import type {
   ConnectorSecrets,
   ConnectorSecretStore,
@@ -123,7 +127,23 @@ function splitSecrets(config: Connector["config"]): {
 
 /** What the screens see: the connector without its tokens. */
 export function withoutSecrets(connector: Connector): Connector {
-  return { ...connector, config: splitSecrets(connector.config).config };
+  const { config, secrets } = splitSecrets(connector.config);
+  return { ...connector, config, needsSignIn: !secrets.accessToken };
+}
+
+function requireToken(connector: Connector): void {
+  if (connector.config.accessToken) return;
+  if (!isSecureStorageAvailable()) throw new Error(SECURE_STORAGE_UNAVAILABLE);
+  const name = connector.type === "github" ? "GitHub" : "Zoho";
+  throw new Error(`Sign in to ${name} again in Settings → Connectors.`);
+}
+
+function sameTarget(a: Connector["config"], b: Connector["config"]): boolean {
+  const target = (config: Connector["config"]) =>
+    "repo" in config
+      ? [config.owner, config.repo]
+      : [config.portalId, config.projectId];
+  return target(a).join("/") === target(b).join("/");
 }
 
 export class ConnectorService {
@@ -208,6 +228,22 @@ export class ConnectorService {
       "id" | "workspaceId" | "createdBy" | "createdAt" | "updatedAt"
     >
   ): Promise<Connector> {
+    const signedOut = (await this.getConnectors(workspaceId)).filter(
+      (c) => c.type === connector.type && !c.config.accessToken
+    );
+    const match = signedOut.find((c) => sameTarget(c.config, connector.config));
+    if (match) {
+      // Keeps the ID, which links snaps to their tracker records.
+      return this.updateConnector(match.id, { config: connector.config });
+    }
+    const waiting = signedOut.find((c) => c.enabled);
+    if (waiting) {
+      const target = connector.type === "github" ? "repository" : "project";
+      throw new Error(
+        `Choose the same ${target} as "${waiting.name}", or remove that connector first.`
+      );
+    }
+
     if (!(await this.canAddConnector(workspaceId, connector.type))) {
       throw new Error(
         `Only 1 ${connector.type} connector allowed per workspace`
@@ -597,7 +633,8 @@ export class ConnectorService {
       accessToken: string;
     };
 
-    if (!config.accessToken || !config.owner || !config.repo) {
+    requireToken(connector);
+    if (!config.owner || !config.repo) {
       throw new Error("GitHub connector not properly configured");
     }
 
@@ -784,7 +821,12 @@ export class ConnectorService {
 
       // Update the connector with the new token
       try {
-        await this.updateConnector(connector.id, { config: connector.config });
+        // Signing out meanwhile deleted the tokens; do not bring them back.
+        if (this.secrets().get(connector.id).refreshToken) {
+          await this.updateConnector(connector.id, {
+            config: connector.config,
+          });
+        }
       } catch (saveError) {
         log.warn("[Zoho] Could not save refreshed access token:", saveError);
       }
@@ -983,7 +1025,8 @@ export class ConnectorService {
   > {
     const config = connector.config as ZohoConnectorConfig;
 
-    if (!config.accessToken || !config.portalId || !config.projectId) {
+    requireToken(connector);
+    if (!config.portalId || !config.projectId) {
       throw new Error("Zoho connector not properly configured");
     }
 
@@ -1085,6 +1128,7 @@ export class ConnectorService {
       try {
         const connector = await this.getConnectorById(link.connectorId || "");
         if (!connector || !connector.enabled) continue;
+        requireToken(connector);
 
         let update: TrackerUpdate;
         if (link.platform === "github") {
@@ -1169,7 +1213,8 @@ export class ConnectorService {
       accessToken: string;
     };
 
-    if (!config.accessToken || !config.owner || !config.repo) {
+    requireToken(connector);
+    if (!config.owner || !config.repo) {
       throw new Error("GitHub connector not properly configured");
     }
 
@@ -1203,7 +1248,8 @@ export class ConnectorService {
   async deleteZohoBug(connector: Connector, bugId: string): Promise<void> {
     const config = connector.config as ZohoConnectorConfig;
 
-    if (!config.accessToken || !config.portalId || !config.projectId) {
+    requireToken(connector);
+    if (!config.portalId || !config.projectId) {
       throw new Error("Zoho connector not properly configured");
     }
 

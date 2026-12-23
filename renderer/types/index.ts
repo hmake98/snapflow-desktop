@@ -159,6 +159,8 @@ export interface Connector {
   type: "github" | "zoho";
   enabled: boolean;
   config: GitHubConnectorConfig | ZohoConnectorConfig;
+  /** Set for screens: this computer holds no token for the tracker. */
+  needsSignIn?: boolean;
   lastSyncAt?: string;
   createdAt?: string;
   updatedAt?: string;

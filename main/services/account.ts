@@ -40,6 +40,8 @@ export interface AccountHost {
   /** Something the user started in the browser went wrong. */
   failed(message: string): void;
   showWindow(): void;
+  /** Delete the tracker sign-ins kept on this computer. */
+  forgetTrackers(): void;
 }
 
 const RESET_LINK_TTL_MS = 60 * 60 * 1000;
@@ -119,7 +121,7 @@ export class AccountService {
     const stored = this.sessions.get(config);
     if (!stored) return;
     if (Date.parse(stored.expiresAt) <= this.now()) {
-      this.sessions.clear();
+      this.forget();
       return;
     }
     this.session = stored;
@@ -189,6 +191,7 @@ export class AccountService {
   }
 
   private forget(): AccountState {
+    this.host?.forgetTrackers();
     this.session = null;
     this.recovery = null;
     this.states.drop("github");
@@ -220,6 +223,7 @@ export class AccountService {
     const email = checkEmail(input.email);
     checkPassword(input.password);
     const server = this.server;
+    this.sessions.requireStorage();
     await this.listening;
     await server.signUp({
       userId: randomUUID(),
@@ -234,12 +238,15 @@ export class AccountService {
   async signIn(email: string, password: string): Promise<AccountState> {
     const address = checkEmail(email);
     if (!password) throw new Error("Enter your password.");
-    return this.begin(await this.server.createEmailSession(address, password));
+    const server = this.server;
+    this.sessions.requireStorage();
+    return this.begin(await server.createEmailSession(address, password));
   }
 
   /** Continues in the browser and comes back through `handleCallback`. */
   async startGitHubSignIn(): Promise<void> {
     const server = this.server;
+    this.sessions.requireStorage();
     await this.listening;
     await this.openLink(
       server.gitHubSignInUrl(callbackUrl("github"), this.states.issue("github"))
@@ -332,7 +339,8 @@ export class AccountService {
 
   /**
    * Sign out on this computer first, so it works offline, then end the
-   * session on the server. The local profile and its snaps are untouched.
+   * session on the server. Tracker sign-ins are deleted too; the local
+   * profile, its snaps and the connectors themselves are untouched.
    */
   async signOut(): Promise<AccountState> {
     const token = this.session?.token;

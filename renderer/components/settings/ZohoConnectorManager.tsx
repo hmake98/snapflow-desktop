@@ -267,6 +267,11 @@ export function ZohoConnectorManager() {
     }
   };
 
+  const offerSignIn =
+    connectors.some((c) => c.enabled && c.needsSignIn) ||
+    !connectors.some((c) => !c.needsSignIn);
+  const signedOut = offerSignIn && connectors.length > 0;
+
   if (loading) {
     return (
       <div className="animate-pulse space-y-2">
@@ -344,16 +349,26 @@ export function ZohoConnectorManager() {
             <div className="flex items-center gap-3 flex-shrink-0">
               <span
                 className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border font-medium ${
-                  connector.enabled
+                  connector.enabled && !connector.needsSignIn
                     ? "bg-green-500/15 text-green-400 border-green-500/30"
                     : "bg-gray-500/15 text-gray-400 border-gray-500/30"
                 }`}
               >
                 <span
-                  className={`w-1.5 h-1.5 rounded-full ${connector.enabled ? "bg-green-400" : "bg-gray-400"}`}
+                  className={`w-1.5 h-1.5 rounded-full ${connector.enabled && !connector.needsSignIn ? "bg-green-400" : "bg-gray-400"}`}
                 />
-                {connector.enabled ? "Active" : "Disabled"}
+                {connector.needsSignIn
+                  ? "Signed out"
+                  : connector.enabled
+                    ? "Active"
+                    : "Disabled"}
               </span>
+
+              {connector.needsSignIn && !pendingAuth && (
+                <Button onClick={handleStartOAuth} variant="ghost" size="xs">
+                  Reconnect
+                </Button>
+              )}
 
               <label className="relative inline-flex items-center cursor-pointer">
                 <input
@@ -410,7 +425,7 @@ export function ZohoConnectorManager() {
       ))}
 
       {/* Already connected notice */}
-      {!pendingAuth && connectors.length > 0 && (
+      {!pendingAuth && !offerSignIn && (
         <p className="text-xs text-gray-500 px-1">
           One Zoho connector per workspace. Delete the existing one to connect a
           different project.
@@ -427,17 +442,21 @@ export function ZohoConnectorManager() {
         </div>
       )}
 
-      {/* Connect CTA — shown when no connectors */}
-      {!pendingAuth && connectors.length === 0 && (
+      {/* Connect CTA — an enabled connector is signed out, or none is signed in */}
+      {!pendingAuth && offerSignIn && (
         <div className="border border-dashed border-gray-700/60 rounded-xl p-5 flex items-center justify-between gap-4 hover:border-gray-700 transition-all">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 bg-orange-600/10 border border-orange-500/20 rounded-lg flex items-center justify-center flex-shrink-0">
               <ZohoIcon className="w-4 h-4 text-orange-400" />
             </div>
             <div>
-              <p className="text-sm font-medium text-gray-300">Not connected</p>
+              <p className="text-sm font-medium text-gray-300">
+                {signedOut ? "Signed out" : "Not connected"}
+              </p>
               <p className="text-xs text-gray-500 mt-0.5">
-                Sign in with Zoho to sync issues to a project
+                {signedOut
+                  ? "Sign in again and choose the same project"
+                  : "Sign in with Zoho to sync issues to a project"}
               </p>
             </div>
           </div>

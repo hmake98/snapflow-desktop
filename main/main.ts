@@ -27,7 +27,12 @@ import { githubService } from "./services/github";
 import { profileService } from "./services/profile";
 import { accountService } from "./services/account";
 import { registerAccountIpc } from "./account-ipc";
-import { trackerApps } from "./data/tracker-apps";
+import { clearTrackerCredentials, trackerApps } from "./data/tracker-apps";
+import { localAccountKeyValue } from "./data/account-session";
+import { localSecretKeyValue } from "./data/local-stores";
+import { upgradeStoredCredentials } from "./data/upgrade-credentials";
+import { requireSecureStorage } from "./utils/secret-box";
+import { cleanLogFiles, keepCredentialsOutOfLogs } from "./utils/log-redaction";
 import { removeSavedAiKeys } from "./data/remove-ai-keys";
 import { clipboardService } from "./services/clipboard";
 import { captureContextService } from "./services/capture-context";
@@ -63,6 +68,8 @@ const {
   screen,
   systemPreferences,
 } = electron;
+
+keepCredentialsOutOfLogs();
 
 // Catch any genuinely unhandled promise rejections so they don't crash the app.
 process.on("unhandledRejection", (reason: unknown) => {
@@ -170,6 +177,12 @@ async function startRoute(): Promise<string> {
 
 const ZOHO_UNAVAILABLE =
   "Add your Zoho app's client ID and secret in Settings → Connectors first.";
+
+function requireZohoApp(): void {
+  // Without secure storage, saved app details cannot be read either.
+  requireSecureStorage();
+  if (!zohoService.isConfigured) throw new Error(ZOHO_UNAVAILABLE);
+}
 
 if (isProd) {
   serve({ directory: "app" });
@@ -1118,6 +1131,15 @@ if (app && app.requestSingleInstanceLock) {
       });
 
       removeSavedAiKeys(app.getPath("userData"));
+      cleanLogFiles();
+      try {
+        upgradeStoredCredentials([
+          localAccountKeyValue(),
+          localSecretKeyValue(),
+        ]);
+      } catch (err) {
+        log.error("[App] Could not check the stored credentials:", err);
+      }
 
       // Runs before anything can read saved sessions
       await issueService.removeRecordedText().catch((err) => {
@@ -1129,15 +1151,17 @@ if (app && app.requestSingleInstanceLock) {
       await profileService.initialize().catch((err) => {
         log.error("[App] Could not load the local profile:", err);
       });
+      // The renderer calls IPC as soon as it loads, so register handlers
+      // before any window exists.
+      setupIPCHandlers();
+
+      // After the handlers: a session dropped here deletes the tracker
+      // sign-ins through what registering them attached.
       try {
         accountService.start();
       } catch (err) {
         log.error("[App] Could not restore the account session:", err);
       }
-
-      // The renderer calls IPC as soon as it loads, so register handlers
-      // before any window exists.
-      setupIPCHandlers();
 
       await storageManager.ensureDirectories();
 
@@ -1281,6 +1305,13 @@ function setupIPCHandlers() {
     },
     show: () => void showMainWindow(),
     ensureListening: () => oauthCallbackServer.ensureListening(),
+    forgetTrackers: () => {
+      clearTrackerCredentials();
+      githubSignInAttempt++;
+      oauthStates.drop("zoho");
+      pendingGitHubTokens = null;
+      pendingZohoTokens = null;
+    },
   });
 
   // Profile handlers — the local person using SnapFlow.
@@ -2000,9 +2031,7 @@ function setupIPCHandlers() {
     "connector:add",
     async (_event, { workspaceId, ...connector }) => {
       try {
-        if (connector.type === "zoho" && !zohoService.isConfigured) {
-          throw new Error(ZOHO_UNAVAILABLE);
-        }
+        if (connector.type === "zoho") requireZohoApp();
         // Tokens come from the sign-in that main holds, never the renderer.
         const tokens =
           connector.type === "github"
@@ -2094,7 +2123,7 @@ function setupIPCHandlers() {
     "sync:issue-zoho",
     async (_event, { issueId, connectorId }) => {
       try {
-        if (!zohoService.isConfigured) throw new Error(ZOHO_UNAVAILABLE);
+        requireZohoApp();
         const issue = issueService.getIssueById(issueId);
         if (!issue) {
           throw new Error("Issue not found");
@@ -2335,7 +2364,7 @@ function setupIPCHandlers() {
   // Zoho OAuth Sign In
   ipcMain.handle("connector:zoho-signin", async () => {
     try {
-      if (!zohoService.isConfigured) throw new Error(ZOHO_UNAVAILABLE);
+      requireZohoApp();
       await oauthCallbackServer.ensureListening();
       const url = zohoService.getAuthUrl(oauthStates.issue("zoho"));
       await shell.openExternal(url);
@@ -2425,6 +2454,7 @@ function setupIPCHandlers() {
   // on GitHub; "github-oauth-success" follows once they approve it.
   ipcMain.handle("connector:github-signin", async () => {
     try {
+      requireSecureStorage();
       const attempt = ++githubSignInAttempt;
       const code = await githubService.startDeviceFlow();
       await openWebLink(code.verificationUri);
@@ -2457,6 +2487,7 @@ function setupIPCHandlers() {
     try {
       const accessToken = typeof token === "string" ? token.trim() : "";
       if (!accessToken) throw new Error("Paste a GitHub token first");
+      requireSecureStorage();
       const user = await githubService.getCurrentUser(accessToken);
       githubSignInAttempt++;
       pendingGitHubTokens = { accessToken };

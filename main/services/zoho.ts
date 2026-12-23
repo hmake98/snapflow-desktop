@@ -217,15 +217,10 @@ export class ZohoService {
 
       if (error.response) {
         log.error("[Zoho] Response status:", error.response.status);
-        log.error(
-          "[Zoho] Response headers:",
-          JSON.stringify(error.response.headers)
-        );
         log.error("[Zoho] Response data:", JSON.stringify(error.response.data));
         log.error("[Zoho] Response data type:", typeof error.response.data);
       } else if (error.request) {
         log.error("[Zoho] Request made but no response received");
-        log.error("[Zoho] Request:", error.request);
       } else {
         log.error("[Zoho] Error before request:", error.message);
       }

@@ -3,6 +3,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import MyApp from "../../../renderer/pages/_app";
+import { useFeatureFlags } from "../../../renderer/hooks/useFeatureFlags";
 import { useStore } from "../../../renderer/store/useStore";
 
 const router = vi.hoisted(() => ({
@@ -16,10 +17,12 @@ vi.mock("next/router", () => ({ useRouter: () => router }));
 
 const getOnboardingStatus = vi.fn();
 const getAccount = vi.fn();
+const getFeatureFlags = vi.fn();
 let accountChanged: (account: unknown) => void = () => {};
 const api: Record<string, unknown> = {
   getOnboardingStatus,
   getAccount,
+  getFeatureFlags,
   onAccountChanged: (callback: typeof accountChanged) => {
     accountChanged = callback;
     return () => {};
@@ -135,6 +138,23 @@ describe("sign-in comes first", () => {
     await render();
 
     expect(router.push.mock.calls).toEqual([["/home"]]);
+  });
+
+  it("asks main for the feature flags again when the account changes", async () => {
+    const signedIn = { status: "signed-in" };
+    getAccount.mockResolvedValue({ success: true, data: signedIn });
+    getFeatureFlags.mockResolvedValue({ zoho: true });
+    const Flags = () => <p>Zoho set up: {String(useFeatureFlags().zoho)}</p>;
+    await act(async () =>
+      root.render(<MyApp {...({ Component: Flags, pageProps: {} } as any)} />)
+    );
+    expect(text()).toContain("Zoho set up: true");
+
+    getFeatureFlags.mockResolvedValue({ zoho: false });
+    await act(async () => accountChanged({ status: "signed-out" }));
+    await act(async () => accountChanged(signedIn));
+
+    expect(text()).toContain("Zoho set up: false");
   });
 
   it("leaves the page when the user signs out", async () => {

@@ -143,6 +143,7 @@ const host = {
   changed: vi.fn(),
   failed: vi.fn(),
   showWindow: vi.fn(),
+  forgetTrackers: vi.fn(),
 } satisfies AccountHost;
 
 /** A launch of the app, reading what the last one kept. */
@@ -192,6 +193,41 @@ describe("without an account server", () => {
     expect((await off.handleCallback("github", new URLSearchParams())).ok).toBe(
       false
     );
+  });
+});
+
+describe("without secure storage", () => {
+  it("says so before contacting the server, and keeps nothing", async () => {
+    server.addUser();
+    const locked = new AccountService(
+      () => config,
+      () => server,
+      new AccountSessionStore(
+        () => kv,
+        () => {
+          throw new Error("no secure storage");
+        }
+      ),
+      { linkAccount },
+      openLink
+    );
+
+    for (const attempt of [
+      () => locked.signIn("sam@x.test", "correct horse"),
+      () => locked.startGitHubSignIn(),
+      () =>
+        locked.signUp({
+          name: "Ada",
+          email: "ada@x.test",
+          password: "long enough",
+        }),
+    ]) {
+      await expect(attempt()).rejects.toThrow("no secure storage");
+    }
+    expect(server.tokens.size).toBe(0);
+    expect(server.users.size).toBe(1);
+    expect(openLink).not.toHaveBeenCalled();
+    expect(kv.keys()).toEqual([]);
   });
 });
 
@@ -362,6 +398,7 @@ describe("the kept session", () => {
 
     expect(restarted.state().status).toBe("signed-out");
     expect(kv.get("session")).toBeUndefined();
+    expect(host.forgetTrackers).toHaveBeenCalledOnce();
     expect(host.changed).toHaveBeenLastCalledWith(
       expect.objectContaining({ status: "signed-out" })
     );
@@ -377,6 +414,7 @@ describe("the kept session", () => {
     expect((await service.signOut()).status).toBe("signed-out");
 
     expect(kv.get("session")).toBeUndefined();
+    expect(host.forgetTrackers).toHaveBeenCalledOnce();
     expect(server.tokens.size).toBe(0);
     expect(launch().state().status).toBe("signed-out");
   });

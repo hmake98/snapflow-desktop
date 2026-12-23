@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import {
   AccountServerError,
@@ -160,6 +162,32 @@ describe("the Appwrite account server", () => {
       success: "http://localhost:3000/auth/account/github?state=st4te",
       failure: "http://localhost:3000/auth/account/github?state=st4te",
     });
+  });
+});
+
+describe("AccountServerError in the app build", () => {
+  it("is still recognised after compiling with the project's tsconfig", () => {
+    const { config: tsconfig } = ts.parseConfigFileTextToJson(
+      "tsconfig.json",
+      readFileSync("tsconfig.json", "utf8")
+    );
+    const { outputText } = ts.transpileModule(
+      readFileSync("main/data/account-server.ts", "utf8"),
+      {
+        compilerOptions: {
+          ...ts.convertCompilerOptionsFromJson(tsconfig.compilerOptions, ".")
+            .options,
+          module: ts.ModuleKind.CommonJS,
+        },
+      }
+    );
+    const built: { AccountServerError?: typeof AccountServerError } = {};
+    new Function("exports", outputText)(built);
+
+    const error = new built.AccountServerError!(401, "user_unauthorized");
+
+    expect(error).toBeInstanceOf(built.AccountServerError!);
+    expect(error.endsSession).toBe(true);
   });
 });
 
