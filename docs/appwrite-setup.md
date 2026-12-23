@@ -52,7 +52,7 @@ APPWRITE_PROJECT_ID=<PROJECT_ID>
 
 For a build, set them in the environment of `npm run build:pack`. The Build and Release workflow reads the repository variables `SNAPFLOW_APPWRITE_ENDPOINT` and `SNAPFLOW_APPWRITE_PROJECT_ID`.
 
-If either value is missing, or the endpoint does not start with `https://`, there is no sign-in screen.
+If either value is missing, or the endpoint does not start with `https://`, there is no sign-in screen. A build stops if a value does not look like an `https://` endpoint or a project ID.
 
 ## 7. Try it
 

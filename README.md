@@ -50,13 +50,13 @@ A **snap** is one saved capture, either a screenshot or a session. See [CONTEXT.
 
 ## Requirements
 
-| Requirement                                              | Notes                                                                                        |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Node.js                                                  | `^22.22.2`, `^24.15.0`, or `>=26.0.0`. [`.nvmrc`](.nvmrc) selects 24, as in CI.              |
-| npm                                                      | Dependencies are locked in `package-lock.json`.                                              |
-| GitHub OAuth app with device flow                        | Optional, for "Sign in with GitHub". Without it, paste a GitHub token instead.               |
-| [gitleaks](https://github.com/gitleaks/gitleaks)         | For contributing: commits and pushes are refused without it. See [secrets](docs/secrets.md). |
-| [Zoho API console](https://api-console.zoho.com/) client | Optional, for Zoho Projects. Each user registers their own.                                  |
+| Requirement                                              | Notes                                                                           |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Node.js                                                  | `^22.22.2`, `^24.15.0`, or `>=26.0.0`. [`.nvmrc`](.nvmrc) selects 24, as in CI. |
+| npm                                                      | Dependencies are locked in `package-lock.json`.                                 |
+| GitHub OAuth app with device flow                        | Optional, for "Sign in with GitHub". Without it, paste a GitHub token instead.  |
+| [gitleaks](https://github.com/gitleaks/gitleaks)         | For contributing and packaging. See [secrets](docs/secrets.md).                 |
+| [Zoho API console](https://api-console.zoho.com/) client | Optional, for Zoho Projects. Each user registers their own.                     |
 
 On Linux, install the X11 development headers before `npm install`. On Debian or Ubuntu:
 
@@ -223,7 +223,7 @@ npm test
 npm run build
 ```
 
-[CI](.github/workflows/ci.yml) runs lint, format, type and test checks, then builds on all three platforms, for pushes and pull requests to `main` and `develop`. The [Secret Scan](.github/workflows/secret-scan.yml) workflow runs on every push and pull request. These automated checks do not exercise screen capture or tracker connections end to end against live services.
+[CI](.github/workflows/ci.yml) runs lint, format, type and test checks, then builds and packages the app, without installers, on all three platforms, for pushes and pull requests to `main` and `develop`. The [Secret Scan](.github/workflows/secret-scan.yml) workflow runs on every push and pull request. These automated checks do not exercise screen capture or tracker connections end to end against live services.
 
 ### Packaging
 
@@ -231,7 +231,7 @@ npm run build
 npm run build:pack
 ```
 
-Packaging needs no secrets, and none are bundled. Releases are switched off for now.
+Packaging needs no secrets, but it needs [gitleaks](docs/secrets.md#set-up-the-check): the build stops if the packaged app holds a possible secret. Releases are switched off for now.
 
 [`electron-builder.yml`](electron-builder.yml) defines these targets:
 

@@ -20,6 +20,9 @@ asarUnpack:
 
 compression: maximum
 
+# Stops the build if the packaged app holds a possible secret (docs/secrets.md).
+afterPack: scripts/check-packaged.js
+
 # ─── Files ────────────────────────────────────────────────────────────────────
 files:
   - from: .

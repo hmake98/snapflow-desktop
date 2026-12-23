@@ -1,9 +1,13 @@
 #!/bin/sh
-# Checks commits and pushes for secrets. Run by the clone's Git hooks and by CI.
+# Checks commits, pushes and packaged apps for secrets. Run by the clone's Git hooks,
+# by CI and by the packaging step (check-packaged.js).
 #
 #   secret-guard.sh staged                 scan the staged changes
 #   secret-guard.sh push <remote>          check the refs git lists on pre-push stdin
 #   secret-guard.sh range <tip> [<base>]   check <tip> and its commits after <base>
+#   secret-guard.sh packaged <folder> <names>
+#       check a packaged app whose files are numbered in <folder>. Line n of <names>
+#       is the original name of file n.
 set -u
 
 # Scan the original objects, which are what a push sends. The settings give plain
@@ -22,7 +26,13 @@ command -v gitleaks >/dev/null 2>&1 ||
 # The scanner rules sit beside this script, in the repository and in the clone.
 here=$(CDPATH='' cd "$(dirname "$0")" && pwd) || fail "cannot find the scanner rules."
 
-root=$(git rev-parse --show-toplevel) || fail "not inside a git repository."
+if [ "${1:-}" = packaged ]; then
+  root=${2:-}
+  names=${3:-}
+  [ -d "$root" ] && [ -s "$names" ] || fail "packaged needs a folder and a list of names."
+else
+  root=$(git rev-parse --show-toplevel) || fail "not inside a git repository."
+fi
 cd "$root" || fail "cannot open $root."
 
 list=$(mktemp) || fail "cannot create a temporary file."
@@ -34,6 +44,7 @@ scan() {
   shift
   output=$(gitleaks "$@" --config "$here/gitleaks.toml" --no-banner --no-color --redact --verbose --exit-code 2 2>&1)
   status=$?
+  [ -z "${names:-}" ] || output=$(printf '%s\n' "$output" | original_names)
   if [ "$status" -eq 2 ]; then
     printf '%s\n' "$output" >&2
     fail "blocked: gitleaks found a possible secret in $what (listed above, value hidden). Remove it and try again. See docs/secrets.md."
@@ -43,6 +54,15 @@ scan() {
     printf '%s\n' "$output" >&2
     fail "blocked: gitleaks could not finish the scan (see above). See docs/secrets.md."
   fi
+}
+
+# Reads a scan report on numbered files, prints it with their original names.
+original_names() {
+  LC_ALL=C awk -v names="$names" '
+    BEGIN { while ((getline line < names) > 0) name[++count] = line }
+    /^File: / { number = $2; sub(/.*[\/\\]/, "", number); $0 = "File:        " name[number] }
+    /^Fingerprint: / { next }
+    { print }'
 }
 
 # Reads file names, prints the ones that must stay on your machine.
@@ -55,7 +75,7 @@ local_only_files() {
     key_file = name ~ /\.(pem|key|p8|p12|pfx|ppk|jks|keystore|mobileprovision|provisionprofile)$/ ||
       name ~ /^(id_rsa|id_ecdsa|id_ed25519|credentials\.json)$/ ||
       name ~ /^(client_secret|service-account).*\.json$/
-    if (path == "resources/app-bootstrap.json" || path == ".claude/settings.local.json" ||
+    if (name == "app-bootstrap.json" || path == ".claude/settings.local.json" ||
         env_file || key_file)
       print "  " $0
   }'
@@ -67,7 +87,7 @@ refuse_local_only_files() {
   [ -z "$found" ] ||
     fail "blocked: $1 would publish files that must stay on your machine:
 $found
-Remove them from what you are committing or pushing and try again. See docs/secrets.md."
+Remove them and try again. See docs/secrets.md."
 }
 
 # check <label> <tip> [<git log revision arguments that limit the history>]
@@ -148,7 +168,13 @@ case ${1:-} in
       check "$2" "$2"
     fi
     ;;
+  packaged)
+    LC_ALL=C tr '\n' '\0' <"$names" >"$list" || fail "blocked: cannot list the packaged files."
+    refuse_local_only_files "the packaged app"
+    # Allow comments are meant for source files that people review.
+    scan "the packaged app" dir --ignore-gitleaks-allow .
+    ;;
   *)
-    fail "usage: secret-guard.sh staged | push <remote> | range <tip> [<base>]"
+    fail "usage: secret-guard.sh staged | push <remote> | range <tip> [<base>] | packaged <folder> <names>"
     ;;
 esac

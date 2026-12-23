@@ -11,7 +11,7 @@
   "scripts": {
     "dev": "nextron",
     "build": "nextron build --no-pack",
-    "build:pack": "nextron build",
+    "build:pack": "nextron build --publish never",
     "postinstall": "electron-builder install-app-deps",
     "version:patch": "npm version patch --no-git-tag-version",
     "version:minor": "npm version minor --no-git-tag-version",
@@ -50,6 +50,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@electron/asar": "^3.4.1",
     "@eslint/js": "^10.0.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26.6.11",

@@ -8,11 +8,38 @@ runs:
       shell: bash
       env:
         GITLEAKS_VERSION: "8.30.1"
-        GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
       run: |
-        archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-        curl -fsSL -o "$RUNNER_TEMP/$archive" \
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64)
+            platform=linux_x64.tar.gz
+            checksum=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+            ;;
+          macOS-ARM64)
+            platform=darwin_arm64.tar.gz
+            checksum=b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5
+            ;;
+          Windows-X64)
+            platform=windows_x64.zip
+            checksum=d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e
+            ;;
+          *)
+            echo "No pinned gitleaks for $RUNNER_OS $RUNNER_ARCH" >&2
+            exit 1
+            ;;
+        esac
+        archive="gitleaks_${GITLEAKS_VERSION}_${platform}"
+        # Relative names: tar reads a Windows drive letter as a remote host.
+        cd "$RUNNER_TEMP"
+        curl -fsSL -o "$archive" \
           "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$archive"
-        echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check
-        tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+        if [ "$RUNNER_OS" = macOS ]; then
+          echo "$checksum  $archive" | shasum -a 256 -c -
+        else
+          echo "$checksum  $archive" | sha256sum -c -
+        fi
+        case $platform in
+          # Git Bash may lack unzip, and its tar cannot read zip. Windows' own tar can.
+          *.zip) "$SYSTEMROOT/System32/tar.exe" -xf "$archive" gitleaks.exe ;;
+          *) tar -xzf "$archive" gitleaks ;;
+        esac
         echo "$RUNNER_TEMP" >> "$GITHUB_PATH"

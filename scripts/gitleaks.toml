@@ -14,6 +14,19 @@ description = "Groq API key"
 regex = '''\bgsk_[A-Za-z0-9]{40,}'''
 keywords = ["gsk_"]
 
+[[rules]]
+id = "appwrite-api-key"
+description = "Appwrite API key"
+regex = '''\bstandard_[a-f0-9]{256}\b'''
+keywords = ["standard_"]
+
+# Guesses based on variable names misfire on third-party code. The other rules, each
+# for a specific kind of secret, still apply. Folder name set in check-packaged.js.
+[[allowlists]]
+description = "Generic guesses in packaged dependencies"
+targetRules = ["generic-api-key"]
+paths = ['''^packaged-dependencies[/\\]\d+$''']
+
 # These tests feed made-up credentials to the redaction code to check it removes them.
 [[allowlists]]
 description = "Fake credentials in the redaction tests"

@@ -21,7 +21,7 @@ Git ignores env files, the bootstrap file and common key and credential files (s
 | Keys and signing files | `*.pem`, `*.key`, `*.p8`, `*.p12`, `*.pfx`, `*.ppk`, `*.jks`, `*.keystore`, `*.mobileprovision`, `*.provisionprofile` |
 | SSH private keys       | `id_rsa`, `id_ecdsa`, `id_ed25519`                                                                                    |
 | Credential files       | `credentials.json`, `client_secret*.json`, `service-account*.json`                                                    |
-| Local app files        | `.claude/settings.local.json`, `resources/app-bootstrap.json`                                                         |
+| Local app files        | `.claude/settings.local.json` (this path), `app-bootstrap.json`                                                       |
 
 Upper and lower case are treated the same.
 
@@ -53,6 +53,7 @@ Run `npm install` again, on a branch that contains the check, to update the inst
 | Before each push                        | New commits with a possible secret in their changes or messages                       |
 | Before each push                        | Annotated tags with a possible secret in their message                                |
 | Before each push                        | Any pushed branch or tag with a file from the list above, in its files or new commits |
+| When the app is packaged                | A packaged app with a possible secret or a file from the list above                   |
 | On GitHub (every push and pull request) | The same checks as before a push, run by the `Secret Scan` workflow                   |
 
 Commits and pushes are also refused when the installed check cannot run, for example when gitleaks is missing or cannot finish a scan.
@@ -63,6 +64,16 @@ Content scanning covers text. UTF-16 text and other files that Git treats as bin
 
 The local check runs before content leaves your machine, so keep hooks enabled: do not use `--no-verify`. The GitHub check reports on content that has already been uploaded.
 
+## What a build may contain
+
+A build embeds three settings from its environment, all public: `GITHUB_CLIENT_ID`, `APPWRITE_ENDPOINT` and `APPWRITE_PROJECT_ID`. The build stops if one of them does not look like what its name says, for example when a client secret or an API key is used in its place.
+
+`npm run build:pack` then checks the packaged app, including the files inside its archive, before it makes any installer. If the check finds a possible secret or cannot run, the build stops. `gitleaks:allow` comments do not count here. Files that the scanner normally leaves out by name, such as images, fonts and `package-lock.json`, are scanned too.
+
+Two limits remain. In third-party packages (`node_modules`) the scanner looks for known kinds of secret but does not guess from variable names. Executables and compressed files are checked by file name only.
+
+`npm run build` makes no package, so it checks only the three settings. CI also packages the app on every platform and runs the full check.
+
 ## When something is blocked
 
 1. Read the report. The value itself is hidden. For a file it names the file and line. For a commit or tag message it names neither, so check the messages being pushed (`git log`, `git tag -n99`).
@@ -70,4 +81,4 @@ The local check runs before content leaves your machine, so keep hooks enabled: 
 3. If it is already in a local commit, rewrite that commit (`git commit --amend` or an interactive rebase). Deleting it in a later commit is not enough. To fix a tag message, delete the tag and create it again.
 4. If a real value ever leaves your machine, replace it with a new one at the service that issued it.
 
-If the finding is a false positive, such as a fake value in a test, add a `gitleaks:allow` comment on that line and explain why in the pull request.
+If a commit or push finding is a false positive, such as a fake value in a test, add a `gitleaks:allow` comment on that line and explain why in the pull request.

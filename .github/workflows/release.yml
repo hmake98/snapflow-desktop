@@ -42,6 +42,9 @@ jobs:
       - name: Type check
         run: npm run type-check
 
+      - name: Install gitleaks
+        uses: ./.github/actions/install-gitleaks
+
       - name: Run tests
         run: npm test
 
@@ -116,10 +119,13 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Install gitleaks
+        uses: ./.github/actions/install-gitleaks
+
+      # Fails if the packaged app holds a possible secret (docs/secrets.md).
       - name: Build app
         run: npm run build:pack
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_CLIENT_ID: ${{ vars.SNAPFLOW_GITHUB_CLIENT_ID }}
           APPWRITE_ENDPOINT: ${{ vars.SNAPFLOW_APPWRITE_ENDPOINT }}
           APPWRITE_PROJECT_ID: ${{ vars.SNAPFLOW_APPWRITE_PROJECT_ID }}
