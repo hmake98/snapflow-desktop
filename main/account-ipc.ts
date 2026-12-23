@@ -8,7 +8,7 @@ interface AccountWindow {
   send(channel: string, ...args: unknown[]): void;
   show(): void;
   ensureListening(): Promise<void>;
-  forgetTrackers(): void;
+  dropPendingTrackerSignIns(): void;
 }
 
 const text = (value: unknown): string =>
@@ -20,7 +20,7 @@ export function registerAccountIpc(window: AccountWindow): void {
     changed: (state) => window.send("account:changed", state),
     failed: (message) => window.send("account:error", message),
     showWindow: () => window.show(),
-    forgetTrackers: () => window.forgetTrackers(),
+    dropPendingTrackerSignIns: () => window.dropPendingTrackerSignIns(),
   });
 
   const handle = (

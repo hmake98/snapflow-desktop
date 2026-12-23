@@ -18,6 +18,7 @@ import {
   AccountSessionStore,
   type StoredSession,
 } from "../data/account-session";
+import { trackerCredentials } from "../data/tracker-apps";
 import { CALLBACK_PORT, OAuthStates } from "../utils/callback-server";
 import { appwriteConfig, type AppwriteConfig } from "../utils/dev-env";
 import { openWebLink } from "../utils/external-links";
@@ -40,8 +41,8 @@ export interface AccountHost {
   /** Something the user started in the browser went wrong. */
   failed(message: string): void;
   showWindow(): void;
-  /** Delete the tracker sign-ins kept on this computer. */
-  forgetTrackers(): void;
+  /** Abandon tracker sign-ins that have not been saved yet. */
+  dropPendingTrackerSignIns(): void;
 }
 
 const RESET_LINK_TTL_MS = 60 * 60 * 1000;
@@ -104,7 +105,11 @@ export class AccountService {
     > = profileService,
     private readonly openLink: (url: string) => Promise<void> = openWebLink,
     private readonly states = new OAuthStates<"github" | "reset">(),
-    private readonly now: () => number = Date.now
+    private readonly now: () => number = Date.now,
+    private readonly trackers: Pick<
+      typeof trackerCredentials,
+      "signedIn" | "lock" | "openWithoutSignIn"
+    > = trackerCredentials
   ) {}
 
   attach(host: AccountHost): void {
@@ -117,9 +122,16 @@ export class AccountService {
    */
   start(): void {
     const config = this.readConfig();
-    if (!config) return;
+    if (!config) {
+      this.trackers.openWithoutSignIn();
+      return;
+    }
     const stored = this.sessions.get(config);
     if (!stored) return;
+    this.trackers.signedIn(stored.user.id, {
+      verified: stored.user.verified,
+      restored: true,
+    });
     if (Date.parse(stored.expiresAt) <= this.now()) {
       this.forget();
       return;
@@ -184,6 +196,9 @@ export class AccountService {
   }
 
   private keep(session: StoredSession): AccountState {
+    this.trackers.signedIn(session.user.id, {
+      verified: session.user.verified,
+    });
     this.sessions.set(this.config, session);
     this.session = session;
     this.linkProfile();
@@ -191,7 +206,8 @@ export class AccountService {
   }
 
   private forget(): AccountState {
-    this.host?.forgetTrackers();
+    this.trackers.lock();
+    this.host?.dropPendingTrackerSignIns();
     this.session = null;
     this.recovery = null;
     this.states.drop("github");
@@ -339,8 +355,9 @@ export class AccountService {
 
   /**
    * Sign out on this computer first, so it works offline, then end the
-   * session on the server. Tracker sign-ins are deleted too; the local
-   * profile, its snaps and the connectors themselves are untouched.
+   * session on the server. Tracker sign-ins are kept but locked until this
+   * account signs in again; the local profile, its snaps and the connectors
+   * themselves are untouched.
    */
   async signOut(): Promise<AccountState> {
     const token = this.session?.token;

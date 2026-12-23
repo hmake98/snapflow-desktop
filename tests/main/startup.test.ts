@@ -400,30 +400,36 @@ describe("main process startup without a server", () => {
         ])
       );
     const trackerSignIns = () =>
-      app.stores.get("snapflow-tracker-secrets")!.size;
+      Array.from(app.stores.get("snapflow-tracker-secrets")!.keys()).filter(
+        (key) => key !== "account:owner"
+      ).length;
+    const zohoApp = async () => (await invoke("connector:get-zoho-app")).data;
+    const locked = { configured: false, clientId: "" };
     const answer = (status: number, type: string) =>
       vi.stubGlobal(
         "fetch",
         vi.fn(async () => Response.json({ type }, { status }))
       );
 
-    it("deletes tracker sign-ins with a session found expired", async () => {
+    it("locks tracker sign-ins with a session found expired", async () => {
       keepSession(true, "2000-01-01T00:00:00Z");
       keepTrackerSignIns();
       await start();
 
       expect(initialRoute()).toBe("/sign-in");
-      expect(trackerSignIns()).toBe(0);
+      expect(trackerSignIns()).toBe(2);
+      expect(await zohoApp()).toEqual(locked);
     });
 
-    it("deletes tracker sign-ins when the server ended the session", async () => {
+    it("locks tracker sign-ins when the server ended the session", async () => {
       keepSession(true);
       keepTrackerSignIns();
       answer(401, "user_session_not_found");
       await start();
 
       expect((await invoke("account:get")).data.status).toBe("signed-out");
-      expect(trackerSignIns()).toBe(0);
+      expect(trackerSignIns()).toBe(2);
+      expect(await zohoApp()).toEqual(locked);
     });
 
     it.each([
@@ -437,6 +443,7 @@ describe("main process startup without a server", () => {
 
       expect((await invoke("account:get")).data.status).toBe("signed-in");
       expect(trackerSignIns()).toBe(2);
+      expect(await zohoApp()).toEqual({ configured: true, clientId: "c" });
     });
 
     it("signs out without touching the local profile or snaps", async () => {
@@ -459,7 +466,14 @@ describe("main process startup without a server", () => {
       expect((await invoke("user:get")).data).toEqual(before);
       expect(JSON.stringify(app.snaps)).toBe(snaps);
       expect(app.stores.get("snapflow-account")!.size).toBe(0);
-      expect(app.stores.get("snapflow-tracker-secrets")!.size).toBe(0);
+      expect(trackerSignIns()).toBe(1);
+      expect(await zohoApp()).toEqual(locked);
+      expect(
+        await invoke("connector:set-zoho-app", {
+          clientId: "other",
+          clientSecret: "other",
+        })
+      ).toMatchObject({ success: false });
       expect(await invoke("connector:get-github-user")).toMatchObject({
         success: false,
       });

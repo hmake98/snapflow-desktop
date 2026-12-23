@@ -7,7 +7,15 @@ import {
   type AccountUser,
 } from "../../../main/data/account-server";
 import { AccountSessionStore } from "../../../main/data/account-session";
-import { mapKeyValue } from "../../../main/data/local-stores";
+import {
+  LocalConnectorSecrets,
+  mapKeyValue,
+} from "../../../main/data/local-stores";
+import {
+  TrackerApps,
+  TrackerCredentials,
+  TRACKERS_LOCKED,
+} from "../../../main/data/tracker-apps";
 import {
   AccountService,
   type AccountHost,
@@ -136,6 +144,9 @@ class FakeServer implements AccountServer {
 let server: FakeServer;
 let kv: ReturnType<typeof mapKeyValue>;
 let service: AccountService;
+/** What is on disk, and the lock the running app holds in front of it. */
+let secretKv: ReturnType<typeof mapKeyValue>;
+let trackers: TrackerCredentials;
 const linkAccount = vi.fn();
 const openLink = vi.fn(async (_url: string) => {});
 const host = {
@@ -143,13 +154,14 @@ const host = {
   changed: vi.fn(),
   failed: vi.fn(),
   showWindow: vi.fn(),
-  forgetTrackers: vi.fn(),
+  dropPendingTrackerSignIns: vi.fn(),
 } satisfies AccountHost;
 
 /** A launch of the app, reading what the last one kept. */
 function launch(
   readConfig: () => typeof config | null = () => config
 ): AccountService {
+  trackers = new TrackerCredentials(() => secretKv);
   const launched = new AccountService(
     readConfig,
     () => server,
@@ -159,7 +171,10 @@ function launch(
       (text) => Buffer.from(text.slice(4), "base64").toString()
     ),
     { linkAccount },
-    openLink
+    openLink,
+    undefined,
+    undefined,
+    trackers
   );
   launched.attach(host);
   launched.start();
@@ -178,6 +193,7 @@ beforeEach(() => {
   host.ensureListening.mockResolvedValue(undefined);
   server = new FakeServer();
   kv = mapKeyValue();
+  secretKv = mapKeyValue();
   service = launch();
 });
 
@@ -398,7 +414,7 @@ describe("the kept session", () => {
 
     expect(restarted.state().status).toBe("signed-out");
     expect(kv.get("session")).toBeUndefined();
-    expect(host.forgetTrackers).toHaveBeenCalledOnce();
+    expect(host.dropPendingTrackerSignIns).toHaveBeenCalledOnce();
     expect(host.changed).toHaveBeenLastCalledWith(
       expect.objectContaining({ status: "signed-out" })
     );
@@ -414,7 +430,7 @@ describe("the kept session", () => {
     expect((await service.signOut()).status).toBe("signed-out");
 
     expect(kv.get("session")).toBeUndefined();
-    expect(host.forgetTrackers).toHaveBeenCalledOnce();
+    expect(host.dropPendingTrackerSignIns).toHaveBeenCalledOnce();
     expect(server.tokens.size).toBe(0);
     expect(launch().state().status).toBe("signed-out");
   });
@@ -433,6 +449,148 @@ describe("the kept session", () => {
 
     expect(service.state().status).toBe("signed-out");
     expect(kv.get("session")).toBeUndefined();
+  });
+});
+
+describe("saved tracker sign-ins", () => {
+  const plain = (text: string) => text;
+  const tokens = () => new LocalConnectorSecrets(trackers, plain, plain);
+  const zoho = () => new TrackerApps(() => trackers, plain, plain);
+  const zohoApp = { clientId: "id", clientSecret: "secret" };
+  const signIn = (email = "sam@x.test") =>
+    service.signIn(email, "correct horse");
+
+  const save = () => {
+    tokens().set("c1", { accessToken: "fake-token" });
+    zoho().setZoho(zohoApp);
+  };
+  const expectUsable = () => {
+    expect(tokens().get("c1")).toEqual({ accessToken: "fake-token" });
+    expect(zoho().getZoho()).toEqual(zohoApp);
+    expect(trackers.keys().sort()).toEqual(["app:zoho", "c1"]);
+  };
+  const expectLocked = () => {
+    expect(tokens().get("c1")).toEqual({});
+    expect(zoho().getZoho()).toBeNull();
+    expect(trackers.keys()).toEqual([]);
+    expect(() => tokens().set("c1", {})).toThrow(TRACKERS_LOCKED);
+    expect(() => tokens().remove("c1")).toThrow(TRACKERS_LOCKED);
+    expect(() => zoho().setZoho(zohoApp)).toThrow(TRACKERS_LOCKED);
+    expect(secretKv.get("c1")).toBeDefined();
+  };
+  const expectDeleted = () => {
+    expect(secretKv.get("c1")).toBeUndefined();
+    expect(secretKv.get("app:zoho")).toBeUndefined();
+  };
+
+  beforeEach(async () => {
+    server.addUser();
+    server.addUser({ id: "ada", email: "ada@x.test" });
+    await signIn();
+    save();
+  });
+
+  it("are locked by signing out and return to the same account", async () => {
+    await service.signOut();
+    expectLocked();
+
+    await signIn();
+    expectUsable();
+  });
+
+  it("are deleted when a different account signs in", async () => {
+    await service.signOut();
+    await signIn("ada@x.test");
+
+    expectDeleted();
+    expect(tokens().get("c1")).toEqual({});
+
+    await service.signOut();
+    await signIn();
+    expectDeleted();
+  });
+
+  it("are deleted even when the different account is unverified", async () => {
+    server.users.get("ada")!.verified = false;
+    await service.signOut();
+    await signIn("ada@x.test");
+
+    expectDeleted();
+  });
+
+  it("stay locked after a restart while signed out", async () => {
+    await service.signOut();
+    service = launch();
+    expectLocked();
+
+    await signIn();
+    expectUsable();
+  });
+
+  it("are usable after a restart while signed in, also offline", () => {
+    server.offline = true;
+    service = launch();
+
+    expectUsable();
+  });
+
+  it("are locked when the server ended the session", async () => {
+    server.tokens.clear();
+    await service.refresh();
+    expectLocked();
+
+    await signIn();
+    expectUsable();
+  });
+
+  it("are locked when the session is found expired at launch", async () => {
+    const stored = kv.get("session") as string;
+    const { session, ...project } = JSON.parse(
+      Buffer.from(stored.slice(4), "base64").toString()
+    );
+    session.expiresAt = "2000-01-01T00:00:00.000Z";
+    kv.set(
+      "session",
+      `enc:${Buffer.from(JSON.stringify({ ...project, session })).toString("base64")}`
+    );
+
+    // As saved before the owner was recorded: it is the kept session's
+    secretKv.delete("account:owner");
+    service = launch();
+
+    expect(service.state().status).toBe("signed-out");
+    expectLocked();
+    await signIn();
+    expectUsable();
+  });
+
+  it("saved before owners were recorded stay with the kept session", () => {
+    secretKv.delete("account:owner");
+    service = launch();
+
+    expectUsable();
+    expect(secretKv.get("account:owner")).toBe("sam");
+  });
+
+  it("with no owner and no kept session go to nobody", async () => {
+    await service.signOut();
+    secretKv.delete("account:owner");
+    service = launch();
+    await signIn();
+
+    expectDeleted();
+  });
+
+  it("work in a build without sign-in, and then belong to no account", async () => {
+    await service.signOut();
+    launch(() => null);
+    expectUsable();
+    save();
+
+    // Even the account whose session is still kept does not get them
+    service = launch();
+    await signIn();
+    expectDeleted();
   });
 });
 

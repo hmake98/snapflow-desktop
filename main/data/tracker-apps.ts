@@ -18,10 +18,81 @@ export interface ZohoApp {
 }
 
 const ZOHO_APP_KEY = "app:zoho";
+/** The account the stored credentials belong to; empty when no account does. */
+const OWNER_KEY = "account:owner";
+
+export const TRACKERS_LOCKED = "Sign in to SnapFlow first.";
+
+/**
+ * The stored tracker credentials, readable only while the account that saved
+ * them is signed in, or always in a build without sign-in (ADR-0009). It stays
+ * locked until the account service says which of the two applies.
+ */
+export class TrackerCredentials implements KeyValue {
+  private access: "locked" | "account" | "no-sign-in" = "locked";
+
+  constructor(private readonly kv: () => KeyValue = localSecretKeyValue) {}
+
+  openWithoutSignIn(): void {
+    this.access = "no-sign-in";
+  }
+
+  lock(): void {
+    this.access = "locked";
+  }
+
+  /**
+   * A session for this account began, or was restored at launch. Credentials
+   * of anyone else are deleted before anything can read them.
+   */
+  signedIn(
+    accountId: string,
+    { verified, restored }: { verified: boolean; restored?: boolean }
+  ): void {
+    this.lock();
+    const kv = this.kv();
+    const owner = kv.get(OWNER_KEY);
+    // No owner recorded: saved before owners were, when signing out deleted
+    // the credentials, so they belong to a session that is still kept.
+    const theirs =
+      owner === accountId || (owner === undefined && restored && verified);
+    if (!theirs) clearTrackerCredentials(kv);
+    if (owner !== accountId) kv.set(OWNER_KEY, accountId);
+    if (verified) this.access = "account";
+  }
+
+  get(key: string): unknown {
+    return this.access === "locked" ? undefined : this.kv().get(key);
+  }
+
+  set(key: string, value: unknown): void {
+    this.requireOpen();
+    if (this.access === "no-sign-in") this.kv().set(OWNER_KEY, "");
+    this.kv().set(key, value);
+  }
+
+  delete(key: string): void {
+    this.requireOpen();
+    this.kv().delete(key);
+  }
+
+  keys(): string[] {
+    if (this.access === "locked") return [];
+    return this.kv()
+      .keys()
+      .filter((key) => key !== OWNER_KEY);
+  }
+
+  private requireOpen(): void {
+    if (this.access === "locked") throw new Error(TRACKERS_LOCKED);
+  }
+}
+
+export const trackerCredentials = new TrackerCredentials();
 
 export class TrackerApps {
   constructor(
-    private readonly kv: () => KeyValue = localSecretKeyValue,
+    private readonly kv: () => KeyValue = () => trackerCredentials,
     private readonly encrypt: (text: string) => string = encryptSecret,
     private readonly decrypt: (text: string) => string = decryptSecret
   ) {}
@@ -59,11 +130,11 @@ export const trackerApps = new TrackerApps();
 let secrets: ConnectorSecretStore | null = null;
 
 export function connectorSecrets(): ConnectorSecretStore {
-  secrets ??= new LocalConnectorSecrets(localSecretKeyValue());
+  secrets ??= new LocalConnectorSecrets(trackerCredentials);
   return secrets;
 }
 
-/** Forget every tracker token and the Zoho app details on this computer. */
-export function clearTrackerCredentials(kv = localSecretKeyValue()): void {
+/** Forget every tracker token and the Zoho app details in the store. */
+export function clearTrackerCredentials(kv: KeyValue): void {
   for (const key of kv.keys()) kv.delete(key);
 }

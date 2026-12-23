@@ -27,7 +27,7 @@ import { githubService } from "./services/github";
 import { profileService } from "./services/profile";
 import { accountService } from "./services/account";
 import { registerAccountIpc } from "./account-ipc";
-import { clearTrackerCredentials, trackerApps } from "./data/tracker-apps";
+import { trackerApps } from "./data/tracker-apps";
 import { localAccountKeyValue } from "./data/account-session";
 import { localSecretKeyValue } from "./data/local-stores";
 import { upgradeStoredCredentials } from "./data/upgrade-credentials";
@@ -1156,8 +1156,9 @@ if (app && app.requestSingleInstanceLock) {
       // before any window exists.
       setupIPCHandlers();
 
-      // After the handlers: a session dropped here deletes the tracker
-      // sign-ins through what registering them attached.
+      // After the handlers: a session dropped here drops pending tracker
+      // sign-ins through what registering them attached. Stored tracker
+      // credentials stay locked until this has run.
       try {
         accountService.start();
       } catch (err) {
@@ -1306,8 +1307,7 @@ function setupIPCHandlers() {
     },
     show: () => void showMainWindow(),
     ensureListening: () => oauthCallbackServer.ensureListening(),
-    forgetTrackers: () => {
-      clearTrackerCredentials();
+    dropPendingTrackerSignIns: () => {
       githubSignInAttempt++;
       oauthStates.drop("zoho");
       pendingGitHubTokens = null;

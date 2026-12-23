@@ -312,8 +312,8 @@ export class ConnectorService {
   }
 
   async deleteConnector(id: string): Promise<void> {
-    this.records.remove(id);
     this.secrets().remove(id);
+    this.records.remove(id);
   }
 
   /** Remove every connector of a workspace that is being deleted. */

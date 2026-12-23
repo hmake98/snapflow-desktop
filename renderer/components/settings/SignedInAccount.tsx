@@ -17,9 +17,10 @@ export const SignedInAccount: React.FC = () => {
           Signed in as {account.email}
         </p>
         <p className="text-xs text-gray-500 mt-0.5">
-          Signing out keeps your snaps on this computer. It removes your saved
-          GitHub and Zoho sign-ins and your Zoho client ID and secret, which you
-          will need to enter again.
+          Signing out keeps your snaps on this computer. Your saved GitHub and
+          Zoho sign-ins and your Zoho client ID and secret stay locked until you
+          sign in with this account again. Signing in with a different account
+          deletes them.
         </p>
       </div>
       <Button variant="outline" size="sm" onClick={signOut} isLoading={busy}>
