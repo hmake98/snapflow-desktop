@@ -4,48 +4,28 @@
 
 # SnapFlow Desktop
 
-**Capture a problem, annotate it, and send it to your tracker.**
+**Screenshot a bug, mark it up, file the issue.**
 
-A desktop app for screenshots and capture sessions, with workspaces and sync to GitHub Issues and Zoho Projects. Your captures stay on your computer.
+A free, open-source screenshot and bug-reporting app for developers and testers. Send a capture to GitHub Issues or Zoho Projects from your desktop. Local-first: your captures stay on your computer until you send them or ask for an analysis. Built for macOS, Windows and Linux.
 
 [![CI](https://github.com/hmake98/snapflow-desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/hmake98/snapflow-desktop/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platforms](https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-lightgrey)
-![Electron](https://img.shields.io/badge/Electron-Nextron-47848f)
-![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white)
 
-[Features](#features) · [Quick start](#quick-start) · [Usage](#capture-and-edit) · [Analysis](#explain-a-bug-with-claude-code) · [Privacy](#privacy-and-data) · [Development](#development)
+[Screenshots](#screenshots) · [Install and run](#install-and-run) · [Status](#status) · [Usage](#capture-and-edit) · [Privacy](#privacy-and-data) · [Development](#development)
 
 <img src="docs/images/home.png" alt="SnapFlow home: a grid of saved snaps with search, tags and tracker filters" width="860">
 
 </div>
 
-> [!NOTE]
-> SnapFlow is under active development. Older builds listed on the Releases page are out of date and not recommended, so [run the app from source](#quick-start).
+> [!IMPORTANT]
+> There is no current installer yet. [Run SnapFlow from source](#install-and-run); it takes a clone and two commands once Node.js is set up.
 
-## How it works
+## What it does
 
-1. **Capture.** Take a screenshot with a shortcut, or record a session with a timeline of clicks and scrolls.
-2. **Explain.** Mark up the image, add a title, and optionally have Claude Code write a short bug summary.
-3. **Send.** Create or update a GitHub issue or Zoho Projects bug from the snap. Everything else stays on your computer.
-
-## Contents
-
-- [How it works](#how-it-works)
-- [Features](#features)
-- [Requirements](#requirements)
-- [Quick start](#quick-start)
-- [Configuration](#configuration)
-- [Capture and edit](#capture-and-edit)
-- [Sharing and trackers](#sharing-and-trackers)
-- [Explain a bug with Claude Code](#explain-a-bug-with-claude-code)
-- [Privacy and data](#privacy-and-data)
-- [Development](#development)
-- [Architecture](#architecture)
-- [Troubleshooting](#troubleshooting)
-- [Documentation](#documentation)
-- [Contributing](#contributing)
-- [License](#license)
+1. **Capture.** Take a screenshot with a shortcut, or record a session: a series of screenshots with a timeline of clicks and scrolls.
+2. **Explain.** Mark up the image and add a title. If you use Claude Code, it can write a short bug summary for you.
+3. **Send.** Create or update a GitHub issue or Zoho Projects bug from the snap.
 
 ## Features
 
@@ -62,7 +42,21 @@ A desktop app for screenshots and capture sessions, with workspaces and sync to 
 
 A **snap** is one saved capture, either a screenshot or a session. See [CONTEXT.md](CONTEXT.md) for the project vocabulary.
 
-## Requirements
+## Screenshots
+
+**Connect a tracker.** Add a GitHub repository or Zoho Projects project to a workspace.
+
+<img src="docs/images/connectors.png" alt="Settings, Connectors: a connected GitHub repository and a Zoho Projects connection that is not set up yet" width="860">
+
+**Explain a bug.** A snap beside the report written by your own Claude Code ([details](#explain-a-bug-with-claude-code)).
+
+<img src="docs/images/snap-analysis.png" alt="A snap open beside its analysis: summary, observed and expected behaviour, steps to reproduce and a likely cause" width="860">
+
+The screenshots use made-up snaps and a made-up shop, not real captures or accounts.
+
+## Install and run
+
+### Requirements
 
 | Requirement                                              | Notes                                                                           |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------- |
@@ -72,7 +66,7 @@ A **snap** is one saved capture, either a screenshot or a session. See [CONTEXT.
 | [gitleaks](https://github.com/gitleaks/gitleaks)         | For contributing and packaging. See [secrets](docs/secrets.md).                 |
 | [Zoho API console](https://api-console.zoho.com/) client | Optional, for Zoho Projects. Each user registers their own.                     |
 
-On Linux, install the X11 development headers before `npm install`. On Debian or Ubuntu:
+On Linux, install the X11 development headers before `npm ci`. On Debian or Ubuntu:
 
 ```bash
 sudo apt-get update
@@ -82,9 +76,7 @@ sudo apt-get install -y libx11-dev libxtst-dev libxt-dev libxinerama-dev \
 
 CI builds the app on macOS, Windows and Linux.
 
-## Quick start
-
-### 1. Install
+### 1. Clone and install
 
 ```bash
 git clone https://github.com/hmake98/snapflow-desktop.git
@@ -107,6 +99,16 @@ No configuration is needed to start. To offer accounts or "Sign in with GitHub",
 3. Optionally connect GitHub or Zoho Projects.
 
 Snaps left on the computer by an earlier version that used sign-in are adopted into local workspaces on first launch, and the app opens at Home. Connectors from that version are not carried over; connect them again. AI provider keys saved by earlier versions are deleted on first start.
+
+## Status
+
+SnapFlow is under active development.
+
+- **Downloads:** none that are current. The builds on the Releases page (up to v1.1.0) are out of date and not recommended.
+- **Signing:** the build workflow does not sign or notarise installers, so expect a system warning from one you package.
+- **Platforms:** CI builds on macOS, Windows and Linux. Automated checks do not exercise screen capture or tracker connections against live services.
+- **Zoho Projects:** screenshot attachments have not been tested against a live portal.
+- **Teams:** no teammates, invites, shared workspaces or cloud sync yet.
 
 ## Configuration
 
@@ -183,8 +185,6 @@ In development, macOS may list the permission under Electron or your terminal in
 
 Connect a tracker under **Settings → Connectors**, then add a repository or project to the workspace. Open a snap to send it.
 
-<img src="docs/images/connectors.png" alt="Settings, Connectors: a connected GitHub repository and a Zoho Projects connection that is not set up yet" width="860">
-
 | Behaviour               | GitHub Issues                        | Zoho Projects                    |
 | ----------------------- | ------------------------------------ | -------------------------------- |
 | Send a snap             | Creates an issue; tags become labels | Creates a bug                    |
@@ -203,8 +203,6 @@ There are no teammates, invites or shared workspaces yet: they return with a tea
 ## Explain a bug with Claude Code
 
 Open a snap and press **Analyse**. SnapFlow asks the `claude` command-line tool already installed on your computer to read the snap's images and details, then shows a short report written for developers and testers: a one-line summary, what happened, what should have happened, steps to reproduce and the most likely cause. **Copy text** puts it on the clipboard, ready for a ticket.
-
-<img src="docs/images/snap-analysis.png" alt="A snap open beside its analysis: summary, observed and expected behaviour, steps to reproduce and a likely cause" width="860">
 
 - **Needs** [Claude Code](https://code.claude.com) installed and signed in on this computer. SnapFlow stores no Claude credentials, and usage counts against your own plan.
 - **Nothing is sent** until you press **Analyse**. Your snap's title and description are never changed by it.
@@ -331,8 +329,6 @@ Remove personal data before sharing a log.
 | [IPC map](main/docs/ipc-map.md)          | Channels between the processes         |
 | [Pages](renderer/docs/pages.md)          | Renderer pages                         |
 | [Changelog](CHANGELOG.md)                | Early version history                  |
-
-The images in this README use made-up snaps and a made-up shop, not real captures or accounts. They are in [`docs/images`](docs/images).
 
 ## Contributing
 
