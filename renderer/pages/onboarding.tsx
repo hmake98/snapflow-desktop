@@ -645,9 +645,7 @@ export default function OnboardingPage() {
               <span />
             )}
             <span className="text-caption">
-              {isMemberMode
-                ? `Step ${step === 4 ? 1 : 2} of 2`
-                : `Step ${step === 1 ? 1 : step === 3 ? 2 : 3} of 3`}
+              Step {knownSteps.indexOf(step) + 1} of {knownSteps.length}
             </span>
             <Button
               onClick={() => {

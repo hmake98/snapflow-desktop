@@ -1,17 +1,9 @@
 import { autoUpdater } from "electron-updater";
 import { BrowserWindow, dialog, shell } from "electron";
 import log from "electron-log";
-import fs from "fs";
-import path from "path";
 
 interface WindowWithQuitting extends BrowserWindow {
   setQuitting?: (value: boolean) => void;
-}
-
-interface PublishConfig {
-  provider: string;
-  owner: string;
-  repo: string;
 }
 
 export class UpdaterService {
@@ -24,75 +16,12 @@ export class UpdaterService {
     // Don't initialize in constructor - wait for explicit init() call
   }
 
-  /**
-   * Read publish configuration from electron-builder.yml
-   */
-  private getPublishConfig(): PublishConfig | null {
-    try {
-      const configPath = path.join(__dirname, "..", "electron-builder.yml");
-
-      // If config doesn't exist in prod, use fallback values
-      if (!fs.existsSync(configPath)) {
-        log.warn(
-          "[Updater] electron-builder.yml not found, using default config"
-        );
-        return {
-          provider: "github",
-          owner: "hmake98",
-          repo: "snapflow-desktop",
-        };
-      }
-
-      const yaml = fs.readFileSync(configPath, "utf8");
-
-      // Parse YAML manually (simple parser for our use case)
-      const ownerMatch = yaml.match(/owner:\s*(.+)/);
-      const repoMatch = yaml.match(/repo:\s*(.+)/);
-
-      if (ownerMatch && repoMatch) {
-        return {
-          provider: "github",
-          owner: ownerMatch[1].trim(),
-          repo: repoMatch[1].trim(),
-        };
-      }
-
-      // Fallback to default
-      return {
-        provider: "github",
-        owner: "hmake98",
-        repo: "snapflow-desktop",
-      };
-    } catch (error) {
-      log.error("[Updater] Failed to read publish config:", error);
-      // Return default config
-      return {
-        provider: "github",
-        owner: "hmake98",
-        repo: "snapflow-desktop",
-      };
-    }
-  }
-
   init() {
     if (this.isInitialized) return;
 
     // Configure logging
     autoUpdater.logger = log;
     (autoUpdater.logger as typeof log).transports.file.level = "info";
-
-    // Get publish config from electron-builder.yml
-    const publishConfig = this.getPublishConfig();
-
-    if (publishConfig) {
-      // Configure update feed URL for GitHub releases
-      autoUpdater.setFeedURL({
-        provider: "github" as const,
-        owner: publishConfig.owner,
-        repo: publishConfig.repo,
-        private: false,
-      });
-    }
 
     // Don't check for pre-releases unless explicitly enabled
     autoUpdater.allowPrerelease = false;
@@ -426,6 +355,20 @@ export class UpdaterService {
         { cause: error }
       );
     }
+  }
+
+  /** What the Settings update card needs to know about a check. */
+  async getUpdateStatus() {
+    const result = await this.checkForUpdates();
+    // updateInfo names the latest release even when it is not newer.
+    const updateAvailable = !!result?.isUpdateAvailable;
+    return {
+      updateAvailable,
+      version: updateAvailable ? result.updateInfo.version : undefined,
+      currentVersion: autoUpdater.currentVersion.version,
+      // macOS builds are unsigned, so the download is left to the user.
+      isMacOS: process.platform === "darwin",
+    };
   }
 
   async downloadUpdate() {

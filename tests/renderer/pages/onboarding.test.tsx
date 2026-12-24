@@ -81,4 +81,23 @@ describe("onboarding page", () => {
 
     expect(document.body.textContent).toContain("Create your organization");
   });
+
+  it.each([
+    ["owner", 1, "Step 1 of 4"],
+    ["owner", 3, "Step 2 of 4"],
+    ["owner", 4, "Step 3 of 4"],
+    ["member", 4, "Step 1 of 2"],
+  ])(
+    "counts the steps shown to an %s at step %i",
+    async (userType, currentStep, count) => {
+      getOnboardingStatus.mockResolvedValue({
+        success: true,
+        data: { isComplete: false, currentStep, userType },
+      });
+
+      await render();
+
+      expect(document.body.textContent).toContain(count);
+    }
+  );
 });

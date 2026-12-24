@@ -2669,16 +2669,7 @@ function setupIPCHandlers() {
   // Update handlers
   ipcMain.handle("update:check", async () => {
     try {
-      const result = await updaterService.checkForUpdates();
-      const info = updaterService.getUpdateInfo();
-      return {
-        success: true,
-        data: {
-          updateAvailable: !!result?.updateInfo?.version,
-          version: result?.updateInfo?.version,
-          currentVersion: info.currentVersion,
-        },
-      };
+      return { success: true, data: await updaterService.getUpdateStatus() };
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown error";
       return { success: false, error: message };
@@ -2687,16 +2678,7 @@ function setupIPCHandlers() {
 
   ipcMain.handle("update:check-manual", async () => {
     try {
-      const result = await updaterService.checkForUpdates();
-      const info = updaterService.getUpdateInfo();
-      return {
-        success: true,
-        data: {
-          updateAvailable: !!result?.updateInfo?.version,
-          version: result?.updateInfo?.version,
-          currentVersion: info.currentVersion,
-        },
-      };
+      return { success: true, data: await updaterService.getUpdateStatus() };
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown error";
       return { success: false, error: message };

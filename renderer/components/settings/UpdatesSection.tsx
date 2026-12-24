@@ -1,5 +1,8 @@
 import React, { useState, useEffect } from "react";
 
+const RELEASES_URL =
+  "https://github.com/hmake98/snapflow-desktop/releases/latest";
+
 interface UpdateProgress {
   percent: number;
   speed: string;
@@ -21,6 +24,7 @@ export function UpdatesSection() {
     message?: string;
     version?: string;
     currentVersion?: string;
+    isMacOS?: boolean;
   }>({ type: "idle" });
   const [downloadProgress, setDownloadProgress] = useState<UpdateProgress>({
     percent: 0,
@@ -45,13 +49,17 @@ export function UpdatesSection() {
             const data = status.data as {
               version: string;
               currentVersion: string;
+              isMacOS?: boolean;
             };
             setUpdateStatus({
               type: "available",
               message: `Update ${data.version} is available`,
               version: data.version,
               currentVersion: data.currentVersion,
+              isMacOS: data.isMacOS,
             });
+            // Nothing downloads on macOS; the card keeps its download button.
+            if (data.isMacOS) break;
             // Automatically transition to downloading state
             setTimeout(() => {
               setUpdateStatus({
@@ -143,6 +151,7 @@ export function UpdatesSection() {
             type: "available",
             message: `Update available: Version ${result.data.version}`,
             version: result.data.version,
+            isMacOS: result.data.isMacOS,
           });
         } else {
           setUpdateStatus({
@@ -399,11 +408,19 @@ export function UpdatesSection() {
             </div>
           )}
 
-          {updateStatus.type === "available" && (
-            <p className="text-xs text-gray-500">
-              The update will be downloaded automatically in the background.
-            </p>
-          )}
+          {updateStatus.type === "available" &&
+            (updateStatus.isMacOS ? (
+              <button
+                onClick={() => window.api.openExternalUrl(RELEASES_URL)}
+                className="text-xs text-blue-400 hover:text-blue-300"
+              >
+                Download it from GitHub
+              </button>
+            ) : (
+              <p className="text-xs text-gray-500">
+                The update will be downloaded automatically in the background.
+              </p>
+            ))}
 
           {updateStatus.type === "downloaded" && (
             <p className="text-xs text-green-400">
